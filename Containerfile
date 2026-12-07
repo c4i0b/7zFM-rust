@@ -1,7 +1,7 @@
 FROM cgr.dev/chainguard/wolfi-base AS gh
 RUN apk add --no-cache gh
 
-FROM docker.io/library/rust:1.99-slim
+FROM docker.io/library/rust:1.100-slim
 
 ARG SEVENZ_VERSION=26.06
 ARG SEVENZ_SHA256=2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e
