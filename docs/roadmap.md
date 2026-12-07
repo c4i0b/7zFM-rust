@@ -14,16 +14,16 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - core: extract command builder and runner for selected paths
 - GUI: archive shell — open by argument, Open button, file drop-in; entries grid with selection and drag; destination field with folder picker; drag-to-extract; async extract with status and error banner
 - core: add-to-archive command builder and runner, full switch map, empty-paths guard
+- GUI: add dialog — the full switch form with options summary, validation (archive path, files, password match) and async add
 
 ## Planned (in order)
 
-1. add dialog — the form behind the switch map (features.md), options summary before start, runs `add` headlessly testable
-2. progress and cancel — stream 7zz output line by line into a progress dialog, cancel kills the process; long operations (add, extract, test) need it before any new operation is worth adding
-3. command registry — the dispatch shape from architecture.md, adopted when the widget surface starts growing past open/extract/add
-4. test operation — `7zz t` behind a toolbar action, reuses the progress dialog
-5. language switch — TR/EN, the dialog strings only
-6. Windows port — eframe already runs there, mostly packaging and path checks
-7. file manager surface — dual panels, virtual folder navigation into archives, copy/move/delete, dialogs and settings; the whole 7zFM browsing side, last because it is the biggest and the dialogs must be solid first
+1. progress and cancel — stream 7zz output line by line into a progress dialog, cancel kills the process; long operations (add, extract, test) need it before any new operation is worth adding
+2. command registry — the dispatch shape from architecture.md, adopted when the widget surface starts growing past open/extract/add
+3. test operation — `7zz t` behind a toolbar action, reuses the progress dialog
+4. language switch — TR/EN, the dialog strings only
+5. Windows port — eframe already runs there, mostly packaging and path checks
+6. file manager surface — dual panels, virtual folder navigation into archives, copy/move/delete, dialogs and settings; the whole 7zFM browsing side, last because it is the biggest and the dialogs must be solid first
 
 ## Out of scope
 

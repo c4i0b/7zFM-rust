@@ -63,6 +63,114 @@ fn clicking_a_row_toggles_selection() {
 }
 
 #[test]
+fn new_archive_button_opens_the_add_dialog() {
+    let mut harness = state_harness(app());
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    let root = harness.root();
+    root.get_by_label_contains("Add to archive");
+    root.get_by_label_contains("Format:");
+    root.get_by_label_contains("Level:");
+    root.get_by_label_contains("Files:");
+    root.get_by_label_contains("Password:");
+    root.get_by_label("Add");
+}
+
+#[test]
+fn add_dialog_requires_archive_path_then_files() {
+    let mut harness = state_harness(app());
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    harness.root().get_by_label("Add").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("choose an archive path first");
+    harness.state_mut().add.archive_path = std::env::temp_dir()
+        .join("sevenz-fm-ui-add-made.7z")
+        .display()
+        .to_string();
+    harness.run();
+    harness.root().get_by_label("Add").click();
+    harness.run();
+    harness.root().get_by_label_contains("no files selected");
+}
+
+#[test]
+fn add_dialog_enforces_password_match() {
+    let mut harness = state_harness(app());
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    harness.state_mut().add.archive_path = std::env::temp_dir()
+        .join("sevenz-fm-ui-add-made.7z")
+        .display()
+        .to_string();
+    harness.state_mut().add.paths = vec![
+        std::env::temp_dir()
+            .join("sevenz-fm-ui-add-source.txt")
+            .display()
+            .to_string(),
+    ];
+    harness.state_mut().add.password = "one".to_owned();
+    harness.state_mut().add.password_repeat = "two".to_owned();
+    harness.run();
+    harness.root().get_by_label("Add").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("passwords do not match");
+}
+
+#[test]
+fn add_dialog_summary_reflects_current_options() {
+    let mut harness = state_harness(app());
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    harness.state_mut().add.format = sevenz_fm_core::Format::Zip;
+    harness.state_mut().add.level = sevenz_fm_core::Level::Store;
+    harness.state_mut().add.update = sevenz_fm_core::UpdateMode::UpdateOnly;
+    harness.run();
+    let root = harness.root();
+    root.get_by_label_contains("zip");
+    root.get_by_label_contains("Store");
+    root.get_by_label_contains("update only");
+}
+
+#[test]
+fn valid_add_request_clears_errors_and_reports_status() {
+    let source = std::env::temp_dir().join("sevenz-fm-ui-add-source.txt");
+    std::fs::write(&source, "ui add payload").expect("write source");
+    let mut harness = state_harness(app());
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    harness.state_mut().add.archive_path = std::env::temp_dir()
+        .join("sevenz-fm-ui-add-made.7z")
+        .display()
+        .to_string();
+    harness.state_mut().add.paths = vec![source.display().to_string()];
+    harness.state_mut().add.password = "secret".to_owned();
+    harness.state_mut().add.password_repeat = "secret".to_owned();
+    harness.run();
+    harness.root().get_by_label("Add").click();
+    harness.run();
+    assert!(harness.state().error.is_none());
+    assert!(
+        harness
+            .state()
+            .status
+            .as_deref()
+            .is_some_and(|s| s.contains("adding")),
+        "{:?}",
+        harness.state().status
+    );
+}
+
+#[test]
 fn extract_without_destination_or_selection_fails_loud() {
     let mut harness = state_harness(app());
     harness.run();

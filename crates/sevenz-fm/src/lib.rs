@@ -1,8 +1,110 @@
 use eframe::egui;
+use sevenz_fm_core::{AddOptions, Format, Level, Method, UpdateMode};
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddDialog {
+    pub open: bool,
+    pub archive_path: String,
+    pub paths: Vec<String>,
+    pub format: Format,
+    pub level: Level,
+    pub method: Option<Method>,
+    pub dict_mb: String,
+    pub threads: String,
+    pub update: UpdateMode,
+    pub password: String,
+    pub password_repeat: String,
+    pub encrypt_filenames: bool,
+    pub solid: bool,
+    pub split: String,
+}
+
+impl Default for AddDialog {
+    fn default() -> Self {
+        Self {
+            open: false,
+            archive_path: String::new(),
+            paths: Vec::new(),
+            format: Format::SevenZ,
+            level: Level::Normal,
+            method: None,
+            dict_mb: String::new(),
+            threads: String::new(),
+            update: UpdateMode::AddAndReplace,
+            password: String::new(),
+            password_repeat: String::new(),
+            encrypt_filenames: false,
+            solid: false,
+            split: String::new(),
+        }
+    }
+}
+
+fn format_name(format: Format) -> &'static str {
+    match format {
+        Format::SevenZ => "7z",
+        Format::Zip => "zip",
+    }
+}
+
+fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Store => "Store",
+        Level::Fastest => "Fastest",
+        Level::Fast => "Fast",
+        Level::Normal => "Normal",
+        Level::Maximum => "Maximum",
+        Level::Ultra => "Ultra",
+    }
+}
+
+fn method_name(method: Method) -> &'static str {
+    match method {
+        Method::Lzma2 => "LZMA2",
+        Method::Lzma => "LZMA",
+    }
+}
+
+fn update_name(update: UpdateMode) -> &'static str {
+    match update {
+        UpdateMode::AddAndReplace => "add and replace",
+        UpdateMode::UpdateOnly => "update only",
+        UpdateMode::Synchronize => "synchronize",
+        UpdateMode::AddNoReplace => "add without replacing",
+    }
+}
+
+impl AddDialog {
+    fn options(&self) -> AddOptions {
+        AddOptions {
+            archive: self.archive_path.clone(),
+            paths: self.paths.clone(),
+            format: self.format,
+            level: self.level,
+            method: self.method,
+            dict_mb: self.dict_mb.parse().ok(),
+            threads: self.threads.parse().ok(),
+            update: self.update,
+            password: (!self.password.is_empty()).then(|| self.password.clone()),
+            encrypt_filenames: self.encrypt_filenames,
+            solid: self.solid,
+            split: (!self.split.is_empty()).then(|| self.split.clone()),
+        }
+    }
+
+    fn summary(&self) -> String {
+        format!(
+            "{}, {}, {}",
+            format_name(self.format),
+            level_name(self.level),
+            update_name(self.update)
+        )
+    }
+}
 
 pub struct App {
     archive: Option<String>,
@@ -11,7 +113,9 @@ pub struct App {
     pub selected: BTreeSet<String>,
     pub dest: String,
     pub status: Option<String>,
+    pub add: AddDialog,
     extract_rx: Option<mpsc::Receiver<std::io::Result<()>>>,
+    add_rx: Option<mpsc::Receiver<std::io::Result<()>>>,
 }
 
 impl App {
@@ -23,7 +127,9 @@ impl App {
             selected: BTreeSet::new(),
             dest: String::new(),
             status: None,
+            add: AddDialog::default(),
             extract_rx: None,
+            add_rx: None,
         };
         if let Some(path) = archive {
             app.open_archive(path);
@@ -39,7 +145,9 @@ impl App {
             selected: BTreeSet::new(),
             dest: String::new(),
             status: None,
+            add: AddDialog::default(),
             extract_rx: None,
+            add_rx: None,
         }
     }
 
@@ -80,6 +188,31 @@ impl App {
         });
     }
 
+    pub fn request_add(&mut self) {
+        if self.add.archive_path.is_empty() {
+            self.error = Some("choose an archive path first".to_owned());
+            return;
+        }
+        if self.add.paths.is_empty() {
+            self.error = Some("no files selected".to_owned());
+            return;
+        }
+        if self.add.password != self.add.password_repeat {
+            self.error = Some("passwords do not match".to_owned());
+            return;
+        }
+        let options = self.add.options();
+        let (tx, rx) = mpsc::channel();
+        self.add_rx = Some(rx);
+        self.status = Some(format!("adding {} items", options.paths.len()));
+        self.error = None;
+        self.add.open = false;
+        std::thread::spawn(move || {
+            let result = sevenz_fm_core::add(&options);
+            let _ = tx.send(result);
+        });
+    }
+
     fn open_dropped_archives(&mut self, ctx: &egui::Context) {
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(path) = dropped {
@@ -115,11 +248,202 @@ impl App {
         }
     }
 
+    fn drain_add_result(&mut self) {
+        let Some(rx) = &self.add_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(())) => {
+                self.status = Some("added".to_owned());
+                self.add_rx = None;
+            }
+            Ok(Err(e)) => {
+                self.error = Some(e.to_string());
+                self.status = None;
+                self.add_rx = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.add_rx = None;
+            }
+        }
+    }
+
+    fn render_add_dialog(&mut self, ctx: &egui::Context) {
+        let mut request = false;
+        let mut open = self.add.open;
+        egui::Window::new("Add to archive")
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong("Archive path:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.add.archive_path)
+                            .hint_text("new archive file")
+                            .desired_width(240.0),
+                    );
+                    if let Some(file) = ui
+                        .button("Browse")
+                        .clicked()
+                        .then(|| {
+                            rfd::FileDialog::new()
+                                .set_file_name("archive.7z")
+                                .save_file()
+                        })
+                        .flatten()
+                    {
+                        self.add.archive_path = file.display().to_string();
+                    }
+                });
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_label("Format:")
+                        .selected_text(format_name(self.add.format))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.add.format, Format::SevenZ, "7z");
+                            ui.selectable_value(&mut self.add.format, Format::Zip, "zip");
+                        });
+                    egui::ComboBox::from_label("Level:")
+                        .selected_text(level_name(self.add.level))
+                        .show_ui(ui, |ui| {
+                            for level in [
+                                Level::Store,
+                                Level::Fastest,
+                                Level::Fast,
+                                Level::Normal,
+                                Level::Maximum,
+                                Level::Ultra,
+                            ] {
+                                ui.selectable_value(&mut self.add.level, level, level_name(level));
+                            }
+                        });
+                });
+                if self.add.format == Format::SevenZ {
+                    ui.horizontal(|ui| {
+                        egui::ComboBox::from_label("Method:")
+                            .selected_text(self.add.method.map_or_else(
+                                || "Default".to_owned(),
+                                |m| method_name(m).to_owned(),
+                            ))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.add.method, None, "Default");
+                                ui.selectable_value(
+                                    &mut self.add.method,
+                                    Some(Method::Lzma2),
+                                    "LZMA2",
+                                );
+                                ui.selectable_value(
+                                    &mut self.add.method,
+                                    Some(Method::Lzma),
+                                    "LZMA",
+                                );
+                            });
+                        ui.checkbox(&mut self.add.solid, "solid block");
+                    });
+                }
+                ui.horizontal(|ui| {
+                    ui.strong("Dictionary (MB):");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.add.dict_mb)
+                            .hint_text("default")
+                            .desired_width(60.0),
+                    );
+                    ui.strong("Threads:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.add.threads)
+                            .hint_text("default")
+                            .desired_width(60.0),
+                    );
+                    ui.strong("Split:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.add.split)
+                            .hint_text("eg 100m")
+                            .desired_width(80.0),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_label("Update mode:")
+                        .selected_text(update_name(self.add.update))
+                        .show_ui(ui, |ui| {
+                            for mode in [
+                                UpdateMode::AddAndReplace,
+                                UpdateMode::UpdateOnly,
+                                UpdateMode::Synchronize,
+                                UpdateMode::AddNoReplace,
+                            ] {
+                                ui.selectable_value(&mut self.add.update, mode, update_name(mode));
+                            }
+                        });
+                });
+                ui.horizontal(|ui| {
+                    ui.strong("Password:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.add.password)
+                            .password(true)
+                            .hint_text("password"),
+                    );
+                    ui.strong("Repeat:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.add.password_repeat)
+                            .password(true)
+                            .hint_text("repeat"),
+                    );
+                    ui.checkbox(&mut self.add.encrypt_filenames, "encrypt filenames");
+                });
+                ui.separator();
+                ui.strong("Files:");
+                ui.horizontal(|ui| {
+                    if let Some(files) = ui
+                        .button("Add files…")
+                        .clicked()
+                        .then(|| rfd::FileDialog::new().pick_files())
+                        .flatten()
+                    {
+                        self.add
+                            .paths
+                            .extend(files.iter().map(|f| f.display().to_string()));
+                    }
+                    if let Some(folder) = ui
+                        .button("Add folder…")
+                        .clicked()
+                        .then(|| rfd::FileDialog::new().pick_folder())
+                        .flatten()
+                    {
+                        self.add.paths.push(folder.display().to_string());
+                    }
+                });
+                let mut removed: Option<usize> = None;
+                for (index, path) in self.add.paths.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.monospace(path);
+                        if ui.button("Remove").clicked() {
+                            removed = Some(index);
+                        }
+                    });
+                }
+                if let Some(index) = removed {
+                    self.add.paths.remove(index);
+                }
+                ui.separator();
+                ui.weak(self.add.summary());
+                if ui.button("Add").clicked() {
+                    request = true;
+                }
+            });
+        self.add.open = open;
+        if request {
+            self.request_add();
+        }
+    }
+
     pub fn render(&mut self, ui: &mut egui::Ui) {
         self.open_dropped_archives(ui.ctx());
         self.drain_extract_result();
-        if self.extract_rx.is_some() {
+        self.drain_add_result();
+        if self.extract_rx.is_some() || self.add_rx.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
+        }
+        if self.add.open {
+            self.render_add_dialog(ui.ctx());
         }
         egui::Panel::top("top").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -130,6 +454,9 @@ impl App {
                     .flatten()
                 {
                     self.open_archive(file.display().to_string());
+                }
+                if ui.button("New archive…").clicked() {
+                    self.add.open = true;
                 }
                 ui.strong("Archive:");
                 ui.monospace(
