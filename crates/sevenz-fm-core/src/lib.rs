@@ -53,8 +53,153 @@ pub fn parse_slt(text: &str) -> Vec<Entry> {
     text.split("\n\n").filter_map(entry_from_block).collect()
 }
 
-pub fn sevenz_binary() -> String {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    SevenZ,
+    Zip,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Store,
+    Fastest,
+    Fast,
+    Normal,
+    Maximum,
+    Ultra,
+}
+
+impl Level {
+    fn switch(self) -> &'static str {
+        match self {
+            Level::Store => "-mx0",
+            Level::Fastest => "-mx1",
+            Level::Fast => "-mx3",
+            Level::Normal => "-mx5",
+            Level::Maximum => "-mx7",
+            Level::Ultra => "-mx9",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    Lzma2,
+    Lzma,
+}
+
+impl Method {
+    fn as_str(self) -> &'static str {
+        match self {
+            Method::Lzma2 => "lzma2",
+            Method::Lzma => "lzma",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateMode {
+    AddAndReplace,
+    UpdateOnly,
+    Synchronize,
+    AddNoReplace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddOptions {
+    pub archive: String,
+    pub paths: Vec<String>,
+    pub format: Format,
+    pub level: Level,
+    pub method: Option<Method>,
+    pub dict_mb: Option<u32>,
+    pub threads: Option<u32>,
+    pub update: UpdateMode,
+    pub password: Option<String>,
+    pub encrypt_filenames: bool,
+    pub solid: bool,
+    pub split: Option<String>,
+}
+
+impl Default for AddOptions {
+    fn default() -> Self {
+        Self {
+            archive: String::new(),
+            paths: Vec::new(),
+            format: Format::SevenZ,
+            level: Level::Normal,
+            method: None,
+            dict_mb: None,
+            threads: None,
+            update: UpdateMode::AddAndReplace,
+            password: None,
+            encrypt_filenames: false,
+            solid: false,
+            split: None,
+        }
+    }
+}
+
+pub fn add_command(options: &AddOptions) -> Vec<String> {
+    let mut args = vec![
+        "a".to_owned(),
+        options.archive.clone(),
+        match options.format {
+            Format::SevenZ => "-t7z".to_owned(),
+            Format::Zip => "-tzip".to_owned(),
+        },
+        options.level.switch().to_owned(),
+    ];
+    if let Some(method) = options.method {
+        args.push(format!("-m0={}", method.as_str()));
+    }
+    if let Some(dict) = options.dict_mb {
+        args.push(format!("-md={dict}m"));
+    }
+    if let Some(threads) = options.threads {
+        args.push(format!("-mmt={threads}"));
+    }
+    match options.update {
+        UpdateMode::AddAndReplace => {}
+        UpdateMode::UpdateOnly => args.push("-u!a-".to_owned()),
+        UpdateMode::Synchronize => {
+            args.push("-u-".to_owned());
+            args.push("-up0".to_owned());
+            args.push("-u!a-".to_owned());
+        }
+        UpdateMode::AddNoReplace => args.push("-uo-".to_owned()),
+    }
+    if let Some(password) = &options.password {
+        args.push(format!("-p{password}"));
+    }
+    if options.encrypt_filenames {
+        args.push("-mhe".to_owned());
+    }
+    if options.solid {
+        args.push("-ms=on".to_owned());
+    }
+    if let Some(split) = &options.split {
+        args.push(format!("-v{split}"));
+    }
+    args.extend(options.paths.iter().cloned());
+    args
+}
+
+fn sevenz_binary() -> String {
     std::env::var("SEVENZ_FM_7ZZ").unwrap_or_else(|_| "7zz".to_owned())
+}
+
+fn run_sevenz(args: &[String]) -> std::io::Result<()> {
+    let output = Command::new(sevenz_binary()).args(args).output()?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(std::io::Error::other(format!(
+            "7zz exited with {}: {}",
+            output.status,
+            stderr.trim()
+        )));
+    }
+    Ok(())
 }
 
 pub fn list_archive(archive: &Path) -> std::io::Result<String> {
@@ -89,18 +234,14 @@ pub fn extract_command(archive: &Path, paths: &[String], dest: &Path) -> Vec<Str
 }
 
 pub fn extract(archive: &Path, paths: &[String], dest: &Path) -> std::io::Result<()> {
-    let output = Command::new(sevenz_binary())
-        .args(extract_command(archive, paths, dest))
-        .output()?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(std::io::Error::other(format!(
-            "7zz exited with {}: {}",
-            output.status,
-            stderr.trim()
-        )));
+    run_sevenz(&extract_command(archive, paths, dest))
+}
+
+pub fn add(options: &AddOptions) -> std::io::Result<()> {
+    if options.paths.is_empty() {
+        return Err(std::io::Error::other("no files selected"));
     }
-    Ok(())
+    run_sevenz(&add_command(options))
 }
 
 #[cfg(test)]
@@ -132,6 +273,127 @@ mod tests {
         assert_eq!(entries.len(), 3);
         let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(paths, vec!["dir", "dir/nested.txt", "hello.txt"]);
+    }
+
+    fn add_opts() -> AddOptions {
+        AddOptions {
+            archive: "/tmp/out.7z".to_owned(),
+            paths: vec!["a.txt".to_owned(), "b_dir".to_owned()],
+            ..AddOptions::default()
+        }
+    }
+
+    #[test]
+    fn add_command_defaults_to_7z_normal_add_and_replace() {
+        let args = add_command(&add_opts());
+        assert_eq!(
+            args,
+            vec![
+                "a".to_owned(),
+                "/tmp/out.7z".to_owned(),
+                "-t7z".to_owned(),
+                "-mx5".to_owned(),
+                "a.txt".to_owned(),
+                "b_dir".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn add_command_zip_format_has_no_level_and_defaults() {
+        let args = add_command(&AddOptions {
+            format: Format::Zip,
+            ..add_opts()
+        });
+        assert_eq!(
+            args,
+            vec![
+                "a".to_owned(),
+                "/tmp/out.7z".to_owned(),
+                "-tzip".to_owned(),
+                "-mx5".to_owned(),
+                "a.txt".to_owned(),
+                "b_dir".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn add_command_maps_compression_levels() {
+        let cases = [
+            (Level::Store, "-mx0"),
+            (Level::Fastest, "-mx1"),
+            (Level::Fast, "-mx3"),
+            (Level::Normal, "-mx5"),
+            (Level::Maximum, "-mx7"),
+            (Level::Ultra, "-mx9"),
+        ];
+        for (level, expected) in cases {
+            let args = add_command(&AddOptions {
+                level,
+                ..add_opts()
+            });
+            assert!(
+                args.contains(&expected.to_owned()),
+                "{expected} in {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn add_command_maps_update_modes() {
+        let cases = [
+            (UpdateMode::AddAndReplace, vec![] as Vec<&str>),
+            (UpdateMode::UpdateOnly, vec!["-u!a-"]),
+            (UpdateMode::Synchronize, vec!["-u-", "-up0", "-u!a-"]),
+            (UpdateMode::AddNoReplace, vec!["-uo-"]),
+        ];
+        for (mode, switches) in cases {
+            let args = add_command(&AddOptions {
+                update: mode,
+                ..add_opts()
+            });
+            for switch in switches {
+                assert!(args.contains(&switch.to_owned()), "{switch} in {args:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn add_command_emits_every_optional_switch_when_set() {
+        let args = add_command(&AddOptions {
+            level: Level::Ultra,
+            method: Some(Method::Lzma),
+            dict_mb: Some(64),
+            threads: Some(4),
+            update: UpdateMode::Synchronize,
+            password: Some("secret".to_owned()),
+            encrypt_filenames: true,
+            solid: true,
+            split: Some("100m".to_owned()),
+            ..add_opts()
+        });
+        assert_eq!(
+            args,
+            vec![
+                "a".to_owned(),
+                "/tmp/out.7z".to_owned(),
+                "-t7z".to_owned(),
+                "-mx9".to_owned(),
+                "-m0=lzma".to_owned(),
+                "-md=64m".to_owned(),
+                "-mmt=4".to_owned(),
+                "-u-".to_owned(),
+                "-up0".to_owned(),
+                "-u!a-".to_owned(),
+                "-psecret".to_owned(),
+                "-mhe".to_owned(),
+                "-ms=on".to_owned(),
+                "-v100m".to_owned(),
+                "a.txt".to_owned(),
+                "b_dir".to_owned()
+            ]
+        );
     }
 
     #[test]

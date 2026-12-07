@@ -18,7 +18,7 @@ Where 7zz comes from:
 
 ## Data flow
 
-archive path → `list_archive` spawns `7zz l -slt` → `parse_slt` turns the output into `Entry` values → the GUI renders them. Listing is one command today. The add-to-archive dialog from the feature inventory maps to a pure command builder plus the same spawn layer.
+archive path → `list_archive` spawns `7zz l -slt` → `parse_slt` turns the output into `Entry` values → the GUI renders them. Listing is one command today. The add-to-archive dialog from the feature inventory is served by the pure command builder (`AddOptions`, `add_command`) plus the same spawn layer (`add`, which refuses empty paths: bare `7zz a` silently adds the whole working directory).
 
 ## Command registry (planned)
 
