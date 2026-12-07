@@ -1,0 +1,30 @@
+# Roadmap (live)
+
+High-level task list: what is done and what is planned, in the order it should be tackled. One line per task, no design detail here, that lives in the other docs.
+
+## Maintenance rule
+
+This doc moves in the same commit that lands, changes or drops a behavior: finished work moves from Planned to Done, new plans enter Planned at their priority spot. A PR that changes behavior and leaves this doc stale is incomplete. Task granularity stays at user-visible behavior, never internal refactors.
+
+## Done
+
+- tooling container, `just check` gate, CI, fixture capture (`just fixture`)
+- core: `-slt` listing parser (`parse_slt`, `Entry`)
+- core: listing runner (`list_archive`, `list_entries`) against real 7zz
+- core: extract command builder and runner for selected paths
+- GUI: archive shell — open by argument, Open button, file drop-in; entries grid with selection and drag; destination field with folder picker; drag-to-extract; async extract with status and error banner
+- core: add-to-archive command builder and runner, full switch map, empty-paths guard
+
+## Planned (in order)
+
+1. add dialog — the form behind the switch map (features.md), options summary before start, runs `add` headlessly testable
+2. progress and cancel — stream 7zz output line by line into a progress dialog, cancel kills the process; long operations (add, extract, test) need it before any new operation is worth adding
+3. command registry — the dispatch shape from architecture.md, adopted when the widget surface starts growing past open/extract/add
+4. test operation — `7zz t` behind a toolbar action, reuses the progress dialog
+5. language switch — TR/EN, the dialog strings only
+6. Windows port — eframe already runs there, mostly packaging and path checks
+7. file manager surface — dual panels, virtual folder navigation into archives, copy/move/delete, dialogs and settings; the whole 7zFM browsing side, last because it is the biggest and the dialogs must be solid first
+
+## Out of scope
+
+No archive logic in Rust: the 7zz contract (architecture.md) is fixed. No features beyond the as-is inventory in features.md.

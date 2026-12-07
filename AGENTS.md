@@ -16,6 +16,7 @@ Prefer extending a linked doc over growing this file. Only behavioral rules an a
 - Before replicating 7zFM behavior, clone the upstream source into /tmp and read the original dialogs and panels first, never guess (see features.md, Sources)
 - Drift: live values (7zz version and digest, image tags, recipe names) are read from their source (Containerfile ARGs, `just --list`), never transcribed into docs, README or workflows
 - Drift: every new doc ships with an index line and trust label in docs/README.md. An unlinked doc is dead
+- Drift: update docs/roadmap.md in the same commit that lands, changes or drops user-visible behavior
 - Name mapping: repo `7zFM-rust`, binary `7zfm-rust`, crates `sevenz-fm` and `sevenz-fm-core`
 
 ## docs/
