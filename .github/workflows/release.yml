@@ -1,0 +1,156 @@
+name: release
+
+# On-demand release: build + gate + PUBLISHED release with generated
+# notes (tools/release-notes.sh) and a verified asset
+# (tools/publish-release.sh).
+#
+# MODULAR BY DESIGN: two jobs.
+#   build   — the expensive part: the full `just check` gate, then the
+#             release binary. Publishes its outputs as a run artifact.
+#             Never depends on GitHub release state.
+#   release — cheap: turns the artifact into a PUBLISHED release and
+#             re-verifies the shipped bytes. `gh run rerun --failed`
+#             then recovers in minutes WITHOUT rebuilding. Idempotent:
+#             a rerun updates the single release in place.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (default: v<version from Cargo.toml>)"
+        type: string
+        required: false
+        default: ""
+      extra_notes:
+        description: "Markdown appended to the release notes"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Build + gate only, skip publishing the release"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: "gate + release binary (artifact)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      asset: ${{ steps.resolve.outputs.asset }}
+      artifact: ${{ steps.resolve.outputs.artifact }}
+    env:
+      PROJECT_DIRECT: "1"
+    steps:
+      - name: "checkout repo"
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: "rust toolchain"
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: "setup just + 7zz"
+        run: bash tools/ci-setup.sh
+
+      - name: "full gate"
+        run: just check
+
+      - name: "resolve tag, asset and artifact names"
+        id: resolve
+        env:
+          IN_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="$(awk '/^version = / {
+              gsub(/"/, "", $3); print $3; exit
+          }' Cargo.toml)"
+          TAG="${IN_TAG:-v$version}"
+          ASSET="7zfm-rust-${TAG}-linux-x86-64"
+          ARTIFACT="release-${TAG}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+          echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
+          echo "version: $version  tag: $TAG"
+
+      - name: "build, strip and checksum the binary"
+        run: |
+          set -euo pipefail
+          cargo build --release
+          OUT="$RUNNER_TEMP/release"
+          mkdir -p "$OUT"
+          strip target/release/7zfm-rust \
+              -o "$OUT/${{ steps.resolve.outputs.asset }}"
+          ( cd "$OUT" && sha256sum "${{ steps.resolve.outputs.asset }}" \
+              | tee sha256.txt )
+
+      - name: "compose the release notes"
+        env:
+          IN_EXTRA_NOTES: ${{ inputs.extra_notes }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/release"
+          SUM="$(cut -d' ' -f1 "$OUT/sha256.txt")"
+          GITHUB_RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+          EXTRA_NOTES="$IN_EXTRA_NOTES" \
+          RUSTC_VERSION="$(rustc -V)" \
+          bash tools/release-notes.sh \
+              "${{ steps.resolve.outputs.tag }}" "$SUM" \
+              "${{ steps.resolve.outputs.asset }}" \
+              > "$OUT/notes.md"
+          cat "$OUT/notes.md"
+
+      - name: "upload the build outputs as run artifact"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.resolve.outputs.artifact }}
+          path: ${{ runner.temp }}/release/
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    name: "publish release from the artifact"
+    needs: build
+    if: ${{ inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      ASSET: ${{ needs.build.outputs.asset }}
+      ARTIFACT: ${{ needs.build.outputs.artifact }}
+    steps:
+      - name: "checkout repo (publisher)"
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+
+      - name: "download the build artifact"
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/release
+
+      - name: "publish the release (create or update, then verify)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TARGET: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/release"
+          bash "$GITHUB_WORKSPACE/tools/publish-release.sh" \
+              "$TAG" "7zFM-rust $TAG" \
+              "$OUT/notes.md" "$OUT/${{ env.ASSET }}"

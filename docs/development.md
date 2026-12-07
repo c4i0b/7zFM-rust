@@ -46,3 +46,5 @@ What counts as current for an image tag is resolved live at bump time, not from 
 ## CI
 
 `.github/workflows/ci.yml` is the change gate: direct mode (`PROJECT_DIRECT=1`) plus `tools/ci-setup.sh` (just and 7zz from the Containerfile ARGs). Actions are pinned by commit SHA.
+
+`.github/workflows/release.yml` is the on-demand release: the build job runs the full gate then packages the stripped binary and the generated notes as an artifact; the release job publishes it through `tools/publish-release.sh` (create or update, then verify the shipped bytes). The notes come from `tools/release-notes.sh`, unit-tested in `tools/test_release_notes.py`.

@@ -22,8 +22,9 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 2. command registry — the dispatch shape from architecture.md, adopted when the widget surface starts growing past open/extract/add
 3. test operation — `7zz t` behind a toolbar action, reuses the progress dialog
 4. language switch — TR/EN, the dialog strings only
-5. Windows port — eframe already runs there, mostly packaging and path checks
-6. file manager surface — dual panels, virtual folder navigation into archives, copy/move/delete, dialogs and settings; the whole 7zFM browsing side, last because it is the biggest and the dialogs must be solid first
+5. release pipeline — on-demand workflow (`release.yml`) that runs the full gate, builds the stripped binary, composes notes with `tools/release-notes.sh` and publishes through `tools/publish-release.sh` with post-publish verification; ends with the first working release published
+6. Windows port — eframe already runs there, mostly packaging and path checks
+7. file manager surface — dual panels, virtual folder navigation into archives, copy/move/delete, dialogs and settings; the whole 7zFM browsing side, last because it is the biggest and the dialogs must be solid first
 
 ## Out of scope
 
