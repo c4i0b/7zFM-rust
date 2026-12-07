@@ -1,5 +1,7 @@
+use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -202,6 +204,59 @@ fn run_sevenz(args: &[String]) -> std::io::Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StreamItem {
+    Line(String),
+    Closed,
+}
+
+#[derive(Debug)]
+pub struct SevenzStream {
+    child: Child,
+    receiver: Receiver<StreamItem>,
+}
+
+pub fn sevenz_stream(args: &[String]) -> std::io::Result<SevenzStream> {
+    let mut child = Command::new(sevenz_binary())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| std::io::Error::other("7zz stdout was not piped"))?;
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if sender.send(StreamItem::Line(line)).is_err() {
+                break;
+            }
+        }
+        let _ = sender.send(StreamItem::Closed);
+    });
+    Ok(SevenzStream { child, receiver })
+}
+
+impl SevenzStream {
+    pub fn try_recv(&mut self) -> Option<StreamItem> {
+        self.receiver.try_recv().ok()
+    }
+
+    pub fn cancel(&mut self) -> std::io::Result<ExitStatus> {
+        self.child.kill()?;
+        self.child.wait()
+    }
+
+    pub fn finish(&mut self) -> std::io::Result<()> {
+        let status = self.child.wait()?;
+        if !status.success() {
+            return Err(std::io::Error::other(format!("7zz exited with {status}")));
+        }
+        Ok(())
+    }
+}
+
 pub fn list_archive(archive: &Path) -> std::io::Result<String> {
     let output = Command::new(sevenz_binary())
         .arg("l")
@@ -231,6 +286,14 @@ pub fn extract_command(archive: &Path, paths: &[String], dest: &Path) -> Vec<Str
     ];
     args.extend(paths.iter().cloned());
     args
+}
+
+pub fn test_command(archive: &Path) -> Vec<String> {
+    vec!["t".to_owned(), archive.display().to_string()]
+}
+
+pub fn test_archive(archive: &Path) -> std::io::Result<()> {
+    run_sevenz(&test_command(archive))
 }
 
 pub fn extract(archive: &Path, paths: &[String], dest: &Path) -> std::io::Result<()> {
@@ -394,6 +457,12 @@ mod tests {
                 "b_dir".to_owned()
             ]
         );
+    }
+
+    #[test]
+    fn test_command_places_test_before_archive() {
+        let args = test_command(Path::new("/tmp/a.7z"));
+        assert_eq!(args, vec!["t".to_owned(), "/tmp/a.7z".to_owned()]);
     }
 
     #[test]
