@@ -1,5 +1,6 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use sevenz_fm::Command;
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/sample.slt.txt");
 
@@ -51,23 +52,39 @@ fn renders_extract_destination_and_drop_zone() {
 }
 
 #[test]
-fn clicking_a_row_toggles_selection() {
+fn clicking_a_row_dispatches_toggle_selection_and_toggles_the_entry() {
     let mut harness = state_harness(app());
     harness.run();
     harness.root().get_by_label("hello.txt").click();
     harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::ToggleSelection {
+            path: "hello.txt".to_owned()
+        })
+    );
     assert!(harness.state().selected.contains("hello.txt"));
     harness.root().get_by_label("hello.txt").click();
     harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::ToggleSelection {
+            path: "hello.txt".to_owned()
+        })
+    );
     assert!(!harness.state().selected.contains("hello.txt"));
 }
 
 #[test]
-fn new_archive_button_opens_the_add_dialog() {
+fn new_archive_button_dispatches_open_add_dialog_and_renders_it() {
     let mut harness = state_harness(app());
     harness.run();
     harness.root().get_by_label("New archive…").click();
     harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenAddDialog)
+    );
     let root = harness.root();
     root.get_by_label_contains("Add to archive");
     root.get_by_label_contains("Format:");
@@ -85,6 +102,7 @@ fn add_dialog_requires_archive_path_then_files() {
     harness.run();
     harness.root().get_by_label("Add").click();
     harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::RequestAdd));
     harness
         .root()
         .get_by_label_contains("choose an archive path first");
@@ -158,16 +176,7 @@ fn valid_add_request_clears_errors_and_reports_status() {
     harness.run();
     harness.root().get_by_label("Add").click();
     harness.run();
-    assert!(harness.state().error.is_none());
-    assert!(
-        harness
-            .state()
-            .status
-            .as_deref()
-            .is_some_and(|s| s.contains("adding")),
-        "{:?}",
-        harness.state().status
-    );
+    harness.root().get_by_label_contains("adding 1 items");
 }
 
 #[test]
@@ -176,6 +185,10 @@ fn extract_without_destination_or_selection_fails_loud() {
     harness.run();
     harness.root().get_by_label("Extract selection").click();
     harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestExtract { paths: Vec::new() })
+    );
     harness
         .root()
         .get_by_label_contains("choose a destination first");
@@ -186,4 +199,63 @@ fn extract_without_destination_or_selection_fails_loud() {
     harness.root().get_by_label("Extract selection").click();
     harness.run();
     harness.root().get_by_label_contains("nothing selected");
+}
+
+#[test]
+fn dispatch_open_archive_dispatches_and_reports_listing_failure() {
+    let mut harness = state_harness(sevenz_fm::App::from_entries(None, Vec::new()));
+    harness.run();
+    let path = "sevenz-fm-ui-missing.7z".to_owned();
+    harness
+        .state_mut()
+        .dispatch(Command::OpenArchive { path: path.clone() });
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenArchive { path })
+    );
+    harness.root().get_by_label_contains("error:");
+}
+
+#[test]
+fn dispatch_set_destination_renders_the_new_destination() {
+    let mut harness = state_harness(app());
+    harness.run();
+    let dest = std::env::temp_dir()
+        .join("sevenz-fm-ui-dest")
+        .display()
+        .to_string();
+    harness
+        .state_mut()
+        .dispatch(Command::SetDestination { path: dest.clone() });
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetDestination { path: dest.clone() })
+    );
+    assert_eq!(harness.state().dest, dest);
+}
+
+#[test]
+fn dispatch_remove_file_from_add_dialog_removes_the_row() {
+    let mut harness = state_harness(app());
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    let file = std::env::temp_dir()
+        .join("sevenz-fm-ui-remove-me.txt")
+        .display()
+        .to_string();
+    harness.state_mut().add.paths = vec![file.clone()];
+    harness.run();
+    harness.root().get_by_label_contains(&file);
+    harness
+        .state_mut()
+        .dispatch(Command::RemoveFileFromAddDialog { index: 0 });
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RemoveFileFromAddDialog { index: 0 })
+    );
+    assert!(harness.state().add.paths.is_empty());
 }

@@ -5,6 +5,10 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
+mod command;
+
+pub use command::Command;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddDialog {
     pub open: bool,
@@ -116,6 +120,7 @@ pub struct App {
     pub add: AddDialog,
     extract_rx: Option<mpsc::Receiver<std::io::Result<()>>>,
     add_rx: Option<mpsc::Receiver<std::io::Result<()>>>,
+    dispatched: Option<Command>,
 }
 
 impl App {
@@ -130,9 +135,10 @@ impl App {
             add: AddDialog::default(),
             extract_rx: None,
             add_rx: None,
+            dispatched: None,
         };
         if let Some(path) = archive {
-            app.open_archive(path);
+            app.open_archive(&path);
         }
         app
     }
@@ -148,7 +154,33 @@ impl App {
             add: AddDialog::default(),
             extract_rx: None,
             add_rx: None,
+            dispatched: None,
         }
+    }
+
+    pub fn dispatch(&mut self, command: Command) {
+        self.dispatched = Some(command.clone());
+        match command {
+            Command::OpenArchive { path } => self.open_archive(&path),
+            Command::ToggleSelection { path } => {
+                if !self.selected.remove(&path) {
+                    self.selected.insert(path);
+                }
+            }
+            Command::RequestExtract { paths } => self.request_extract(paths),
+            Command::RequestAdd => self.request_add(),
+            Command::OpenAddDialog => self.add.open = true,
+            Command::SetDestination { path } => self.dest = path,
+            Command::RemoveFileFromAddDialog { index } => {
+                if index < self.add.paths.len() {
+                    self.add.paths.remove(index);
+                }
+            }
+        }
+    }
+
+    pub fn last_command(&self) -> Option<&Command> {
+        self.dispatched.as_ref()
     }
 
     fn reload(&mut self, path: &str) {
@@ -164,7 +196,7 @@ impl App {
         }
     }
 
-    pub fn request_extract(&mut self, paths: Vec<String>) {
+    fn request_extract(&mut self, paths: Vec<String>) {
         if self.dest.is_empty() {
             self.error = Some("choose a destination first".to_owned());
             return;
@@ -188,7 +220,7 @@ impl App {
         });
     }
 
-    pub fn request_add(&mut self) {
+    fn request_add(&mut self) {
         if self.add.archive_path.is_empty() {
             self.error = Some("choose an archive path first".to_owned());
             return;
@@ -216,15 +248,17 @@ impl App {
     fn open_dropped_archives(&mut self, ctx: &egui::Context) {
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(path) = dropped {
-            self.open_archive(path.display().to_string());
+            self.dispatch(Command::OpenArchive {
+                path: path.display().to_string(),
+            });
         }
     }
 
-    pub fn open_archive(&mut self, path: String) {
+    fn open_archive(&mut self, path: &str) {
         self.selected.clear();
         self.status = None;
-        self.archive = Some(path.clone());
-        self.reload(&path);
+        self.archive = Some(path.to_owned());
+        self.reload(path);
     }
 
     fn drain_extract_result(&mut self) {
@@ -421,7 +455,7 @@ impl App {
                     });
                 }
                 if let Some(index) = removed {
-                    self.add.paths.remove(index);
+                    self.dispatch(Command::RemoveFileFromAddDialog { index });
                 }
                 ui.separator();
                 ui.weak(self.add.summary());
@@ -431,7 +465,7 @@ impl App {
             });
         self.add.open = open;
         if request {
-            self.request_add();
+            self.dispatch(Command::RequestAdd);
         }
     }
 
@@ -453,10 +487,12 @@ impl App {
                     .then(|| rfd::FileDialog::new().pick_file())
                     .flatten()
                 {
-                    self.open_archive(file.display().to_string());
+                    self.dispatch(Command::OpenArchive {
+                        path: file.display().to_string(),
+                    });
                 }
                 if ui.button("New archive…").clicked() {
-                    self.add.open = true;
+                    self.dispatch(Command::OpenAddDialog);
                 }
                 ui.strong("Archive:");
                 ui.monospace(
@@ -483,7 +519,9 @@ impl App {
                     .then(|| rfd::FileDialog::new().pick_folder())
                     .flatten()
                 {
-                    self.dest = folder.display().to_string();
+                    self.dispatch(Command::SetDestination {
+                        path: folder.display().to_string(),
+                    });
                 }
                 let count = self.selected.len();
                 let label = if count == 0 {
@@ -493,7 +531,7 @@ impl App {
                 };
                 if ui.button(label).clicked() {
                     let paths = self.selected.iter().cloned().collect();
-                    self.request_extract(paths);
+                    self.dispatch(Command::RequestExtract { paths });
                 }
             });
             let (_, payload) = ui.dnd_drop_zone::<String, ()>(egui::Frame::default(), |ui| {
@@ -511,7 +549,7 @@ impl App {
                 } else {
                     vec![dropped.to_owned()]
                 };
-                self.request_extract(paths);
+                self.dispatch(Command::RequestExtract { paths });
             }
             if let Some(error) = &self.error {
                 ui.colored_label(egui::Color32::RED, format!("error: {error}"));
@@ -544,8 +582,8 @@ impl App {
                                 ui.label(entry.modified.clone().unwrap_or_default());
                                 ui.end_row();
                             }
-                            if let Some(path) = toggled.filter(|p| !self.selected.remove(p)) {
-                                self.selected.insert(path);
+                            if let Some(path) = toggled {
+                                self.dispatch(Command::ToggleSelection { path });
                             }
                         });
                 });
