@@ -33,6 +33,8 @@ Pushes and keyring-based credentials stay host-side. Never bake tokens into the 
 - scheduled: `.github/workflows/bump.yml` (weekly, gate-in-job mode: GITHUB_TOKEN PR events do not trigger CI, so the job runs the checks itself and merges explicitly)
 - `tools/bump.py` derives nothing from container-only paths, so all three stay interchangeable
 
+What counts as current for an image tag is resolved live at bump time, not from a hand-maintained list: the official `library/*` families (rust, python, node, golang, debian, alpine) from the Docker Hub tags API, ubi from Red Hat's quay-backed registry (the pinned repo plus a probe of the next major). Offline or on registry failure the `CURRENT` fallback in `tools/bump.py` applies. Unit tests for the pure selection logic live in `tools/test_bump.py`.
+
 ## Development policy
 
 - Test-first, always: the test is written or adjusted before or with the implementation. Code never lands bare

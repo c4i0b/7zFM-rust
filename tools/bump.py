@@ -19,17 +19,37 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Current majors — keep in sync with the Freshness list in
-# ephemeral-tooling model references/base-images.md (single source).
+# Offline fallback when a registry is unreachable; online, hub
+# families resolve from Docker Hub and ubi from quay.io.
 CURRENT = {
     "debian": "13",
-    "alpine": "3.24",
+    "alpine": "3.25",
     "node": "26",
-    "python": "3.15",
+    "python": "3.16",
     "golang": "1.27",
-    "rust": "1.99",
+    "rust": "1.100",
     "ubi": "10",
 }
+HUB_REPOS = {
+    "rust": "library/rust",
+    "python": "library/python",
+    "node": "library/node",
+    "golang": "library/golang",
+    "debian": "library/debian",
+    "alpine": "library/alpine",
+}
+# Red Hat's registry is quay-backed and serves ubi anonymously; the
+# repo pins the known major and registry_tags probes the next one so a
+# new major still surfaces.
+REDHAT_REPOS = {
+    "ubi": "ubi10/ubi",
+}
+REPOS = {**HUB_REPOS, **REDHAT_REPOS}
+HUB_TAGS_URL = "https://hub.docker.com/v2/repositories/{repo}/tags"
+RH_TAGS_URL = "https://registry.access.redhat.com/v2/{repo}/tags/list"
+RH_BASE = "https://registry.access.redhat.com"
+LINK_NEXT = re.compile(r'<([^>]+)>;\s*rel="next"')
+PRERELEASE = ("rc", "beta", "alpha", "nightly", "edge", "dev", "pre")
 OK_TAGS = {"latest", "latest-dev", "rawhide"}
 # Debian codenames are canonical style; map to the current number,
 # preserving suffixes (bookworm-slim -> 13-slim, never bare 13)
@@ -75,37 +95,132 @@ def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, check=False, **kw)
 
 
-def is_current(family: str, tag: str) -> bool:
+def latest_stable(tags: list[str], family: str) -> str | None:
+    """Newest stable version among docker tags, ignoring variants
+    (-slim, -trixie) and prereleases. XY families return major.minor,
+    the rest a bare major."""
+    best: tuple[int, ...] | None = None
+    xy = family in XY_FAMILIES
+    for tag in tags:
+        if any(mark in tag for mark in PRERELEASE):
+            continue
+        m = re.match(r"^(\d+)(?:\.(\d+))?", tag)
+        if not m or len(m.group(1)) >= 5:
+            continue
+        parts = (int(m.group(1)), int(m.group(2) or 0)) if xy \
+            else (int(m.group(1)),)
+        if best is None or parts > best:
+            best = parts
+    if best is None:
+        return None
+    return ".".join(str(p) for p in best)
+
+
+def resolve_current(fetch) -> dict[str, str]:
+    """Current version per family: live registry lookup where covered
+    (Docker Hub for the official library images, the quay-backed Red
+    Hat registry for ubi), the manual CURRENT value otherwise or
+    offline."""
+    live = dict(CURRENT)
+    for family, repo in REPOS.items():
+        tags = fetch(repo)
+        latest = tags and latest_stable(tags, family)
+        if latest:
+            live[family] = latest
+    return live
+
+
+def registry_tags(repo: str, urlopen=None) -> list[str] | None:
+    """All tag names for a repository, paginated. Hub repos use the
+    Docker Hub v2 API, Red Hat repos the registry v2 tags/list (Link
+    header pagination). None on failure (the caller falls back to the
+    manual current value)."""
+    import json
+
+    if urlopen is None:
+        import urllib.request
+        urlopen = urllib.request.urlopen
+    if repo in HUB_REPOS.values():
+        return _hub_tags(HUB_TAGS_URL.format(repo=repo) + "?page_size=100",
+                         urlopen, json)
+    tags = _redhat_tags(RH_TAGS_URL.format(repo=repo), urlopen, json)
+    if tags is None:
+        return None
+    m = re.match(r"ubi(\d+)/", repo)
+    if m:
+        neighbor = RH_TAGS_URL.format(repo=f"ubi{int(m.group(1)) + 1}/ubi")
+        extra = _redhat_tags(neighbor, urlopen, json, required=False)
+        if extra:
+            tags += extra
+    return tags
+
+
+def _hub_tags(url: str, urlopen, json) -> list[str] | None:
+    names: list[str] = []
+    while url:
+        try:
+            with urlopen(url, timeout=15) as response:
+                blob = json.loads(response.read())
+        except Exception as e:
+            print(f"  WARNING: {url}: {e}; keeping the manual value")
+            return None
+        names += [t["name"] for t in blob.get("results", [])]
+        url = blob.get("next")
+        if len(names) > 500:
+            break
+    return names
+
+
+def _redhat_tags(url: str, urlopen, json, required: bool = True) -> list[str] | None:
+    names: list[str] = []
+    while url:
+        try:
+            with urlopen(url, timeout=15) as response:
+                blob = json.loads(response.read())
+                link = response.headers.get("Link")
+        except Exception as e:
+            if required:
+                print(f"  WARNING: {url}: {e}; keeping the manual value")
+            return None
+        names += blob.get("tags", [])
+        m = LINK_NEXT.search(link or "")
+        url = RH_BASE + m.group(1) if m else None
+        if len(names) > 500:
+            break
+    return names
+
+
+def is_current(current: dict, family: str, tag: str) -> bool:
     m = MAJOR_MINOR.match(tag)
     if m:
         if family in XY_FAMILIES:
-            return f"{m.group(1)}.{m.group(2)}" == CURRENT[family]
-        return m.group(1) == CURRENT[family].split(".")[0]
+            return f"{m.group(1)}.{m.group(2)}" == current[family]
+        return m.group(1) == current[family].split(".")[0]
     m = MAJOR_ONLY.match(tag)
     if m:  # bare major floats with the latest of that line
-        return m.group(1) == CURRENT[family].split(".")[0]
+        return m.group(1) == current[family].split(".")[0]
     return False  # codename: manual review
 
 
-def current_tag(family: str, tag: str) -> str:
+def current_tag(current: dict, family: str, tag: str) -> str:
     """Current replacement for `tag`, preserving suffixes (e.g. -slim)."""
     m = MAJOR_MINOR.match(tag)
     if m and family in XY_FAMILIES:
-        return CURRENT[family] + m.group("rest")
+        return current[family] + m.group("rest")
     m = MAJOR_ONLY.match(tag)
     if m:
-        return CURRENT[family].split(".")[0] + m.group("rest")
-    return CURRENT[family]
+        return current[family].split(".")[0] + m.group("rest")
+    return current[family]
 
 
-def standard(family: str, tag: str) -> bool:
+def standard(current: dict, family: str, tag: str) -> bool:
     """Standard current form, plus the tag's own variant suffix.
 
     A floating major with a variant (rust:1-slim) is current, not a
     finding: weekly review-by-hand noise on the form the tag policy
     itself recommends erodes trust in the report."""
-    mjr = CURRENT[family].split(".")[0]
-    ok = {CURRENT[family], f"{CURRENT[family]}-slim", mjr}
+    mjr = current[family].split(".")[0]
+    ok = {current[family], f"{current[family]}-slim", mjr}
     mo = MAJOR_ONLY.match(tag)
     if mo and mo.group("rest").startswith("-"):
         ok.add(mjr + mo.group("rest"))
@@ -133,7 +248,8 @@ def repo_name_major(ref: str) -> tuple[str, str] | None:
     return (fam, m.group(1)) if fam else None
 
 
-def fix_image_tags(root: Path, dry: bool) -> tuple[list[str], list[tuple], bool]:
+def fix_image_tags(root: Path, dry: bool,
+                   current: dict) -> tuple[list[str], list[tuple], bool]:
     """Rewrite non-current numeric tags in Containerfile/compose.yml.
 
     Returns (findings, rewrites, modified) where rewrites are
@@ -166,8 +282,8 @@ def fix_image_tags(root: Path, dry: bool) -> tuple[list[str], list[tuple], bool]
                 # version can live in the repo name (ubi9); report only —
                 # rewriting a registry path is riskier than a tag
                 rn = repo_name_major(ref)
-                if rn and rn[1] != CURRENT[rn[0]].split(".")[0]:
-                    cur = CURRENT[rn[0]].split(".")[0]
+                if rn and rn[1] != current[rn[0]].split(".")[0]:
+                    cur = current[rn[0]].split(".")[0]
                     findings.append(
                         f"{name}:{i + 1}: {ref} carries major {rn[1]} "
                         f"({rn[0]} current: {cur}) - review by hand")
@@ -186,7 +302,7 @@ def fix_image_tags(root: Path, dry: bool) -> tuple[list[str], list[tuple], bool]
                                 "non-numeric tag - review by hand")
                 continue
             family = family_of(ref)
-            if family is None or family not in CURRENT:
+            if family is None or family not in current:
                 # report only image-shaped refs: explicit tag or registry
                 # path — plain ARG scalars (VERSION=1.22) are not images
                 if m is not None or "/" in ref:
@@ -194,17 +310,17 @@ def fix_image_tags(root: Path, dry: bool) -> tuple[list[str], list[tuple], bool]
                                     f"{ref}:{tag} - check currency by hand "
                                     "(base-images.md)")
                 continue
-            if not is_current(family, tag):
-                new = current_tag(family, tag)
+            if not is_current(current, family, tag):
+                new = current_tag(current, family, tag)
                 findings.append(f"{name}:{i + 1}: {ref}:{orig_tag} -> :{new}")
                 rewrites.append((f"{name}:{i + 1}", ref, orig_tag, new))
                 if not dry:
                     lines[i] = line.replace(f"{ref}:{orig_tag}",
                                             f"{ref}:{new}")
                     changed = True
-            elif not standard(family, tag):
+            elif not standard(current, family, tag):
                 findings.append(f"{name}:{i + 1}: {ref}:{tag} non-standard "
-                                f"for {family} (current: {CURRENT[family]}) - "
+                                f"for {family} (current: {current[family]}) - "
                                 "review by hand")
         if changed:
             (root / name).write_text("".join(lines))
@@ -428,9 +544,13 @@ def main() -> int:
             sys.exit("FAIL: not inside a git repository")
         root = root.parent
 
-    print("== image tags ==")
+    print("== image tags (current resolved live from the registries) ==")
     base = git(root, "rev-parse", "HEAD").stdout.strip()
-    findings, rewrites, tags_modified = fix_image_tags(root, args.dry_run)
+    current = resolve_current(registry_tags)
+    for family in sorted(current):
+        print(f"  {family}: {current[family]}")
+    findings, rewrites, tags_modified = fix_image_tags(root, args.dry_run,
+                                                       current)
     for f in findings:
         print(f"  {f}")
 

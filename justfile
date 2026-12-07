@@ -13,10 +13,14 @@ shell:
     podman compose run --rm tooling bash
 
 # Full quality gate: fmt check + clippy + tests
-check: fmt-check clippy test
+check: fmt-check clippy test tools-test
 
 # Cheap lint gate
 lint: fmt-check clippy
+
+# Run the python tooling tests (bump.py)
+tools-test:
+    {{ runner }} python3 -m unittest discover -s tools -p 'test_*.py'
 
 # Run the offline test suite
 test:
