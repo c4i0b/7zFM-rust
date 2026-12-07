@@ -1,0 +1,63 @@
+# Stack libraries (reference)
+
+The essential libraries of the GUI stack, what each is for here, and where to read more. Version numbers live only in Cargo.toml (the source). The links below are versionless on purpose: docs.rs always resolves to the current release.
+
+## egui and eframe
+
+The GUI. eframe is the app framework (windowing, event loop), egui the immediate-mode UI library.
+
+What we use it for: everything rendered. Panels, tables, dialogs, progress.
+
+- API docs: https://docs.rs/egui and https://docs.rs/eframe
+- Repository and wiki: https://github.com/emilk/egui (the wiki covers FAQ, integration, common mistakes)
+- Interactive demo with source: https://egui.rs
+
+Hard-won API notes for the current line (older examples do not compile as-is):
+
+- the app trait method is `ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame)`, not `update` with a Context
+- panels are unified: `egui::Panel::top(id).show(ui, |ui| ...)`, plus left, right, bottom. `CentralPanel` stays separate
+- every panel and container `show` takes `&mut Ui`
+- immediate mode: the whole UI runs every frame. State lives in the app struct, never in the widgets
+- background work does not repaint by itself: the worker thread calls `ctx.request_repaint_from()` (a clone of the Context is Send) after delivering a message
+- `ui.dnd_drag_source` puts a drag-sense overlay on top of its contents, so clicks never reach them. For widgets that must both click and drag, give the widget itself `Sense::click_and_drag()` and set the payload with `Response::dnd_set_drag_payload`
+- file drops into the window (`raw.dropped_files`) work on X11 and XWayland but not on native Wayland with the winit line eframe currently pins. The open-paths story and fallback live in features.md: do not promise drop-in on Wayland until egui adopts the fixed winit
+
+## egui_extras
+
+Extra widgets for egui, maintained in the same repository and released in lockstep.
+
+What we use it for: the file list. `TableBuilder` gives virtualized rows (large archives), resizable columns and striped rows. Plain `Grid` does not virtualize, so it only suits small lists.
+
+- API docs: https://docs.rs/egui_extras (TableBuilder and Column are the entry points)
+- Table needs no cargo feature. When adding the dependency, `default-features = false` keeps the image loaders out
+
+## egui_kittest
+
+Headless testing for egui, from the same repository and in the same version lockstep.
+
+What we use it for: the UI test layer. A `Harness` renders the app off-screen and queries the widget (AccessKit) tree: `get_by_label` and friends assert what is on screen, node interactions (`click`, `type_text`) drive behavior. It is a dev-dependency of the GUI crate and needs no display, so the whole suite runs in the tooling container and CI.
+
+- API docs: https://docs.rs/egui_kittest
+- The query API comes from the underlying kittest crate, re-exported as `egui_kittest::kittest`
+
+## rfd
+
+Native file dialogs (open, save, pick folder), cross-platform.
+
+What we use it for: the browse buttons of the add-to-archive dialog and open-archive. On Linux the default backend is xdg-desktop-portal with Wayland support, no GTK dependency, so the tooling image stays GUI-free.
+
+- API docs: https://docs.rs/rfd
+- Repository: https://github.com/PolyMeilex/rfd
+- The blocking API (`FileDialog::new().pick_file()`) is the right fit: run it off the main thread, never inside a frame
+
+## std::process and std::thread
+
+Not a crate: the 7zz driver deliberately uses only std.
+
+- spawn with `Stdio::piped`, stream stdout with `BufReader::lines` (progress percent lines)
+- cancel is `Child::kill`
+- the bridge into egui is `std::sync::mpsc` plus `Context::request_repaint_from` (see the egui notes above): worker thread sends, GUI drains the channel each frame
+
+## Deliberate absences
+
+No archive-format crate (the official 7zz does all archive work, see architecture.md). No async runtime (no tokio): one process and one channel do not justify it. Each absence is a policy, not an oversight.

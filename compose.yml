@@ -1,0 +1,21 @@
+name: 7zfm-rust
+
+services:
+  tooling:
+    image: 7zfm-rust/tooling:dev
+    build:
+      context: .
+      dockerfile: Containerfile
+    user: "0:0"
+    working_dir: /workspace
+    entrypoint: []
+    environment:
+      HOME: /tmp
+    volumes:
+      - .:/workspace:z
+      - cargo-cache:/usr/local/cargo
+      - ${HOME}/.cargo/credentials.toml:/usr/local/cargo/credentials.toml:ro,Z
+      - ${HOME}/.config/gh:/tmp/.config/gh:ro,Z
+
+volumes:
+  cargo-cache:

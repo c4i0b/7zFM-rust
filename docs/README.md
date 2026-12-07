@@ -1,0 +1,9 @@
+# Docs index
+
+One policy per doc. Trust labels: `live` (maintained truth), `reference` (stable background), `proposal` (planned, not implemented), `historical` (past decisions, not current truth).
+
+- development.md (live): host contract, tooling container, credentials, weekly bump, CI and coding policy. Consult before changing tooling, workflows or credentials.
+- architecture.md (live): crate boundaries, data flow, the 7zz contract and the planned command registry. Consult before adding crates or moving logic between them.
+- testing.md (live): test pyramid, fixture discipline, planned command-dispatch pinning. Consult before writing tests.
+- stack.md (reference): the essential stack libraries, their role here and where to read. Consult when adding GUI features or dependencies.
+- features.md (reference): the as-is feature inventory taken from the two reference projects. Consult when planning UI work.

@@ -1,0 +1,61 @@
+runner := `[ "${PROJECT_DIRECT:-}" = "1" ] || printf 'podman compose run --rm tooling'`
+
+default:
+    @just --list
+
+# Build the tooling image and wire git hooks (idempotent, layer-cached)
+image:
+    podman compose build
+    git config core.hooksPath .githooks
+
+# Interactive shell in the tooling container
+shell:
+    podman compose run --rm tooling bash
+
+# Full quality gate: fmt check + clippy + tests
+check: fmt-check clippy test
+
+# Cheap lint gate
+lint: fmt-check clippy
+
+# Run the offline test suite
+test:
+    {{ runner }} cargo test
+
+# Run a single test by name
+one name:
+    {{ runner }} cargo test {{name}}
+
+# Check formatting
+fmt-check:
+    {{ runner }} cargo fmt --check
+
+# Fix formatting
+fmt:
+    {{ runner }} cargo fmt
+
+# Lint with warnings as errors
+clippy:
+    {{ runner }} cargo clippy --all-targets -- -D warnings
+
+# Debug build (container)
+build:
+    {{ runner }} cargo build
+
+# Debug build (container), then run the GUI on the host display
+run *args:
+    {{ runner }} cargo build
+    ./target/debug/7zfm-rust {{args}}
+
+# Fail early when the crates.io token mount is missing (see compose.yml)
+auth-check:
+    @test -f ~/.cargo/credentials.toml \
+        || (echo 'missing ~/.cargo/credentials.toml, create it host-side with: cargo login'; exit 1)
+
+# Regenerate test fixtures from real 7zz output (container)
+fixture:
+    {{ runner }} tools/make-fixtures.sh
+
+# Bump dependencies and image tags, run cheap checks, open a PR
+bump:
+    {{ runner }} python3 tools/bump.py

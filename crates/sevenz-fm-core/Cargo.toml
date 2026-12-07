@@ -1,0 +1,6 @@
+[package]
+name = "sevenz-fm-core"
+description = "7zz driver and -slt listing parser for 7zFM-rust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true

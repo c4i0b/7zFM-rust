@@ -1,0 +1,49 @@
+
+7-Zip (z) 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06
+ 64-bit locale=C.UTF-8 Threads:16 OPEN_MAX:1048576, ASM
+
+Scanning the drive for archives:
+1 file, 215 bytes (1 KiB)
+
+Listing archive: tests/fixtures/sample.7z
+
+--
+Path = tests/fixtures/sample.7z
+Type = 7z
+Physical Size = 215
+Headers Size = 181
+Method = LZMA2:12
+Solid = +
+Blocks = 1
+
+----------
+Path = dir
+Size = 0
+Packed Size = 0
+Modified = 2026-12-07 21:20:07.6551931
+Attributes = D drwxr-xr-x
+CRC = 
+Encrypted = -
+Method = 
+Block = 
+
+Path = dir/nested.txt
+Size = 7
+Packed Size = 34
+Modified = 2026-12-07 21:20:07.6551931
+Attributes = A -rw-r--r--
+CRC = EBAB958D
+Encrypted = -
+Method = LZMA2:12
+Block = 0
+
+Path = hello.txt
+Size = 23
+Packed Size = 
+Modified = 2026-12-07 21:20:07.6551931
+Attributes = A -rw-r--r--
+CRC = DBF51FFF
+Encrypted = -
+Method = LZMA2:12
+Block = 0
+

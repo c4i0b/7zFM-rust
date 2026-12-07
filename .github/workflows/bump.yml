@@ -1,0 +1,57 @@
+name: bump
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: bump
+  cancel-in-progress: true
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PROJECT_DIRECT: "1"
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Setup
+        run: |
+          bash tools/ci-setup.sh
+          git config --global user.name "7zfm-rust-bump-bot"
+          git config --global user.email "actions@users.noreply.github.com"
+      # GITHUB_TOKEN events do not trigger the ci workflow on the PR
+      # branch, so the full gate runs inside this job (bump.py's cheap
+      # checks: just lint + just test) and the merge below is the only
+      # thing after it. --no-merge: the merge is explicit.
+      - name: Bump dependencies and image tags
+        id: bump
+        run: |
+          if python3 tools/bump.py --no-merge; then
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Merge
+        if: steps.bump.outputs.bumped == 'true'
+        run: |
+          # bump.py exits 0 both when it opened a PR and when there was
+          # nothing to bump — only merge when the branch PR exists
+          if gh pr view "bump/$(date +%Y%m%d)" >/dev/null 2>&1; then
+            gh pr merge "bump/$(date +%Y%m%d)" --squash --delete-branch
+          else
+            echo "nothing to bump (no PR to merge)"
+          fi
+      - name: Nothing to bump
+        if: steps.bump.outputs.bumped != 'true'
+        run: echo "no PR to merge (nothing to bump)"

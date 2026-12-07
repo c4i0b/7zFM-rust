@@ -1,0 +1,18 @@
+[package]
+name = "sevenz-fm"
+description = "A Rust GUI for 7-Zip, modeled after the Windows file manager (7zFM)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe = "0.38"
+rfd = "0.18"
+sevenz-fm-core = { path = "../sevenz-fm-core" }
+
+[dev-dependencies]
+egui_kittest = "0.38"
+
+[[bin]]
+name = "7zfm-rust"
+path = "src/main.rs"
