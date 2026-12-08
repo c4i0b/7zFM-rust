@@ -210,7 +210,6 @@ pub fn add_command(options: &AddOptions) -> Vec<String> {
     let mut args = vec![
         "a".to_owned(),
         "-spd".to_owned(),
-        options.archive.clone(),
         match options.format {
             Format::SevenZ => "-t7z".to_owned(),
             Format::Zip => "-tzip".to_owned(),
@@ -245,6 +244,7 @@ pub fn add_command(options: &AddOptions) -> Vec<String> {
         args.push(format!("-v{split}"));
     }
     args.push("--".to_owned());
+    args.push(options.archive.clone());
     args.extend(options.paths.iter().cloned());
     args
 }
@@ -466,9 +466,9 @@ pub fn extract_command_with_password_and_overwrite(
         args.push(overwrite.switch().to_owned());
     }
     push_password(&mut args, password);
-    args.push(archive.display().to_string());
     args.push(format!("-o{}", dest.display()));
     args.push("--".to_owned());
+    args.push(archive.display().to_string());
     args.extend(paths.iter().cloned());
     args
 }
@@ -866,10 +866,10 @@ mod tests {
             vec![
                 "a".to_owned(),
                 "-spd".to_owned(),
-                "/tmp/out.7z".to_owned(),
                 "-t7z".to_owned(),
                 "-mx5".to_owned(),
                 "--".to_owned(),
+                "/tmp/out.7z".to_owned(),
                 "a.txt".to_owned(),
                 "b_dir".to_owned()
             ]
@@ -887,10 +887,10 @@ mod tests {
             vec![
                 "a".to_owned(),
                 "-spd".to_owned(),
-                "/tmp/out.7z".to_owned(),
                 "-tzip".to_owned(),
                 "-mx5".to_owned(),
                 "--".to_owned(),
+                "/tmp/out.7z".to_owned(),
                 "a.txt".to_owned(),
                 "b_dir".to_owned()
             ]
@@ -957,7 +957,6 @@ mod tests {
             vec![
                 "a".to_owned(),
                 "-spd".to_owned(),
-                "/tmp/out.7z".to_owned(),
                 "-t7z".to_owned(),
                 "-mx9".to_owned(),
                 "-m0=lzma".to_owned(),
@@ -969,6 +968,7 @@ mod tests {
                 "-ms=on".to_owned(),
                 "-v100m".to_owned(),
                 "--".to_owned(),
+                "/tmp/out.7z".to_owned(),
                 "a.txt".to_owned(),
                 "b_dir".to_owned()
             ]
@@ -985,7 +985,7 @@ mod tests {
     }
 
     #[test]
-    fn extract_command_places_archive_dest_then_paths() {
+    fn extract_command_places_separator_before_archive_and_paths() {
         let args = extract_command(
             Path::new("/tmp/a.7z"),
             &["hello.txt".to_owned(), "dir".to_owned()],
@@ -996,9 +996,9 @@ mod tests {
             vec![
                 "x".to_owned(),
                 "-spd".to_owned(),
-                "/tmp/a.7z".to_owned(),
                 "-o/tmp/out".to_owned(),
                 "--".to_owned(),
+                "/tmp/a.7z".to_owned(),
                 "hello.txt".to_owned(),
                 "dir".to_owned()
             ]
@@ -1019,9 +1019,9 @@ mod tests {
                 "x".to_owned(),
                 "-spd".to_owned(),
                 "-psecret".to_owned(),
-                "/tmp/a.7z".to_owned(),
                 "-o/tmp/out".to_owned(),
                 "--".to_owned(),
+                "/tmp/a.7z".to_owned(),
                 "hello.txt".to_owned()
             ]
         );
@@ -1066,9 +1066,9 @@ mod tests {
                     "x".to_owned(),
                     "-spd".to_owned(),
                     switch.to_owned(),
-                    "/tmp/a.7z".to_owned(),
                     "-o/tmp/out".to_owned(),
                     "--".to_owned(),
+                    "/tmp/a.7z".to_owned(),
                     "hello.txt".to_owned()
                 ]
             );
@@ -1091,9 +1091,9 @@ mod tests {
                 "-spd".to_owned(),
                 "-aou".to_owned(),
                 "-psecret".to_owned(),
-                "/tmp/a.7z".to_owned(),
                 "-o/tmp/out".to_owned(),
                 "--".to_owned(),
+                "/tmp/a.7z".to_owned(),
                 "hello.txt".to_owned()
             ]
         );

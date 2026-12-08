@@ -33,12 +33,19 @@ Passwords travel to 7zz through argv (`-p<password>`), because 7zz 26.06 offers 
 
 ## Path safety in command construction
 
-Archive entry names are untrusted input and can look like options (`-aoa`), listfiles (`@x.txt`) or wildcards (`*`, `a?b`). Every command builder in `sevenz-fm-core` centralizes the two protections, verified against real 7zz 26.06 (integration tests in `tests/path_safety.rs` assert extracted filesystem effects):
+Archive entry names and archive paths are untrusted input and can look like options (`-aoa`), listfiles (`@x.txt`) or wildcards (`*`, `a?b`). Every command builder in `sevenz-fm-core` centralizes the two protections, verified against real 7zz 26.06 by effect-based integration tests in `tests/path_safety.rs` (unit tests in the core crate pin argv shape only, never behavior):
 
-- `-spd` disables wildcard matching for user paths
-- `--` separates switches from positional paths, so leading `-`/`@` names are literal
+- `-spd` disables wildcard matching for the user paths on the two builders that take them (add and extract)
+- `--` terminates switches, and the archive itself is a positional path after it, before any selected entries. A relative archive named `-arc.7z` must not reach 7zz as a switch: with the old order 7zz 26.06 reported `Unknown switch: -arc.7z`
 
-`extract_command` emits `x -spd <archive> -o<dest> -- <paths>`; `add_command` emits `a -spd <switches> <archive> -- <paths>`; `list_archive` emits `l -slt -- <archive>`; `test_command` emits `t -- <archive>`. The password variants insert `-p<password>` among the switches, before `--`; the overwrite variants insert `-ao<mode>` there too (`x -spd -aoa [-p<password>] <archive> -o<dest> -- <paths>`). New operations must build commands through the same builders — never assemble archive-derived or user paths into argv directly. Known limitation (pinned by tests, not an exception): `-spd` disables wildcard selection for the user too; selecting by pattern is not supported through these builders.
+Exact order emitted by each builder:
+
+- `add_command` (including `add`): `a -spd <switches> -- <archive> <paths>`
+- `extract_command` and its `_with_password`, `_with_overwrite` and `_with_password_and_overwrite` variants (including their runner wrappers): `x -spd <switches> -o<dest> -- <archive> <paths>`; `-p<password>` and `-ao<mode>` are switches before `--`, and `-o<dest>` stays a switch because 7zz has no positional destination
+- `list_archive` / `list_entries` and their password variants: `l -slt [-p<password>] -- <archive>`
+- `test_command` / `test_archive` and their password variants: `t [-p<password>] -- <archive>`
+
+`list_archive` and `test_command` take no user paths, so they do not pass `-spd`; their archive is still after `--`. New operations must build commands through the same builders — never assemble archive-derived or user paths into argv directly. Known limitation (pinned by tests, not an exception): `-spd` disables wildcard selection for the user too; selecting by pattern is not supported through these builders.
 
 ## Data flow
 
