@@ -400,11 +400,21 @@ DoD: every offered page has a cited upstream source and a kittest pin for open/c
 
 ### T18: engine command and switch surface
 
-Status: open. Blocks: none. Gap cluster ranked 5 in docs/gaps.md (24 catalog rows).
+Status: done (`crates/sevenz-fm-core/tests/engine_surface.rs`; see roadmap Done for what landed). Blocks: none. Gap cluster ranked 5 in docs/gaps.md (24 catalog rows).
 
 Evaluate the 7zz 26.06 commands and switches that this build does not expose (benchmark, delete/rename in archive, hash/CRC algorithms, format info, external viewer/editor, combine) against the CLI contract. Implement only what 7zz 26.06 can express non-interactively; record the rest as intentional differences with a citation. Any new switch goes through `core::command` and gets a real-7zz effect test, never an argv-equality claim.
 
+Landing: 18 rows reached `effect-pinned` (`b`, `d`, `h`, `i`, `rn`, benchmark and all `-scrc` algorithms) through core builders/runners and real-7zz 26.06 effect tests; 6 rows became cited `intentional-diff` (combine, comment, F3/F4 viewer/editor and their string, the upstream checksum-dialog title). No GUI crate was touched; T18b owns the call sites. `just check` green; committed in this worktree for the orchestrator to cherry-pick.
+
 DoD: each implemented row reaches `effect-pinned` with a test carrying its row ID; every rejected row has a decision in gaps.md; guardrails 1 and 2 hold for new builders; `just check` green; one commit; roadmap/tasks/gaps/features updated; pushed.
+
+### T18b: GUI call sites for the new engine commands
+
+Status: open. Blocks: none. Follow-up from T18; no core work remains.
+
+Wire the T18 core surface into the GUI: a Tools > Benchmark action, panel/File-menu entries that call `delete_from_archive` and `rename_in_archive` on selected archive members, a checksum dialog that calls `hash` for each offered algorithm and shows the digest, and an Options/Info surface that calls `format_info` if the upstream menus are wired by T14. Read the upstream menu/dialog sources for each entry before adding it, keep every archive/user path behind `--` with `-spd` through the central builders, and pin dispatch/render with kittest while leaving the real-7zz effects at the core layer.
+
+DoD: each offered GUI action dispatches through the registry and is pinned at the UI layer; no new 7zz effect test duplicates a core pin; no dead menu entry; `just check` green; one commit; roadmap/tasks/gaps/features updated; pushed.
 
 ### T10: as-is release
 
@@ -445,3 +455,5 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T7: archive flows through the panels — Add/Extract with dialogs (see roadmap Done for what landed)
 - T8: language switch — EN, pt-BR, es, zh-CN, ru, de, fr (see roadmap Done for what landed)
 - T9b: Windows runtime smoke via wine (see roadmap Done for what landed; GUI-start under wine decided out of scope by T9c, CI artifact blocker as T9d)
+- T9b: Windows runtime smoke via wine (see roadmap Done for what landed; GUI-start limitation queued as T9c, CI artifact blocker as T9d)
+- T18: engine command and switch surface (18 effect-pinned rows, 6 cited intentional differences; see roadmap Done for what landed)

@@ -48,6 +48,62 @@ pub enum PathMode {
     NoPaths,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HashAlgorithm {
+    Crc32,
+    Crc64,
+    Sha1,
+    Sha256,
+    Sha384,
+    Sha512,
+    Sha3_256,
+    Md5,
+    Xxh64,
+    Blake2Sp,
+    All,
+}
+
+impl HashAlgorithm {
+    pub fn switch(self) -> &'static str {
+        match self {
+            Self::Crc32 => "-scrcCRC32",
+            Self::Crc64 => "-scrcCRC64",
+            Self::Sha1 => "-scrcSHA1",
+            Self::Sha256 => "-scrcSHA256",
+            Self::Sha384 => "-scrcSHA384",
+            Self::Sha512 => "-scrcSHA512",
+            Self::Sha3_256 => "-scrcSHA3-256",
+            Self::Md5 => "-scrcMD5",
+            Self::Xxh64 => "-scrcXXH64",
+            Self::Blake2Sp => "-scrcBLAKE2SP",
+            Self::All => "-scrc*",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct HashOptions {
+    pub algorithm: HashAlgorithm,
+    pub paths: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub struct BenchmarkOptions {
+    pub iterations: Option<u32>,
+    pub threads: Option<u32>,
+    pub dict_mb: Option<u32>,
+    pub time_ms: Option<u32>,
+}
+
+impl Default for HashOptions {
+    fn default() -> Self {
+        Self {
+            algorithm: HashAlgorithm::Crc32,
+            paths: Vec::new(),
+        }
+    }
+}
+
 impl Format {
     pub fn label(self) -> Str {
         match self {

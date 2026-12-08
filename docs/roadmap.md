@@ -50,6 +50,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - upstream parity audit — a source-derived catalog of 495 upstream items (229 applicable) pins 19 effects, 92 wired surfaces, 7 intentional differences and 111 gaps against ip7z/7zip 26.06; the generated checklist, stdlib generator/validator, blocking CI parity job, report-only monthly freshness job and the parity/gaps/attribution reports landed without feature work (docs/tasks.md T11)
 - default panel count (T15) — startup opens one panel as upstream (`CPP/7zip/UI/FileManager/FM.cpp:129`, applied at `FM.cpp:315-326`), F9 still toggles dual and back, kittest pins the default and the round trip, and `CFG-PANEL-DEFAULT` is `wired` with the owner decision cited
 - panel context menu (T13) — right-click on a panel row opens the upstream File-menu subset (Open, Open Inside, Copy To, Move To, Delete, Properties, Create Folder) built from `CPP/7zip/UI/FileManager/PanelMenu.cpp::OnContextMenu` (1083-1160) and `MyLoadMenu.cpp::CFileMenu::Load` (588-739); every entry dispatches its existing registry command for the clicked panel, upstream-only actions are absent rather than disabled, dismissal leaves focus/selection untouched and starts no worker in render, and the dynamic 7-Zip verbs plus column-header menu stay documented gaps (`CTX-7Z`, `CTX-COLUMNS`) with kittest dispatch pins in `crates/sevenz-fm/tests/ui.rs`
+- engine command and switch surface (T18) — `core::command` also builds `b`, `d`, `h`, `i` and `rn` with `-scrc` for every algorithm 7zz 26.06 accepts, all real-7zz effect-pinned (37 of 229 catalog rows now pinned); combine, comment, external viewer/editor and GUI-only strings are cited intentional differences; GUI call sites stay open as T18b
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -60,6 +61,8 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 1. T12: test-name cleanup (bookkeeping, owner follow-up)
 2. T14: menu and accelerator parity
 3. T16: dialog and toolbar detail parity; T18: engine command and switch surface; T17: settings and Messages pages
+2. T13: upstream panel context menu; T15: default panel count; T14: menu and accelerator parity
+3. T16: dialog and toolbar detail parity; T17: settings and Messages pages; T18b: GUI call sites for the new engine commands
 4. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 
 ## Owner decisions revisited by T11

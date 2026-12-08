@@ -6,8 +6,13 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use crate::Entry;
-use crate::command::{add_command, extract_command, list_command, test_command_with_password};
-use crate::options::{AddOptions, ExtractOptions, validate_add_options};
+use crate::command::{
+    add_command, benchmark_command, delete_command, extract_command, format_info_command,
+    hash_command, list_command, rename_command, test_command_with_password,
+};
+use crate::options::{
+    AddOptions, BenchmarkOptions, ExtractOptions, HashOptions, validate_add_options,
+};
 use crate::parse::parse_slt;
 
 fn find_binary_name<'a>(path_entries: &[PathBuf], candidates: &'a [&'a str]) -> Option<&'a str> {
@@ -230,6 +235,26 @@ pub fn extract(options: &ExtractOptions) -> std::io::Result<()> {
 pub fn add(options: &AddOptions) -> std::io::Result<()> {
     validate_add_options(options)?;
     run_sevenz(&add_command(options))
+}
+
+pub fn hash(options: &HashOptions) -> std::io::Result<String> {
+    capture_sevenz(&hash_command(options))
+}
+
+pub fn delete_from_archive(archive: &Path, paths: &[String]) -> std::io::Result<()> {
+    run_sevenz(&delete_command(archive, paths))
+}
+
+pub fn rename_in_archive(archive: &Path, pairs: &[(String, String)]) -> std::io::Result<()> {
+    run_sevenz(&rename_command(archive, pairs))
+}
+
+pub fn benchmark(options: &BenchmarkOptions) -> std::io::Result<String> {
+    capture_sevenz(&benchmark_command(options))
+}
+
+pub fn format_info() -> std::io::Result<String> {
+    capture_sevenz(&format_info_command())
 }
 
 #[cfg(test)]

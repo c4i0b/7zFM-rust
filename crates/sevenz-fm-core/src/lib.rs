@@ -8,7 +8,8 @@ mod paths;
 mod run;
 
 pub use command::{
-    add_command, extract_command, list_command, test_command, test_command_with_password,
+    add_command, benchmark_command, delete_command, extract_command, format_info_command,
+    hash_command, list_command, rename_command, test_command, test_command_with_password,
 };
 pub use fsops::{
     ConflictInfo, CopyRequest, FileInfo, FileOpOutcome, FileOverwrite, auto_rename_path,
@@ -22,8 +23,8 @@ pub use model::{
     validate_folder_name, virtual_display,
 };
 pub use options::{
-    AddOptions, ExtractOptions, Format, Level, Method, OverwriteMode, PathMode, UpdateMode,
-    validate_add_options,
+    AddOptions, BenchmarkOptions, ExtractOptions, Format, HashAlgorithm, HashOptions, Level,
+    Method, OverwriteMode, PathMode, UpdateMode, validate_add_options,
 };
 pub use parse::{Entry, child_entries, parse_slt, slt_timestamp};
 pub use paths::{
@@ -31,7 +32,8 @@ pub use paths::{
     split_archive_target,
 };
 pub use run::{
-    SevenzStream, StreamItem, add, extract, is_overwrite_error, is_password_error, list_archive,
-    list_archive_with_password, list_entries, list_entries_with_password, sevenz_binary,
-    sevenz_stream, test_archive, test_archive_with_password,
+    SevenzStream, StreamItem, add, benchmark, delete_from_archive, extract, format_info, hash,
+    is_overwrite_error, is_password_error, list_archive, list_archive_with_password, list_entries,
+    list_entries_with_password, rename_in_archive, sevenz_binary, sevenz_stream, test_archive,
+    test_archive_with_password,
 };

@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use crate::options::{
-    AddOptions, ExtractOptions, Format, Level, Method, OverwriteMode, PathMode, UpdateMode,
+    AddOptions, BenchmarkOptions, ExtractOptions, Format, HashOptions, Level, Method,
+    OverwriteMode, PathMode, UpdateMode,
 };
 
 fn push_password(args: &mut Vec<String>, password: Option<&str>) {
@@ -123,6 +124,56 @@ pub fn extract_command(options: &ExtractOptions) -> Vec<String> {
     args.push(options.archive.display().to_string());
     args.extend(options.paths.iter().cloned());
     args
+}
+
+pub fn hash_command(options: &HashOptions) -> Vec<String> {
+    let mut args = vec![
+        "h".to_owned(),
+        options.algorithm.switch().to_owned(),
+        "-spd".to_owned(),
+        "--".to_owned(),
+    ];
+    args.extend(options.paths.iter().cloned());
+    args
+}
+
+pub fn delete_command(archive: &Path, paths: &[String]) -> Vec<String> {
+    let mut args = vec!["d".to_owned(), "-spd".to_owned(), "--".to_owned()];
+    args.push(archive.display().to_string());
+    args.extend(paths.iter().cloned());
+    args
+}
+
+pub fn rename_command(archive: &Path, pairs: &[(String, String)]) -> Vec<String> {
+    let mut args = vec!["rn".to_owned(), "-spd".to_owned(), "--".to_owned()];
+    args.push(archive.display().to_string());
+    for (old, new) in pairs {
+        args.push(old.clone());
+        args.push(new.clone());
+    }
+    args
+}
+
+pub fn benchmark_command(options: &BenchmarkOptions) -> Vec<String> {
+    let mut args = vec!["b".to_owned()];
+    if let Some(threads) = options.threads {
+        args.push(format!("-mmt={threads}"));
+    }
+    if let Some(dict_mb) = options.dict_mb {
+        args.push(format!("-md={dict_mb}m"));
+    }
+    if let Some(time_ms) = options.time_ms {
+        args.push(format!("-mtime={time_ms}"));
+    }
+    args.push("--".to_owned());
+    if let Some(iterations) = options.iterations {
+        args.push(iterations.to_string());
+    }
+    args
+}
+
+pub fn format_info_command() -> Vec<String> {
+    vec!["i".to_owned()]
 }
 
 #[cfg(test)]
