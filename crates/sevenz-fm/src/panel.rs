@@ -1,8 +1,8 @@
 use eframe::egui;
 use sevenz_fm_core::{
-    Entry, FsEntry, PARENT_NAME, PanelTree, Selection, SortKey, SortState, ancestor_paths,
-    apply_sort, archive_entry_to_fs, child_path, format_modified, parent_path, sorted_entries,
-    tree_node_name, virtual_display,
+    Column, ColumnVisibility, Entry, FsEntry, PARENT_NAME, PanelTree, Selection, SortKey,
+    SortState, ancestor_paths, apply_sort, archive_entry_to_fs, child_path, format_modified,
+    parent_path, sorted_entries, tree_node_name, virtual_display,
 };
 use std::io;
 use std::path::PathBuf;
@@ -89,6 +89,7 @@ pub struct Panel {
     pub archives: Vec<ArchiveFrame>,
     pub flat: bool,
     pub view_mode: ViewMode,
+    pub columns: ColumnVisibility,
 }
 
 impl Panel {
@@ -108,6 +109,7 @@ impl Panel {
             archives: Vec::new(),
             flat: false,
             view_mode: ViewMode::Details,
+            columns: ColumnVisibility::default(),
         }
     }
 
@@ -211,80 +213,101 @@ pub fn show(
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             let details = panel.view_mode == ViewMode::Details;
-                            egui::Grid::new(format!("panel-grid-{index}"))
-                                .striped(options.show_grid)
-                                .num_columns(if details { 3 } else { 1 })
-                                .show(ui, |ui| {
-                                    if details {
-                                        for key in [SortKey::Name, SortKey::Size, SortKey::Modified]
-                                        {
-                                            if ui.button(key.header().text(locale)).clicked() {
-                                                commands.push(Command::FocusPanel { panel: index });
-                                                commands
-                                                    .push(Command::SortPanel { panel: index, key });
-                                            }
-                                        }
-                                        ui.end_row();
-                                    }
-                                    let modifiers = ui.input(|i| i.modifiers);
-                                    let parent = FsEntry {
-                                        name: PARENT_NAME.to_owned(),
-                                        is_dir: true,
-                                        size: None,
-                                        modified: None,
-                                    };
-                                    let rows: Vec<FsEntry> = if options.show_dots {
-                                        std::iter::once(parent).chain(panel.rows()).collect()
-                                    } else {
-                                        panel.rows()
-                                    };
+                            let icon_size = match panel.view_mode {
+                                ViewMode::LargeIcons => Some(80.0),
+                                ViewMode::SmallIcons => Some(44.0),
+                                ViewMode::Details | ViewMode::List => None,
+                            };
+                            let parent = FsEntry {
+                                name: PARENT_NAME.to_owned(),
+                                is_dir: true,
+                                size: None,
+                                modified: None,
+                            };
+                            let rows: Vec<FsEntry> = if options.show_dots {
+                                std::iter::once(parent).chain(panel.rows()).collect()
+                            } else {
+                                panel.rows()
+                            };
+                            if let Some(icon_size) = icon_size {
+                                ui.horizontal_wrapped(|ui| {
                                     for entry in &rows {
-                                        let selected =
-                                            panel.selection.selected.contains(&entry.name);
-                                        let response = ui.add(
-                                            egui::Button::selectable(selected, &entry.name)
-                                                .sense(egui::Sense::click_and_drag()),
+                                        let response = show_row(
+                                            ui,
+                                            panel,
+                                            index,
+                                            entry,
+                                            commands,
+                                            options,
+                                            Some(egui::vec2(icon_size, icon_size)),
                                         );
-                                        if response.clicked() {
-                                            commands.push(Command::SelectPanelRow {
-                                                panel: index,
-                                                name: entry.name.clone(),
-                                                ctrl: modifiers.ctrl,
-                                                shift: modifiers.shift,
-                                            });
-                                            if options.single_click
-                                                && !modifiers.ctrl
-                                                && !modifiers.shift
-                                                && let Some(command) =
-                                                    open_entry_command(index, &panel.path, entry)
-                                            {
-                                                commands.push(command);
-                                            }
-                                        }
-                                        if response.double_clicked()
-                                            && let Some(command) =
-                                                open_entry_command(index, &panel.path, entry)
-                                        {
-                                            commands.push(command);
-                                        }
-                                        if details {
-                                            ui.label(
-                                                entry
-                                                    .size
-                                                    .map(|s| s.to_string())
-                                                    .unwrap_or_default(),
-                                            );
-                                            ui.label(
-                                                entry
-                                                    .modified
-                                                    .map(format_modified)
-                                                    .unwrap_or_default(),
-                                            );
-                                        }
-                                        ui.end_row();
                                         show_context_menu(
                                             ui, &response, panel, index, entry, commands, locale,
                                         );
+                                    }
+                                });
+                                return;
+                            }
+                            egui::Grid::new(format!("panel-grid-{index}"))
+                                .striped(options.show_grid)
+                                .num_columns(if details {
+                                    panel.columns.columns().len()
+                                } else {
+                                    1
+                                })
+                                .show(ui, |ui| {
+                                    if details {
+                                        for column in [Column::Name, Column::Size, Column::Modified]
+                                        {
+                                            if !panel.columns.visible(column) {
+                                                continue;
+                                            }
+                                            let label = column.header().text(locale);
+                                            let response = ui.button(label);
+                                            if response.clicked() {
+                                                commands.push(Command::FocusPanel { panel: index });
+                                                commands.push(Command::SortPanel {
+                                                    panel: index,
+                                                    key: match column {
+                                                        Column::Name => SortKey::Name,
+                                                        Column::Size => SortKey::Size,
+                                                        Column::Modified => SortKey::Modified,
+                                                    },
+                                                });
+                                            }
+                                            show_column_menu(
+                                                ui, &response, panel, index, column, commands,
+                                                locale,
+                                            );
+                                        }
+                                        ui.end_row();
+                                    }
+                                    for entry in &rows {
+                                        let response = show_row(
+                                            ui, panel, index, entry, commands, options, None,
+                                        );
+                                        show_context_menu(
+                                            ui, &response, panel, index, entry, commands, locale,
+                                        );
+                                        if details {
+                                            if panel.columns.visible(Column::Size) {
+                                                ui.label(
+                                                    entry
+                                                        .size
+                                                        .map(|s| s.to_string())
+                                                        .unwrap_or_default(),
+                                                );
+                                            }
+                                            if panel.columns.visible(Column::Modified) {
+                                                ui.label(
+                                                    entry
+                                                        .modified
+                                                        .map(format_modified)
+                                                        .unwrap_or_default(),
+                                                );
+                                            }
+                                        }
+                                        ui.end_row();
                                     }
                                 });
                         });
@@ -292,6 +315,81 @@ pub fn show(
             });
         },
     );
+}
+
+fn show_row(
+    ui: &mut egui::Ui,
+    panel: &Panel,
+    index: usize,
+    entry: &FsEntry,
+    commands: &mut Vec<Command>,
+    options: &ViewOptions,
+    min_size: Option<egui::Vec2>,
+) -> egui::Response {
+    let selected = panel.selection.selected.contains(&entry.name);
+    let mut button =
+        egui::Button::selectable(selected, &entry.name).sense(egui::Sense::click_and_drag());
+    if let Some(size) = min_size {
+        button = button.min_size(size);
+    }
+    let response = ui.add(button);
+    let modifiers = ui.input(|i| i.modifiers);
+    if response.clicked() {
+        commands.push(Command::SelectPanelRow {
+            panel: index,
+            name: entry.name.clone(),
+            ctrl: modifiers.ctrl,
+            shift: modifiers.shift,
+        });
+        if options.single_click
+            && !modifiers.ctrl
+            && !modifiers.shift
+            && let Some(command) = open_entry_command(index, &panel.path, entry)
+        {
+            commands.push(command);
+        }
+    }
+    if response.double_clicked()
+        && let Some(command) = open_entry_command(index, &panel.path, entry)
+    {
+        commands.push(command);
+    }
+    response
+}
+
+fn show_column_menu(
+    ui: &mut egui::Ui,
+    response: &egui::Response,
+    panel: &Panel,
+    index: usize,
+    column: Column,
+    commands: &mut Vec<Command>,
+    locale: Locale,
+) {
+    let salt = match column {
+        Column::Name => 0,
+        Column::Size => 1,
+        Column::Modified => 2,
+    };
+    egui::Popup::context_menu(response)
+        .id(ui.scope_id().with(egui::IdSalt::new((index, salt))))
+        .show(|ui| {
+            for column in [Column::Name, Column::Size, Column::Modified] {
+                let label = column.header().text(locale);
+                let button = egui::Button::new(label).selected(panel.columns.visible(column));
+                let response = if column == Column::Name {
+                    ui.add_enabled(false, button)
+                } else {
+                    ui.add(button)
+                };
+                if response.clicked() {
+                    commands.push(Command::ToggleColumn {
+                        panel: index,
+                        column,
+                    });
+                }
+            }
+        });
 }
 
 fn open_entry_command(index: usize, path: &str, entry: &FsEntry) -> Option<Command> {

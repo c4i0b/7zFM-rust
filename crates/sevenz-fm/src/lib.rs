@@ -17,7 +17,8 @@ mod panel;
 pub use command::{Command, DialogKind, OptionsPage, ViewMode, ViewOption, WorkFolderMode};
 pub use panel::{FlatListerProvider, FsListerProvider, Panel};
 pub use sevenz_fm_core::{
-    ConflictInfo, FileInfo, FileOverwrite, FsEntry, Locale, SortKey, SortState, Str,
+    Column, ColumnVisibility, ConflictInfo, FileInfo, FileOverwrite, FsEntry, Locale, SortKey,
+    SortState, Str,
 };
 
 pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
@@ -84,6 +85,29 @@ fn toolbar_icon(
         )
     })
     .clone()
+}
+
+fn toolbar_button(
+    ui: &mut egui::Ui,
+    slot: &mut Option<egui::TextureHandle>,
+    id: &'static str,
+    bytes: &'static [u8],
+    label: &str,
+    large: bool,
+    show_text: bool,
+) -> egui::Response {
+    let texture = toolbar_icon(ui, slot, id, bytes);
+    let size = if large { 40.0 } else { 24.0 };
+    let image = egui::Image::from_texture(&texture).fit_to_exact_size(egui::vec2(size, size));
+    let button = if show_text {
+        egui::Button::image_and_text(image, label)
+    } else {
+        egui::Button::image(image)
+    }
+    .min_size(egui::vec2(size + 6.0, size + 6.0));
+    let response = ui.add(button);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    response
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -990,6 +1014,10 @@ pub struct ViewOptions {
     pub show_dots: bool,
     pub show_grid: bool,
     pub single_click: bool,
+    pub show_archive_toolbar: bool,
+    pub show_standard_toolbar: bool,
+    pub large_buttons: bool,
+    pub show_buttons_text: bool,
 }
 
 impl Default for ViewOptions {
@@ -998,6 +1026,10 @@ impl Default for ViewOptions {
             show_dots: true,
             show_grid: true,
             single_click: false,
+            show_archive_toolbar: true,
+            show_standard_toolbar: true,
+            large_buttons: false,
+            show_buttons_text: true,
         }
     }
 }
@@ -1301,6 +1333,10 @@ impl App {
                 self.focused_panel = panel;
                 self.panels[panel].view_mode = mode;
             }
+            Command::ToggleColumn { panel, column } => {
+                self.focused_panel = panel;
+                self.panels[panel].columns.toggle(column);
+            }
             Command::OpenFoldersHistory => self.history_open = true,
             Command::CloseFoldersHistory => self.history_open = false,
             Command::AddFavorite { panel } => self.add_favorite(panel),
@@ -1332,6 +1368,14 @@ impl App {
                 ViewOption::ShowDots => self.view_options.show_dots = enabled,
                 ViewOption::ShowGrid => self.view_options.show_grid = enabled,
                 ViewOption::SingleClick => self.view_options.single_click = enabled,
+                ViewOption::ShowArchiveToolbar => {
+                    self.view_options.show_archive_toolbar = enabled;
+                }
+                ViewOption::ShowStandardToolbar => {
+                    self.view_options.show_standard_toolbar = enabled;
+                }
+                ViewOption::LargeButtons => self.view_options.large_buttons = enabled,
+                ViewOption::ShowButtonsText => self.view_options.show_buttons_text = enabled,
             },
             Command::ShowMessages => self.messages_open = true,
             Command::CloseMessages => self.messages_open = false,
@@ -4098,6 +4142,21 @@ impl App {
                     }
                 });
                 egui::menu::MenuButton::new(Str::MenuView.text(locale)).ui(ui, |ui| {
+                    let panel = self.focused_panel;
+                    let mode = self.panels[panel].view_mode;
+                    for (label, variant) in [
+                        (Str::MenuViewLargeIcons, ViewMode::LargeIcons),
+                        (Str::MenuViewSmallIcons, ViewMode::SmallIcons),
+                    ] {
+                        let response =
+                            ui.add(egui::Button::new(label.text(locale)).selected(mode == variant));
+                        if response.clicked() {
+                            command = Some(Command::SetViewMode {
+                                panel,
+                                mode: variant,
+                            });
+                        }
+                    }
                     if ui.button(Str::MenuViewList.text(locale)).clicked() {
                         command = Some(Command::SetViewMode {
                             panel: self.focused_panel,
@@ -4110,6 +4169,63 @@ impl App {
                             mode: ViewMode::Details,
                         });
                     }
+                    let sort = self.panels[panel].sort.key;
+                    for (label, key) in [
+                        (Str::MenuViewArangeByType, SortKey::Type),
+                        (Str::MenuViewArangeNoSort, SortKey::Unsorted),
+                    ] {
+                        let response =
+                            ui.add(egui::Button::new(label.text(locale)).selected(sort == key));
+                        if response.clicked() {
+                            command = Some(Command::SortPanel { panel, key });
+                        }
+                    }
+                    egui::menu::SubMenuButton::new(Str::MenuToolbars.text(locale)).ui(ui, |ui| {
+                        let options = self.view_options;
+                        for (label, option, enabled) in [
+                            (
+                                Str::MenuArchiveToolbar,
+                                ViewOption::ShowArchiveToolbar,
+                                options.show_archive_toolbar,
+                            ),
+                            (
+                                Str::MenuStandardToolbar,
+                                ViewOption::ShowStandardToolbar,
+                                options.show_standard_toolbar,
+                            ),
+                        ] {
+                            let response =
+                                ui.add(egui::Button::new(label.text(locale)).selected(enabled));
+                            if response.clicked() {
+                                command = Some(Command::SetViewOption {
+                                    option,
+                                    enabled: !enabled,
+                                });
+                            }
+                        }
+                        ui.separator();
+                        for (label, option, enabled) in [
+                            (
+                                Str::MenuLargeButtons,
+                                ViewOption::LargeButtons,
+                                options.large_buttons,
+                            ),
+                            (
+                                Str::MenuShowButtonsText,
+                                ViewOption::ShowButtonsText,
+                                options.show_buttons_text,
+                            ),
+                        ] {
+                            let response =
+                                ui.add(egui::Button::new(label.text(locale)).selected(enabled));
+                            if response.clicked() {
+                                command = Some(Command::SetViewOption {
+                                    option,
+                                    enabled: !enabled,
+                                });
+                            }
+                        }
+                    });
                     if ui.button(Str::MenuFlatView.text(locale)).clicked() {
                         command = Some(Command::ToggleFlatView {
                             panel: self.focused_panel,
@@ -4183,112 +4299,128 @@ impl App {
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let mut command: Option<Command> = None;
-                if ui.button(Str::ToolOpen.text(locale)).clicked() {
-                    command = Some(Command::RequestDialog {
-                        kind: DialogKind::OpenArchive,
-                    });
-                }
-                let add = toolbar_icon(ui, &mut self.icons.add, "icon-add", ICON_ADD);
-                if ui
-                    .add(egui::Button::image_and_text(
-                        egui::Image::from_texture(&add),
-                        Str::ToolNewArchive.text(locale),
-                    ))
-                    .clicked()
-                {
-                    command = Some(if self.archive.is_some() {
-                        Command::OpenAddDialog
-                    } else {
-                        Command::OpenAddDialogForPanel {
-                            panel: self.focused_panel,
-                        }
-                    });
-                }
-                self.icons_rendered.push("add");
-                let extract =
-                    toolbar_icon(ui, &mut self.icons.extract, "icon-extract", ICON_EXTRACT);
-                if ui
-                    .add(egui::Button::image_and_text(
-                        egui::Image::from_texture(&extract),
-                        Str::ToolExtract.text(locale),
-                    ))
-                    .clicked()
-                {
-                    command = Some(if self.archive.is_some() {
-                        Command::RequestExtract {
-                            paths: self.selected.iter().cloned().collect(),
-                        }
-                    } else {
-                        Command::RequestExtractFromPanel {
-                            panel: self.focused_panel,
-                        }
-                    });
-                }
-                self.icons_rendered.push("extract");
-                let test = toolbar_icon(ui, &mut self.icons.test, "icon-test", ICON_TEST);
-                if ui
-                    .add(egui::Button::image_and_text(
-                        egui::Image::from_texture(&test),
-                        Str::ToolTest.text(locale),
-                    ))
-                    .clicked()
-                {
-                    command = Some(Command::RequestTest);
-                }
-                self.icons_rendered.push("test");
-                for (label, slot, name, id, bytes, command_kind) in [
-                    (
-                        Str::ToolCopy.text(locale),
-                        &mut self.icons.copy,
-                        "copy",
-                        "icon-copy",
-                        ICON_COPY,
-                        Command::RequestCopy {
-                            panel: self.focused_panel,
-                        },
-                    ),
-                    (
-                        Str::ToolMove.text(locale),
-                        &mut self.icons.move_to,
-                        "move",
-                        "icon-move",
-                        ICON_MOVE,
-                        Command::RequestMove {
-                            panel: self.focused_panel,
-                        },
-                    ),
-                    (
-                        Str::MenuDelete.text(locale),
-                        &mut self.icons.delete,
-                        "delete",
-                        "icon-delete",
-                        ICON_DELETE,
-                        Command::RequestDelete {
-                            panel: self.focused_panel,
-                        },
-                    ),
-                    (
-                        Str::ToolInfo.text(locale),
-                        &mut self.icons.info,
-                        "info",
-                        "icon-info",
-                        ICON_INFO,
-                        Command::ShowInfo {
-                            panel: self.focused_panel,
-                        },
-                    ),
-                ] {
-                    let texture = toolbar_icon(ui, slot, id, bytes);
-                    if ui
-                        .add(egui::Button::image_and_text(
-                            egui::Image::from_texture(&texture),
-                            label,
-                        ))
-                        .clicked()
-                    {
-                        command = Some(command_kind);
+                let options = self.view_options;
+                if options.show_archive_toolbar {
+                    if ui.button(Str::ToolOpen.text(locale)).clicked() {
+                        command = Some(Command::RequestDialog {
+                            kind: DialogKind::OpenArchive,
+                        });
                     }
-                    self.icons_rendered.push(name);
+                    if toolbar_button(
+                        ui,
+                        &mut self.icons.add,
+                        "icon-add",
+                        ICON_ADD,
+                        Str::ToolNewArchive.text(locale),
+                        options.large_buttons,
+                        options.show_buttons_text,
+                    )
+                    .clicked()
+                    {
+                        command = Some(if self.archive.is_some() {
+                            Command::OpenAddDialog
+                        } else {
+                            Command::OpenAddDialogForPanel {
+                                panel: self.focused_panel,
+                            }
+                        });
+                    }
+                    self.icons_rendered.push("add");
+                    if toolbar_button(
+                        ui,
+                        &mut self.icons.extract,
+                        "icon-extract",
+                        ICON_EXTRACT,
+                        Str::ToolExtract.text(locale),
+                        options.large_buttons,
+                        options.show_buttons_text,
+                    )
+                    .clicked()
+                    {
+                        command = Some(if self.archive.is_some() {
+                            Command::RequestExtract {
+                                paths: self.selected.iter().cloned().collect(),
+                            }
+                        } else {
+                            Command::RequestExtractFromPanel {
+                                panel: self.focused_panel,
+                            }
+                        });
+                    }
+                    self.icons_rendered.push("extract");
+                    if toolbar_button(
+                        ui,
+                        &mut self.icons.test,
+                        "icon-test",
+                        ICON_TEST,
+                        Str::ToolTest.text(locale),
+                        options.large_buttons,
+                        options.show_buttons_text,
+                    )
+                    .clicked()
+                    {
+                        command = Some(Command::RequestTest);
+                    }
+                    self.icons_rendered.push("test");
+                }
+                if options.show_standard_toolbar {
+                    for (label, slot, name, id, bytes, command_kind) in [
+                        (
+                            Str::ToolCopy.text(locale),
+                            &mut self.icons.copy,
+                            "copy",
+                            "icon-copy",
+                            ICON_COPY,
+                            Command::RequestCopy {
+                                panel: self.focused_panel,
+                            },
+                        ),
+                        (
+                            Str::ToolMove.text(locale),
+                            &mut self.icons.move_to,
+                            "move",
+                            "icon-move",
+                            ICON_MOVE,
+                            Command::RequestMove {
+                                panel: self.focused_panel,
+                            },
+                        ),
+                        (
+                            Str::MenuDelete.text(locale),
+                            &mut self.icons.delete,
+                            "delete",
+                            "icon-delete",
+                            ICON_DELETE,
+                            Command::RequestDelete {
+                                panel: self.focused_panel,
+                            },
+                        ),
+                        (
+                            Str::ToolInfo.text(locale),
+                            &mut self.icons.info,
+                            "info",
+                            "icon-info",
+                            ICON_INFO,
+                            Command::ShowInfo {
+                                panel: self.focused_panel,
+                            },
+                        ),
+                    ] {
+                        if toolbar_button(
+                            ui,
+                            slot,
+                            id,
+                            bytes,
+                            label,
+                            options.large_buttons,
+                            options.show_buttons_text,
+                        )
+                        .clicked()
+                        {
+                            command = Some(command_kind);
+                        }
+                        self.icons_rendered.push(name);
+                    }
                 }
                 if let Some(command) = command {
                     self.dispatch(command);

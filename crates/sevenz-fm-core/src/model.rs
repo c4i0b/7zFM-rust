@@ -13,17 +13,80 @@ pub struct FsEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortKey {
     Name,
+    Type,
     Size,
     Modified,
+    Unsorted,
 }
 
 impl SortKey {
     pub fn header(self) -> Str {
         match self {
             SortKey::Name => Str::ColumnName,
+            SortKey::Type => Str::MenuViewArangeByType,
             SortKey::Size => Str::ColumnSize,
             SortKey::Modified => Str::ColumnModified,
+            SortKey::Unsorted => Str::MenuViewArangeNoSort,
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Column {
+    Name,
+    Size,
+    Modified,
+}
+
+impl Column {
+    pub fn header(self) -> Str {
+        match self {
+            Column::Name => Str::ColumnName,
+            Column::Size => Str::ColumnSize,
+            Column::Modified => Str::ColumnModified,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColumnVisibility {
+    pub name: bool,
+    pub size: bool,
+    pub modified: bool,
+}
+
+impl Default for ColumnVisibility {
+    fn default() -> Self {
+        Self {
+            name: true,
+            size: true,
+            modified: true,
+        }
+    }
+}
+
+impl ColumnVisibility {
+    pub fn visible(self, column: Column) -> bool {
+        match column {
+            Column::Name => self.name,
+            Column::Size => self.size,
+            Column::Modified => self.modified,
+        }
+    }
+
+    pub fn toggle(&mut self, column: Column) {
+        match column {
+            Column::Name => {}
+            Column::Size => self.size = !self.size,
+            Column::Modified => self.modified = !self.modified,
+        }
+    }
+
+    pub fn columns(self) -> Vec<Column> {
+        [Column::Name, Column::Size, Column::Modified]
+            .into_iter()
+            .filter(|column| self.visible(*column))
+            .collect()
     }
 }
 
@@ -46,10 +109,25 @@ pub const PARENT_NAME: &str = "..";
 
 pub fn sorted_entries(entries: &[FsEntry], sort: SortState) -> Vec<FsEntry> {
     let mut sorted = entries.to_vec();
+    if sort.key == SortKey::Unsorted {
+        return sorted;
+    }
     sorted.sort_by(|a, b| {
         let dirs_first = b.is_dir.cmp(&a.is_dir);
         let mut rest = match sort.key {
             SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            SortKey::Type => a
+                .name
+                .rsplit_once('.')
+                .map(|(_, extension)| extension.to_lowercase())
+                .unwrap_or_default()
+                .cmp(
+                    &b.name
+                        .rsplit_once('.')
+                        .map(|(_, extension)| extension.to_lowercase())
+                        .unwrap_or_default(),
+                )
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
             SortKey::Size => a
                 .size
                 .cmp(&b.size)
@@ -58,6 +136,7 @@ pub fn sorted_entries(entries: &[FsEntry], sort: SortState) -> Vec<FsEntry> {
                 .modified
                 .cmp(&b.modified)
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+            SortKey::Unsorted => std::cmp::Ordering::Equal,
         };
         if !sort.ascending {
             rest = rest.reverse();
@@ -599,6 +678,71 @@ mod tests {
             },
         );
         assert_eq!(names(&sorted), ["b", "a"]);
+    }
+
+    #[test]
+    fn sorted_entries_order_by_extension_for_the_type_sort_key() {
+        let sorted = sorted_entries(
+            &[
+                entry("beta.txt", false, None, None),
+                entry("alpha.7z", false, None, None),
+                entry("sub", true, None, None),
+                entry("readme", false, None, None),
+                entry("gamma.TXT", false, None, None),
+            ],
+            SortState {
+                key: SortKey::Type,
+                ascending: true,
+            },
+        );
+        assert_eq!(
+            names(&sorted),
+            ["sub", "readme", "alpha.7z", "beta.txt", "gamma.TXT"]
+        );
+        let mut sort = SortState::default();
+        apply_sort(&mut sort, SortKey::Type);
+        assert!(sort.ascending);
+        apply_sort(&mut sort, SortKey::Type);
+        assert!(!sort.ascending);
+    }
+
+    #[test]
+    fn sorted_entries_keep_input_order_for_the_unsorted_sort_key() {
+        let entries = [
+            entry("zeta.txt", false, Some(3), Some(1)),
+            entry("dir", true, None, None),
+            entry("alpha.txt", false, Some(1), Some(9)),
+        ];
+        let sorted = sorted_entries(
+            &entries,
+            SortState {
+                key: SortKey::Unsorted,
+                ascending: true,
+            },
+        );
+        assert_eq!(names(&sorted), ["zeta.txt", "dir", "alpha.txt"]);
+    }
+
+    #[test]
+    fn column_visibility_hides_and_restores_the_non_first_columns() {
+        let mut columns = ColumnVisibility::default();
+        assert_eq!(
+            columns.columns(),
+            [Column::Name, Column::Size, Column::Modified]
+        );
+        columns.toggle(Column::Name);
+        assert!(columns.visible(Column::Name));
+        columns.toggle(Column::Size);
+        assert!(!columns.visible(Column::Size));
+        assert_eq!(columns.columns(), [Column::Name, Column::Modified]);
+        columns.toggle(Column::Modified);
+        assert_eq!(columns.columns(), [Column::Name]);
+        columns.toggle(Column::Size);
+        columns.toggle(Column::Modified);
+        assert_eq!(
+            columns.columns(),
+            [Column::Name, Column::Size, Column::Modified]
+        );
     }
 
     #[test]

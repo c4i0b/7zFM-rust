@@ -1,8 +1,8 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{
-    App, Command, DialogKind, FileOverwrite, FsEntry, FsOp, Locale, Op, OpOutcome, OptionsPage,
-    SortKey, ViewOption, WorkFolderMode,
+    App, Column, Command, DialogKind, FileOverwrite, FsEntry, FsOp, Locale, Op, OpOutcome,
+    OptionsPage, SortKey, ViewMode, ViewOption, WorkFolderMode,
 };
 use sevenz_fm_core::OverwriteMode;
 use std::io;
@@ -5080,4 +5080,281 @@ fn messages_dialog_lists_real_operation_errors_and_closes_parity_d_messagesdialo
         Some(&Command::CloseMessages)
     );
     assert!(!harness.state().messages_open);
+}
+
+fn open_toolbars_submenu(harness: &mut Harness<'static, App>) {
+    open_top_menu(harness, "View");
+    harness.root().get_by_label("Toolbars").click();
+    harness.run();
+    harness.run();
+}
+
+#[test]
+fn view_large_icons_switches_the_panel_to_large_icon_rows_parity_m_view_large_icons() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "Large Icons");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewMode {
+            panel: 0,
+            mode: ViewMode::LargeIcons
+        })
+    );
+    assert_eq!(harness.state().panels[0].view_mode, ViewMode::LargeIcons);
+    let rect = harness.root().get_by_label("alpha.txt").rect();
+    assert!(
+        (70.0..=90.0).contains(&rect.width()) && (70.0..=90.0).contains(&rect.height()),
+        "large icon rows must use the upstream large-icon metric, got {rect:?}"
+    );
+    assert!(harness.root().query_by_label("Size").is_none());
+}
+
+#[test]
+fn view_small_icons_switches_to_smaller_icon_rows_than_large_icons_parity_m_view_small_icons() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SetViewMode {
+        panel: 0,
+        mode: ViewMode::LargeIcons,
+    });
+    harness.run();
+    let large = harness.root().get_by_label("alpha.txt").rect();
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "Small Icons");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewMode {
+            panel: 0,
+            mode: ViewMode::SmallIcons
+        })
+    );
+    assert_eq!(harness.state().panels[0].view_mode, ViewMode::SmallIcons);
+    let small = harness.root().get_by_label("alpha.txt").rect();
+    assert!(
+        (40.0..=54.0).contains(&small.height()),
+        "small icon rows must use a smaller metric, got {small:?}"
+    );
+    assert!(
+        large.height() > small.height() + 20.0,
+        "large icons must be visibly larger: {large:?} vs {small:?}"
+    );
+}
+
+#[test]
+fn view_type_sort_dispatches_the_core_type_key_parity_m_view_arange_by_type() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "Type");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SortPanel {
+            panel: 0,
+            key: SortKey::Type
+        })
+    );
+    assert_eq!(harness.state().panels[0].sort.key, SortKey::Type);
+}
+
+#[test]
+fn view_unsorted_dispatches_the_core_unsorted_key_parity_m_view_arange_no_sort() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "Unsorted");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SortPanel {
+            panel: 0,
+            key: SortKey::Unsorted
+        })
+    );
+    assert_eq!(harness.state().panels[0].sort.key, SortKey::Unsorted);
+}
+
+#[test]
+fn view_toolbars_submenu_offers_every_upstream_toggle_parity_m_view_toolbars() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    open_toolbars_submenu(&mut harness);
+    for label in [
+        "Archive Toolbar",
+        "Standard Toolbar",
+        "Large Buttons",
+        "Show Buttons Text",
+    ] {
+        harness.root().get_by_label(label);
+    }
+}
+
+#[test]
+fn view_archive_toolbar_toggle_hides_and_restores_only_the_archive_group_parity_m_view_archive_toolbar()
+ {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    open_toolbars_submenu(&mut harness);
+    click_menu_entry(&harness, "Archive Toolbar");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowArchiveToolbar,
+            enabled: false,
+        })
+    );
+    assert!(!harness.state().view_options.show_archive_toolbar);
+    assert!(harness.root().query_by_label("Extract").is_none());
+    harness.root().get_by_label("Copy");
+    open_toolbars_submenu(&mut harness);
+    click_menu_entry(&harness, "Archive Toolbar");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowArchiveToolbar,
+            enabled: true,
+        })
+    );
+    harness.root().get_by_label("Extract");
+}
+
+#[test]
+fn view_standard_toolbar_toggle_hides_and_restores_only_the_standard_group_parity_m_view_standard_toolbar()
+ {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    open_toolbars_submenu(&mut harness);
+    click_menu_entry(&harness, "Standard Toolbar");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowStandardToolbar,
+            enabled: false,
+        })
+    );
+    assert!(!harness.state().view_options.show_standard_toolbar);
+    assert!(harness.root().query_by_label("Copy").is_none());
+    harness.root().get_by_label("Extract");
+    open_toolbars_submenu(&mut harness);
+    click_menu_entry(&harness, "Standard Toolbar");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowStandardToolbar,
+            enabled: true,
+        })
+    );
+    harness.root().get_by_label("Copy");
+}
+
+#[test]
+fn view_large_buttons_toggle_changes_the_toolbar_button_rect_parity_m_view_toolbars_large_buttons()
+{
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    let small = harness.root().get_by_label("Extract").rect();
+    open_toolbars_submenu(&mut harness);
+    click_menu_entry(&harness, "Large Buttons");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::LargeButtons,
+            enabled: true,
+        })
+    );
+    assert!(harness.state().view_options.large_buttons);
+    let large = harness.root().get_by_label("Extract").rect();
+    assert!(
+        large.height() > small.height() + 8.0,
+        "large buttons must change the toolbar metric numerically: {small:?} -> {large:?}"
+    );
+    assert!(large.width() > small.width());
+}
+
+#[test]
+fn view_show_buttons_text_toggle_narrows_but_keeps_the_button_labels_parity_m_view_toolbars_show_buttons_text()
+ {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    let with_text = harness.root().get_by_label("Extract").rect();
+    open_toolbars_submenu(&mut harness);
+    click_menu_entry(&harness, "Show Buttons Text");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowButtonsText,
+            enabled: false,
+        })
+    );
+    assert!(!harness.state().view_options.show_buttons_text);
+    let without_text = harness.root().get_by_label("Extract").rect();
+    assert!(
+        with_text.width() > without_text.width() + 15.0,
+        "hiding button text must narrow the toolbar buttons: {with_text:?} -> {without_text:?}"
+    );
+    assert_eq!(harness.state().icons_rendered.len(), 7);
+}
+
+#[test]
+fn right_clicking_a_column_header_hides_and_restores_columns_parity_ctx_columns() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    let before = harness.root().query_all_by_label("Size").count();
+    let header_rect = harness.root().get_by_label("Size").rect();
+    harness.root().get_by_label("Name").click_secondary();
+    harness.run();
+    assert!(
+        harness.root().query_all_by_label("Size").count() > before,
+        "the column popup must offer every column"
+    );
+    assert!(
+        harness
+            .root()
+            .query_all_by_label("Name")
+            .last()
+            .unwrap()
+            .accesskit_node()
+            .is_disabled(),
+        "upstream grays out the first column"
+    );
+    harness
+        .root()
+        .query_all_by_label("Size")
+        .find(|node| node.rect() != header_rect)
+        .expect("the column popup must offer Size")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::ToggleColumn {
+            panel: 0,
+            column: Column::Size
+        })
+    );
+    assert!(!harness.state().panels[0].columns.visible(Column::Size));
+    assert!(harness.root().query_by_label("Size").is_none());
+    assert!(harness.root().query_by_label("100").is_none());
+
+    harness.root().get_by_label("Name").click_secondary();
+    harness.run();
+    click_context_entry(&harness, "Size");
+    harness.run();
+    assert!(harness.state().panels[0].columns.visible(Column::Size));
+    harness.root().get_by_label("Size");
+    harness.root().get_by_label("100");
 }

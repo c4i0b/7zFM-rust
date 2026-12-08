@@ -471,7 +471,7 @@ Queued from the parity catalog after T12; these stay parked until the owner resu
 
 ### T23: View modes, toolbar toggles and column visibility (P1)
 
-Status: open. Blocks: none. Do not start before the owner resumes; T24 follows it.
+Status: done (ten rows `gap → wired` with tagged kittest pins; see roadmap Done). Blocks: none. T24 follows it.
 
 Rows: `M-VIEW-LARGE-ICONS`, `M-VIEW-SMALL-ICONS`, `M-VIEW-ARCHIVE-TOOLBAR`, `M-VIEW-STANDARD-TOOLBAR`, `M-VIEW-TOOLBARS`, `M-VIEW-TOOLBARS-LARGE-BUTTONS`, `M-VIEW-TOOLBARS-SHOW-BUTTONS-TEXT`, `M-VIEW-ARANGE-BY-TYPE`, `M-VIEW-ARANGE-NO-SORT`, `CTX-COLUMNS`.
 
@@ -523,6 +523,58 @@ Scope: bundle T22 (Windows UI path-neutral assertions, CI run 48155913504), remo
 
 DoD: both platform gates pass with cited CI runs; the multi-asset create/verify flow has an automated pin that fails when either asset or digest is missing; docs updated; `just check` green per sub-item; one commit per sub-item; pushed.
 
+### T29: Wayland drag-and-drop (P2, after T28)
+
+Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+
+Decision: XWayland is the main Linux plan. Cargo.lock pins winit 0.30.13 through eframe 0.38.0; winit 0.30's Wayland backend emits no `DroppedFile`/`HoveredFile` events, while its X11 backend does (storytold/photocraft issue #386, emilk/egui issue #8805). WordCraft's README documents XWayland as its DnD path, a native-Wayland opt-in setting/env var and required X11 libraries (for example `libxkbcommon-x11-0`). Local proof: `distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust` produced the real window `0x01400002 ... 7zFM-rust` in `wmctrl -l`; a native Wayland launch exited immediately with only `libEGL warning: failed to create dri2 screen`. Do not claim native Wayland DnD works.
+
+Scope: default to X11/XWayland when `DISPLAY` is available (or document the launch command that unsets `WAYLAND_DISPLAY`), keep an opt-in env var for native Wayland (for example `SEVENZ_FM_WAYLAND=1`) without changing current behavior, and show a short in-app notice when native Wayland is detected so the user knows DnD needs XWayland. A winit 0.30.13 backport patch (egui #8805) and a storytold/winit fork pin are evaluated and deferred: both are dependency-fork/upgrade decisions, not justified for this small stdlib-only project now.
+
+DoD: manual evidence of both DnD paths (drop an archive into the window and drag a selected row out to a folder) under XWayland; kittest pin of the native-Wayland notice; the launch command in docs/development.md; deferred alternatives with citations; no core behavior change; docs updated; one commit; `just check` green.
+
+### T30: Dialog resizability parity (P2, after T28)
+
+Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+
+Scope: read the upstream dialog `.rc` styles (fixed dialogs lack `WS_THICKFRAME`) and compare them with this build's egui windows. Set `resizable(false)` where upstream is fixed (About, Properties, Options children and prompts), keep genuinely resizable ones (main window and tree/list-heavy views) as upstream, and cite every upstream file:line used for a decision.
+
+DoD: every reviewed dialog has a cited decision and a kittest pin of its resizable flag; no dead window option; docs updated; `just check` green; one commit.
+
+### T31: Context menu completeness review (P2, after T28)
+
+Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+
+Scope: revisit `CPP/7zip/UI/FileManager/PanelMenu.cpp:1083-1160`, `MyLoadMenu.cpp:588-739` and `resource.rc` against the T13 popup and implement any remaining statically enumerable entries whose commands already exist. Dynamic Shell and 7-Zip verbs stay explicit cited limitations; the column-header menu is T23's scope, already wired there.
+
+DoD: a per-entry decision with citation, a kittest dispatch pin for every implemented entry, no dead entries; docs updated; `just check` green; one commit.
+
+### T32: Navigation-port review (P2, after T28)
+
+Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+
+Scope: cross-check the generated parity checklist against upstream `PanelFolderChange.cpp`, `PanelKey.cpp` and `App.cpp` for address bar, history, root/parent, flat view, virtual folders, nested archives and favorites; implement missing statically expressible navigation and record the rest as cited decisions.
+
+DoD: each navigation row has a decision and a pin (kittest dispatch/render, real-7zz effect at the core layer where applicable); no duplicate pin; docs updated; `just check` green; one commit.
+
+### T33: Menu dismissal behavior (P2, after T28)
+
+Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+
+Scope: read upstream `MyLoadMenu.cpp`/`PanelMenu.cpp` handling and verify that the menu bar and context menus close on outside click and Escape the way 7zFM does, with no stale menu state left in the app.
+
+DoD: outside-click and Escape paths pinned with kittest; no stale menu state; docs updated; `just check` green; one commit.
+
+### T34: GUI launch under distrobox/Wayland (P3, after T28)
+
+Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority. Investigation RESOLVED by the XWayland evidence in T29: `distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust` showed a real `7zFM-rust` window in `wmctrl -l` (`0x01400002`), while the native Wayland launch exits with only `libEGL warning: failed to create dri2 screen`.
+
+Scope: docs-only — record the working XWayland launch command in docs/development.md and docs/features.md and note the native Wayland failure; no repo behavior change is needed. Stays open until those docs land.
+
+DoD: exact launch command and observed evidence in the docs, cited decision for native Wayland; one commit if docs/tools change; `just check` green.
+
+T29–T34 are recorded but not started. They follow the already-queued T23–T28 in priority (owner direction: "siga sua prioridade"); none is implemented in T23.
+
 ## Done
 
 - H1: update modes (commit 9109a7c)
@@ -559,3 +611,4 @@ DoD: both platform gates pass with cited CI runs; the multi-asset create/verify 
 - T20: tools-test invokes each shell test with its declared interpreter (bash for the wine smoke test, sh for the POSIX gate-freshness test; CI run 48151935143 evidence in its task block)
 - T21: panel archive flow tests assert platform-shaped paths derived from `PathBuf::join` (CI run 48151935143 Windows mismatch evidence in its task block)
 - T10: as-is release (Linux v0.2.0 asset published and smoke-verified in CI and in the 7zfm-rust distrobox; Windows asset deferred to T28)
+- T23: view modes, toolbar toggles and column visibility (ten `gap → wired` rows with tagged kittest pins; see roadmap Done)

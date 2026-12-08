@@ -1,4 +1,4 @@
-use sevenz_fm_core::{FileOverwrite, Locale, OverwriteMode, SortKey};
+use sevenz_fm_core::{Column, FileOverwrite, Locale, OverwriteMode, SortKey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
@@ -14,6 +14,8 @@ pub enum DialogKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewMode {
+    LargeIcons,
+    SmallIcons,
     Details,
     List,
 }
@@ -37,6 +39,10 @@ pub enum ViewOption {
     ShowDots,
     ShowGrid,
     SingleClick,
+    ShowArchiveToolbar,
+    ShowStandardToolbar,
+    LargeButtons,
+    ShowButtonsText,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +168,10 @@ pub enum Command {
     SetViewMode {
         panel: usize,
         mode: ViewMode,
+    },
+    ToggleColumn {
+        panel: usize,
+        column: Column,
     },
     OpenFoldersHistory,
     CloseFoldersHistory,
