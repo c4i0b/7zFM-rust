@@ -25,10 +25,11 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - hardening 5: parser and process robustness — `parse_slt` parses line-by-line (LF and CRLF, empty input, empty dirs, missing metadata, truncated output), fixture carries a newline name (7zz 26.06 lists it with `_` in place of the newline) and Unicode names, `-sccUTF-8`/`-scsUTF-8` evaluated and not adopted (no observable change under C.UTF-8), and the runner maps 7zz prompt failures to explicit "password required" and "destination file already exists" errors
 - hardening 6: bump simplification — `tools/bump.py` is a Cargo.lock-only flow (`cargo update` → `just check` in-job → one commit → PR, never merges), the bump workflow runs the script so any failure fails the job, and the merge step merges the PR the script created
 - hardening 7: documentation and guardrails — docs reconciled with the code as it is (test status stated per claim, stale planned/verified wording fixed, CI actions pinned by commit SHA), the eight guardrails recorded as one-liners in AGENTS.md with full statements and enforcement pointers in docs/testing.md
+- hardening 8: architectural proposal — docs/decisions.md compares CLI-only, library FFI and hybrid backends for the planned File Manager surface (upstream facts read from ip7z/7zip); proposal only, no decision recorded, nothing implemented
 
 ## Hardening pass (blocking, before the planned items below)
 
-1-7 done (see Done). Known limitation, one line: 7zz interactive prompts (password on open, overwrite confirm) cannot be answered without a TTY, so the runner surfaces them as explicit errors instead of hanging. The remaining hardening queue (the architectural proposal) is delegated and tracked with per-task Definition of Done in docs/tasks.md; this doc records only the ordered high-level list.
+1-8 done (see Done): the pass is complete; hardening 8 wrote the architectural proposal (docs/decisions.md) but decided nothing — the owner's choice between its options gates the file manager surface below. Known limitation, one line: 7zz interactive prompts (password on open, overwrite confirm) cannot be answered without a TTY, so the runner surfaces them as explicit errors instead of hanging.
 
 ## Planned (in order, after hardening)
 

@@ -13,13 +13,7 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 
 ## Open
 
-### H8: Architectural proposal (write only, no implementation)
-
-Status: open. Blocks: none.
-
-Create `docs/decisions.md`: CLI vs 7z.so/library FFI vs hybrid, short and decision-oriented (benefits, limitations, risks per option; migration path sketch). Index in docs/README.md with trust label `proposal`. Stop after the proposal — the decision is the user's.
-
-DoD: doc exists, indexed as `proposal`, no backend code touched, `just check` green, one commit, pushed.
+None. The architectural proposal (H8) is written; the decision it asks for is the owner's, not a task here.
 
 ## Done
 
@@ -30,3 +24,4 @@ DoD: doc exists, indexed as `proposal`, no backend code touched, `just check` gr
 - H5: parser and process robustness (see roadmap hardening 5 for what landed)
 - H6: bump simplification (see roadmap hardening 6)
 - H7: documentation and guardrails (see roadmap hardening 7)
+- H8: architectural proposal, docs/decisions.md (see roadmap hardening 8)

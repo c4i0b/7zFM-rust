@@ -1,0 +1,81 @@
+# Architectural decision: CLI vs library vs hybrid (proposal)
+
+Today all archive work goes through the 7zz CLI: spawned processes, `l -slt` text parsing, argv paths guarded by `-spd`/`--` (architecture.md). The planned File Manager surface — virtual folders, dual panels, per-item operations, fine-grained progress, efficient metadata access — may stress that shape. This document compares three options so the owner can decide. Not decided here.
+
+## Option A: stay CLI-only
+
+Benefits:
+
+- simplest: the current architecture, one spawn layer, one parser, full process isolation per operation
+- portable: the single 7zz binary behaves the same everywhere it ships
+- no FFI surface, no new licensing obligations beyond the binary
+
+Limitations:
+
+- parsing ceiling: `-slt` is a line format; 7zz 26.06 renders newline characters in entry names as `_` (H5 finding, architecture.md), so such names are unrecoverable through listing
+- per-item operations: extracting or updating one item means either re-listing or one 7zz invocation per item
+- progress: line streaming exists in the core runner but is coarse — bytes/percent are not exposed per item
+- process overhead: each navigation step in a virtual folder would spawn a full 7zz process
+- interactive prompts: with null stdin, 7zz password and overwrite prompts cannot be answered; the password must travel via argv, visible to `ps` for the child's lifetime (H3 finding, architecture.md)
+
+Risks:
+
+- the File Manager surface ships with visible latency and degraded names, or never ships
+- the argv password exposure stays a permanent, documented limitation
+
+## Option B: 7z.so / 7z.dll library FFI (or linking the C++ code)
+
+Upstream facts (read from ip7z/7zip): per DOC/License.txt the sources are GNU LGPL, with the unRAR restriction on `CPP/7zip/Compress/Rar*` (cannot be used to re-create the RAR compression algorithm) and a few BSD files. DOC/readme.txt: "7-Zip consists of COM modules (DLL files)" but "doesn't use standard COM interfaces"; the documented consumer example is `CPP/7zip/UI/Client7z/Client7z.cpp`, which loads the library, resolves the exported `CreateObject` function and drives `IInArchive`. The build bundles (DOC/readme.txt, CPP/7zip/Bundles/) produce Windows DLLs — `Format7zF` builds 7z.dll with all formats — and the `Alone2` bundle builds the 7zz console binary; no Linux `.so` artifact is produced or shipped by the upstream build. The interfaces are C++ (COM-style), not a stable C API.
+
+Benefits:
+
+- direct archive API: metadata enumeration, per-item extract/update, codec control
+- fine-grained progress via callbacks instead of stdout line scraping
+- passwords could travel in memory instead of argv
+
+Limitations:
+
+- no stable C API: binding means either C++ wrapper shims or dynamically driving the COM-style interfaces through the DLL entry point
+- on Linux we would have to build and maintain the library ourselves (the upstream build produces 7zz, not a `.so`); on Windows, 7z.dll is the natural artifact
+- LGPL plus the unRAR restriction applies to linked distribution of the library code
+
+Risks:
+
+- FFI safety: unsafe across the boundary, C++ object lifetimes, error handling (HRESULT), threading — every call is a potential crash site
+- security surface inversion: archive parsing happens in-process, so a malformed archive can crash or hang the GUI instead of a disposable child process
+- maintenance against upstream churn: the interfaces move with 7-Zip releases; every bump is a re-bind
+- the 7zz contract in architecture.md would be abandoned wholesale, including its tested path-safety story
+
+## Option C: hybrid — CLI for bulk ops, library for navigation/metadata
+
+CLI keeps add/extract/test: process isolation, the existing tested path safety (`-spd`/`--`), the existing runner. The library serves File Manager browsing: fast listing, per-item access, no process spawn per navigation step.
+
+Migration sketch:
+
+- introduce a narrow `ArchiveStore` seam behind the current core API (listing first), CLI implementation behind it
+- implement the library backend behind the seam and behind a flag, CLI stays the default
+- only File Manager features flip to the library backend; no big-bang switch
+
+Benefits:
+
+- browsing gets library speed without giving up isolation for destructive operations
+- incremental: each step is shippable and reversible behind the flag
+
+Limitations:
+
+- two backends to keep behaviorally consistent: the same archive parsed by two code paths can disagree — a real consistency risk (mangled names, sort order, folder detection)
+- double dependency and licensing surface (the CLI binary plus the built library)
+- the FFI safety and maintenance burden of Option B, for the library half
+
+Risks:
+
+- drift between backends surfaces as UI bugs that reproduce only under the flag
+- the seam grows into a second, parallel archive layer if not kept narrow
+
+## Decision needed
+
+1. Pure A now — accept the documented limits (mangled newline names, argv password exposure, per-op process overhead) and build the File Manager on the CLI as-is?
+2. B wholesale — replace the 7zz contract with in-process library access, taking on FFI safety, LGPL/unRAR distribution terms and losing process isolation?
+3. C with the `ArchiveStore` seam — hybrid, library for browsing only, CLI for bulk operations, landed incrementally behind a flag?
+
+What each implies for roadmap order: A means the file manager surface (roadmap planned 5) proceeds directly on the current runner; B means the 7zz contract is reopened and the hardening guarantees re-earned before any new surface; C means a seam task lands first, then the file manager surface builds on the library backend while progress and cancel UI (planned 1) stays CLI-based.
