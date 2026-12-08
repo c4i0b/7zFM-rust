@@ -51,6 +51,45 @@ pub fn split_archive_target(path: &str) -> Option<(String, String)> {
     None
 }
 
+pub fn add_archive_name(paths: &[String], extension: &str) -> String {
+    let stem = match paths {
+        [single] => Path::new(single)
+            .file_stem()
+            .or_else(|| Path::new(single).file_name())
+            .map(|part| part.to_string_lossy().into_owned()),
+        [first, ..] => Path::new(first)
+            .parent()
+            .and_then(Path::file_name)
+            .map(|part| part.to_string_lossy().into_owned()),
+        _ => None,
+    };
+    let base = stem
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Archive".to_owned());
+    format!("{base}.{extension}")
+}
+
+pub fn extract_destination_name(archive_name: &str) -> String {
+    let name = Path::new(archive_name)
+        .file_name()
+        .map(|part| part.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if name.is_empty() {
+        return "Archive".to_owned();
+    }
+    let Some(dot) = name.rfind('.') else {
+        return format!("{name}~");
+    };
+    let mut base = name[..dot].to_owned();
+    if name[dot + 1..].eq_ignore_ascii_case("001")
+        && is_archive_candidate(&base)
+        && let Some(second) = base.rfind('.')
+    {
+        base.truncate(second);
+    }
+    base
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,5 +189,36 @@ mod tests {
         let path = plain.join("sub/file");
         assert_eq!(split_archive_target(&path.to_string_lossy()), None);
         assert_eq!(split_archive_target(""), None);
+    }
+
+    #[test]
+    fn add_archive_name_uses_the_file_stem_or_the_parent_folder() {
+        assert_eq!(
+            add_archive_name(&["/fake/root/alpha.txt".to_owned()], "7z"),
+            "alpha.7z"
+        );
+        assert_eq!(
+            add_archive_name(&["/fake/root/a.tar.gz".to_owned()], "zip"),
+            "a.tar.zip"
+        );
+        assert_eq!(
+            add_archive_name(
+                &[
+                    "/fake/root/alpha.txt".to_owned(),
+                    "/fake/root/beta.txt".to_owned()
+                ],
+                "7z"
+            ),
+            "root.7z"
+        );
+        assert_eq!(add_archive_name(&[], "7z"), "Archive.7z");
+    }
+
+    #[test]
+    fn extract_destination_name_strips_the_archive_extension() {
+        assert_eq!(extract_destination_name("sample.7z"), "sample");
+        assert_eq!(extract_destination_name("notes.tar.gz"), "notes.tar");
+        assert_eq!(extract_destination_name("arc.7z.001"), "arc");
+        assert_eq!(extract_destination_name("README"), "README~");
     }
 }

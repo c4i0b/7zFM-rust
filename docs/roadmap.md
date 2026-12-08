@@ -43,6 +43,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - domain model move — the pure panel model (`FsEntry`, sort/comparator, selection and operated names, `PanelTree`, path helpers, timestamp formatting, archive/filesystem row mapping, copy-info text, folder-name validation) lives in `sevenz-fm-core::model` with unit pins; `panel.rs` keeps only widgets and state glue, the UI suite keeps dispatch/render/pending/reject pins, the op-runner fake splits into completing and cancelable capabilities, and core integration tests use unique RAII temp dirs
 - Windows port — the Windows jobs install the official 26.06 `7z.exe` (version from the Containerfile ARG, digest from the release metadata) and run the Rust gate, the real-7zz suite and a release build; `sevenz_binary` tries `SEVENZ_FM_7ZZ`, then `7zz.exe`/`7z.exe` on PATH, then bare `7zz.exe`, while Linux keeps `7zz`; `-slt` entry paths and nested suffixes normalize backslashes so the virtual-folder model stays `/`-separated and the builders keep `--`/`-spd` placement with Windows-shaped paths; the release publishes verified Linux and Windows x86-64 assets with notes for both
 - one op slot + unified retry state — the GUI streams every operation through one `Option<BTreeMap<OpKind, RunningOp>>` with per-kind rejects, one drain loop, one progress dialog loop and one cancel dispatch, while `OpKind` owns the done status and reject message; the password and archive-overwrite prompts share only the retry transitions and one `ExtractJob` payload, their dialogs and the filesystem overwrite flow stay as they were, and accepted passwords are remembered per archive so two encrypted archives keep independent passwords and a wrong one forgets only its own archive
+- panel archive flows — Add and Extract from a panel's selection use the existing add dialog and a new upstream-shaped Extract dialog, pre-fill archive/destination names from the selection, and feed the same `start_extract_job`, op slot, progress, cancel and retry paths as the legacy archive view; "Store full paths" selects the centralized `x`/`e` builder with a real-7zz 26.06 effect pin, the legacy view and its flows stay unchanged, and the two models converge on one pipeline instead of duplicating it
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -50,11 +51,10 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Planned (in order, after hardening)
 
-1. archive Add/Extract through the panels — pre-filled dialogs running through the progress pipeline (tasks.md T7); the panel browser, virtual folders and panel file operations are already in Done
-2. language switch — EN (default) plus pt-BR, es, zh-CN, ru, de, fr (dialog and shell strings; tasks.md T8)
-3. Windows runtime acceptance — headless `--smoke` under wine in an ephemeral container against the shipped `.exe` and 7z.exe (tasks.md T9b), before the release
-4. split/link/edit/messages dialogs and settings pages (upstream-only, no task queued)
-5. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
+1. language switch — EN (default) plus pt-BR, es, zh-CN, ru, de, fr (dialog and shell strings; tasks.md T8)
+2. Windows runtime acceptance — headless `--smoke` under wine in an ephemeral container against the shipped `.exe` and 7z.exe (tasks.md T9b), before the release
+3. split/link/edit/messages dialogs and settings pages (upstream-only, no task queued)
+4. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 
 ## Open owner decisions
 

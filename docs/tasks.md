@@ -200,7 +200,7 @@ The multi-asset create/verify flow in `tools/publish-release.sh:40-88` has no au
 The tree pane is this build's extension — upstream 7zFM 26.06 has no tree pane. Whether to keep the extension or pursue strict upstream parity is undecided. Shape, laziness and the upstream file check are recorded in features.md (Panels); no decision is recorded here.
 
 ### Owner decision required: the dual browsing model (F2)
-`App` still carries the legacy archive view (`archive`, `entries`, `selected`, `dest`) beside the panel model, and panels have no extract/test path; extract/test/add still run against the legacy view. This is a product decision, not a mechanical refactor: either panels become the only browsing surface (legacy view retired, panel extract/test/add implemented once) or the archive view stays as the archive-work surface and panels stay filesystem-only. Record the decision in decisions.md, then do the mechanical first step (extract `ArchiveView` into its own struct) regardless of the outcome.
+`App` still carries the legacy archive view (`archive`, `entries`, `selected`, `dest`) beside the panel model. T7 added panel-driven Add/Extract that share the legacy view's dialogs, op slot and runners; Test still runs against the legacy view only. This is a product decision, not a mechanical refactor: either panels become the only browsing surface (legacy view retired, panel test implemented once) or the archive view stays as the archive-work surface and panels stay filesystem-only. Record the decision in decisions.md, then do the mechanical first step (extract `ArchiveView` into its own struct) regardless of the outcome.
 
 ### Explicit non-goals (the audits say leave alone; do not churn)
 - the flat `Command` enum with `panel: usize` variants
@@ -211,9 +211,9 @@ The tree pane is this build's extension — upstream 7zFM 26.06 has no tree pane
 
 ### T7: archive flows through the panels — Add/Extract with dialogs
 
-Status: open. Blocks: none.
+Status: done (`crates/sevenz-fm/tests/panel_archive_flows.rs` plus `crates/sevenz-fm-core/tests/path_mode.rs`; see roadmap Done for what landed). Blocks: none.
 
-Selecting files in a panel + Add opens the existing add dialog pre-filled; Extract opens an extract dialog shaped on upstream (destination, selected items, paths option), running through the progress dialog. Reuses existing core runners (they already carry the path-safety and password behavior).
+Selecting files in a panel + Add opens the existing add dialog pre-filled; Extract opens an extract dialog shaped on upstream (destination, selected items, store-full-paths option), running through the progress dialog. Reuses existing core runners (they already carry the path-safety and password behavior).
 
 DoD: kittest pins pre-fill, dispatch, async run through the seams, cancel and error paths; `just check` green, one commit, docs updated, pushed.
 
@@ -289,3 +289,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T9: Windows port (see roadmap Done for what landed)
 - R8: one op slot + unified retry state (see roadmap Done for what landed)
 - R9: encode the anti-recurrence rules in the docs (testing.md guardrails 9-14, architecture.md structural rules, corrected features/roadmap/index; `just check` green)
+- T7: archive flows through the panels — Add/Extract with dialogs (see roadmap Done for what landed)

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::options::{
-    AddOptions, ExtractOptions, Format, Level, Method, OverwriteMode, UpdateMode,
+    AddOptions, ExtractOptions, Format, Level, Method, OverwriteMode, PathMode, UpdateMode,
 };
 
 fn push_password(args: &mut Vec<String>, password: Option<&str>) {
@@ -109,7 +109,11 @@ pub fn test_command_with_password(archive: &Path, password: Option<&str>) -> Vec
 }
 
 pub fn extract_command(options: &ExtractOptions) -> Vec<String> {
-    let mut args = vec!["x".to_owned(), "-spd".to_owned()];
+    let verb = match options.path_mode {
+        PathMode::Full => "x",
+        PathMode::NoPaths => "e",
+    };
+    let mut args = vec![verb.to_owned(), "-spd".to_owned()];
     if let Some(overwrite) = options.overwrite {
         args.push(overwrite_switch(overwrite).to_owned());
     }
@@ -335,6 +339,25 @@ mod tests {
                 "/tmp/a.7z".to_owned(),
                 "hello.txt".to_owned(),
                 "dir".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn extract_command_no_paths_mode_uses_e_with_the_same_safety_order() {
+        let args = extract_command(&ExtractOptions {
+            path_mode: crate::PathMode::NoPaths,
+            ..extract_opts("/tmp/a.7z", &["sub/file.txt"], "/tmp/out")
+        });
+        assert_eq!(
+            args,
+            vec![
+                "e".to_owned(),
+                "-spd".to_owned(),
+                "-o/tmp/out".to_owned(),
+                "--".to_owned(),
+                "/tmp/a.7z".to_owned(),
+                "sub/file.txt".to_owned()
             ]
         );
     }

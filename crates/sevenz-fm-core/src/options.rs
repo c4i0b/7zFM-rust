@@ -40,6 +40,13 @@ pub enum OverwriteMode {
     RenameExisting,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PathMode {
+    #[default]
+    Full,
+    NoPaths,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct AddOptions {
     pub archive: String,
@@ -63,6 +70,7 @@ pub struct ExtractOptions {
     pub dest: PathBuf,
     pub password: Option<String>,
     pub overwrite: Option<OverwriteMode>,
+    pub path_mode: PathMode,
 }
 
 impl fmt::Debug for ExtractOptions {
@@ -73,6 +81,7 @@ impl fmt::Debug for ExtractOptions {
             .field("dest", &self.dest)
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
             .field("overwrite", &self.overwrite)
+            .field("path_mode", &self.path_mode)
             .finish()
     }
 }
@@ -123,6 +132,7 @@ impl Default for ExtractOptions {
             dest: PathBuf::new(),
             password: None,
             overwrite: None,
+            path_mode: PathMode::Full,
         }
     }
 }

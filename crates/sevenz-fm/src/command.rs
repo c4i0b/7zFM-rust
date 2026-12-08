@@ -4,6 +4,7 @@ use sevenz_fm_core::{FileOverwrite, OverwriteMode, SortKey};
 pub enum DialogKind {
     OpenArchive,
     ExtractDestination,
+    PanelExtractDestination,
     AddArchivePath,
     AddFiles,
     AddFolder,
@@ -21,8 +22,19 @@ pub enum Command {
     RequestExtract {
         paths: Vec<String>,
     },
+    RequestExtractFromPanel {
+        panel: usize,
+    },
+    SetPanelExtractDestination {
+        path: String,
+    },
+    SubmitPanelExtract,
+    CancelPanelExtract,
     RequestAdd,
     OpenAddDialog,
+    OpenAddDialogForPanel {
+        panel: usize,
+    },
     SetDestination {
         path: String,
     },

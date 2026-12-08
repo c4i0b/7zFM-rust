@@ -19,11 +19,14 @@ pub use model::{
     parent_path, sorted_entries, tree_node_name, validate_folder_name, virtual_display,
 };
 pub use options::{
-    AddOptions, ExtractOptions, Format, Level, Method, OverwriteMode, UpdateMode,
+    AddOptions, ExtractOptions, Format, Level, Method, OverwriteMode, PathMode, UpdateMode,
     validate_add_options,
 };
 pub use parse::{Entry, child_entries, parse_slt, slt_timestamp};
-pub use paths::{is_archive_candidate, mount_join, split_archive_target};
+pub use paths::{
+    add_archive_name, extract_destination_name, is_archive_candidate, mount_join,
+    split_archive_target,
+};
 pub use run::{
     SevenzStream, StreamItem, add, extract, is_overwrite_error, is_password_error, list_archive,
     list_archive_with_password, list_entries, list_entries_with_password, sevenz_binary,

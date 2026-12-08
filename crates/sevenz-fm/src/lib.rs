@@ -1,5 +1,7 @@
 use eframe::egui;
-use sevenz_fm_core::{AddOptions, Entry, Format, Level, Method, OverwriteMode, UpdateMode};
+use sevenz_fm_core::{
+    AddOptions, Entry, Format, Level, Method, OverwriteMode, PathMode, UpdateMode,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
@@ -261,9 +263,14 @@ pub struct OpControl {
     events: mpsc::Sender<OpEvent>,
     cancel: mpsc::Receiver<()>,
     ctx: Option<egui::Context>,
+    path_mode: PathMode,
 }
 
 impl OpControl {
+    pub fn path_mode(&self) -> PathMode {
+        self.path_mode
+    }
+
     pub fn emit_line(&self, line: String) {
         let _ = self.events.send(OpEvent::Line(line));
         if let Some(ctx) = &self.ctx {
@@ -285,9 +292,10 @@ pub type OpRunnerProvider = Arc<dyn Fn(Op, OpControl) -> io::Result<OpOutcome> +
 fn real_dialogs() -> DialogsProvider {
     Arc::new(|kind: DialogKind| match kind {
         DialogKind::OpenArchive => rfd::FileDialog::new().pick_file().map(|p| vec![p]),
-        DialogKind::ExtractDestination | DialogKind::AddFolder | DialogKind::CopyDestination => {
-            rfd::FileDialog::new().pick_folder().map(|p| vec![p])
-        }
+        DialogKind::ExtractDestination
+        | DialogKind::PanelExtractDestination
+        | DialogKind::AddFolder
+        | DialogKind::CopyDestination => rfd::FileDialog::new().pick_folder().map(|p| vec![p]),
         DialogKind::AddArchivePath => rfd::FileDialog::new()
             .set_file_name("archive.7z")
             .save_file()
@@ -365,6 +373,7 @@ fn real_op_runner() -> OpRunnerProvider {
                 dest: PathBuf::from(dest),
                 password: password.clone(),
                 overwrite: *overwrite,
+                path_mode: control.path_mode(),
             }),
             Op::Add(options) => {
                 sevenz_fm_core::validate_add_options(options)?;
@@ -473,6 +482,7 @@ struct ExtractJob {
     paths: Vec<String>,
     dest: String,
     password: Option<String>,
+    path_mode: PathMode,
 }
 
 impl fmt::Debug for ExtractJob {
@@ -580,6 +590,12 @@ fn clear_retry<T>((open, message, retry): (&mut bool, &mut Option<String>, &mut 
     *open = false;
     *message = None;
     *retry = None;
+}
+
+struct OpExtras {
+    retry: Option<Retry>,
+    remember: Option<(String, String)>,
+    path_mode: PathMode,
 }
 
 struct RunningOp {
@@ -720,6 +736,45 @@ impl Default for AddDialog {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct ExtractDialog {
+    pub open: bool,
+    pub archive: String,
+    pub paths: Vec<String>,
+    pub items: Vec<String>,
+    pub dest: String,
+    pub password: Option<String>,
+    pub full_paths: bool,
+}
+
+impl fmt::Debug for ExtractDialog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExtractDialog")
+            .field("open", &self.open)
+            .field("archive", &self.archive)
+            .field("paths", &self.paths)
+            .field("items", &self.items)
+            .field("dest", &self.dest)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("full_paths", &self.full_paths)
+            .finish()
+    }
+}
+
+impl Default for ExtractDialog {
+    fn default() -> Self {
+        Self {
+            open: false,
+            archive: String::new(),
+            paths: Vec::new(),
+            items: Vec::new(),
+            dest: String::new(),
+            password: None,
+            full_paths: true,
+        }
+    }
+}
+
 fn format_name(format: Format) -> &'static str {
     match format {
         Format::SevenZ => "7z",
@@ -790,6 +845,7 @@ pub struct App {
     pub dest: String,
     pub status: Option<String>,
     pub add: AddDialog,
+    pub extract: ExtractDialog,
     pub password_prompt: PasswordPrompt,
     pub overwrite_prompt: OverwritePrompt,
     pub copy_prompt: CopyPrompt,
@@ -838,6 +894,7 @@ impl App {
             dest: String::new(),
             status: None,
             add: AddDialog::default(),
+            extract: ExtractDialog::default(),
             password_prompt: PasswordPrompt::default(),
             overwrite_prompt: OverwritePrompt::default(),
             copy_prompt: CopyPrompt::default(),
@@ -893,8 +950,16 @@ impl App {
                 }
             }
             Command::RequestExtract { paths } => self.request_extract(paths),
+            Command::RequestExtractFromPanel { panel } => self.request_extract_from_panel(panel),
+            Command::SetPanelExtractDestination { path } => self.extract.dest = path,
+            Command::SubmitPanelExtract => self.submit_panel_extract(),
+            Command::CancelPanelExtract => {
+                self.extract.open = false;
+                self.error = None;
+            }
             Command::RequestAdd => self.request_add(),
             Command::OpenAddDialog => self.add.open = true,
+            Command::OpenAddDialogForPanel { panel } => self.open_add_dialog_for_panel(panel),
             Command::SetDestination { path } => self.dest = path,
             Command::RemoveFileFromAddDialog { index } => {
                 if index < self.add.paths.len() {
@@ -1218,9 +1283,13 @@ impl App {
         op: Op,
         description: String,
         worker: &'static str,
-        retry: Option<Retry>,
-        remember: Option<(String, String)>,
+        extras: OpExtras,
     ) -> RunningOp {
+        let OpExtras {
+            retry,
+            remember,
+            path_mode,
+        } = extras;
         let (event_tx, event_rx) = mpsc::channel();
         let (cancel_tx, cancel_rx) = mpsc::channel();
         let runner = self.op_runner.clone();
@@ -1230,6 +1299,7 @@ impl App {
                 events: event_tx.clone(),
                 cancel: cancel_rx,
                 ctx: ctx.clone(),
+                path_mode,
             };
             let result = runner(op, control);
             let _ = event_tx.send(OpEvent::Finished(result));
@@ -1277,16 +1347,29 @@ impl App {
         overwrite: Option<OverwriteMode>,
         remember_password: bool,
     ) {
-        let count = paths.len();
+        self.start_extract_job(
+            ExtractJob {
+                archive,
+                paths,
+                dest,
+                password,
+                path_mode: PathMode::Full,
+            },
+            overwrite,
+            remember_password,
+        );
+    }
+
+    fn start_extract_job(
+        &mut self,
+        job: ExtractJob,
+        overwrite: Option<OverwriteMode>,
+        remember_password: bool,
+    ) {
+        let count = job.paths.len().max(1);
         let status = format!("extracting {count} items");
         self.status = Some(status.clone());
         self.error = None;
-        let job = ExtractJob {
-            archive,
-            paths,
-            dest,
-            password,
-        };
         let retry = Retry::Extract(job.clone());
         let remember = if remember_password {
             job.password
@@ -1307,8 +1390,11 @@ impl App {
             op,
             status,
             "extract worker died without reporting",
-            Some(retry),
-            remember,
+            OpExtras {
+                retry: Some(retry),
+                remember,
+                path_mode: job.path_mode,
+            },
         );
         self.put_op(running);
     }
@@ -1343,10 +1429,139 @@ impl App {
             op,
             status,
             "add worker died without reporting",
-            None,
-            None,
+            OpExtras {
+                retry: None,
+                remember: None,
+                path_mode: PathMode::Full,
+            },
         );
         self.put_op(running);
+    }
+
+    fn open_add_dialog_for_panel(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some("add is not supported inside an archive".to_owned());
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some("a listing is already running".to_owned());
+            return;
+        }
+        let names = self.operated_names(panel);
+        if names.is_empty() {
+            self.error = Some("nothing selected".to_owned());
+            return;
+        }
+        let paths: Vec<String> = names
+            .iter()
+            .map(|name| sevenz_fm_core::child_path(&self.panels[panel].path, name))
+            .collect();
+        let archive_path = sevenz_fm_core::child_path(
+            &self.panels[panel].path,
+            &sevenz_fm_core::add_archive_name(&paths, "7z"),
+        );
+        self.error = None;
+        self.add.paths = paths;
+        self.add.archive_path = archive_path;
+        self.add.password.clear();
+        self.add.password_repeat.clear();
+        self.add.open = true;
+    }
+
+    fn request_extract_from_panel(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some("a listing is already running".to_owned());
+            return;
+        }
+        let names = self.operated_names(panel);
+        if names.is_empty() {
+            self.error = Some("nothing selected".to_owned());
+            return;
+        }
+        let target = if let Some(frame) = self.panels[panel].archives.last() {
+            let inner = frame.inner.clone();
+            let paths = names
+                .iter()
+                .map(|name| {
+                    if inner.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{inner}/{name}")
+                    }
+                })
+                .collect();
+            let source = frame.source.clone();
+            let password = frame.password.clone();
+            let base = sevenz_fm_core::parent_path(&source)
+                .unwrap_or_else(|| self.panels[panel].path.clone());
+            (source, paths, base, password)
+        } else {
+            let selected: Vec<&String> = names
+                .iter()
+                .filter(|name| sevenz_fm_core::is_archive_candidate(name))
+                .collect();
+            if selected.len() != 1 {
+                self.error = Some("select one archive to extract".to_owned());
+                return;
+            }
+            let archive = sevenz_fm_core::child_path(&self.panels[panel].path, selected[0]);
+            let base = self.panels[panel].path.clone();
+            let password = self.password_for(&archive);
+            (archive, Vec::new(), base, password)
+        };
+        let (archive, paths, base, password) = target;
+        let archive_name = Path::new(&archive)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| archive.clone());
+        let dest = sevenz_fm_core::child_path(
+            &base,
+            &sevenz_fm_core::extract_destination_name(&archive_name),
+        );
+        self.error = None;
+        self.extract = ExtractDialog {
+            open: true,
+            archive,
+            paths,
+            items: names,
+            dest,
+            password,
+            full_paths: true,
+        };
+    }
+
+    fn submit_panel_extract(&mut self) {
+        let dialog = self.extract.clone();
+        if dialog.archive.is_empty() {
+            self.error = Some("no archive selected".to_owned());
+            return;
+        }
+        if dialog.dest.trim().is_empty() {
+            self.error = Some("choose a destination first".to_owned());
+            return;
+        }
+        if self.reject_running(OpKind::Extract) {
+            return;
+        }
+        self.error = None;
+        self.extract.open = false;
+        self.start_extract_job(
+            ExtractJob {
+                archive: dialog.archive,
+                paths: dialog.paths,
+                dest: dialog.dest,
+                password: dialog.password,
+                path_mode: if dialog.full_paths {
+                    PathMode::Full
+                } else {
+                    PathMode::NoPaths
+                },
+            },
+            None,
+            false,
+        );
     }
 
     fn request_test(&mut self) {
@@ -1379,8 +1594,11 @@ impl App {
             op,
             status,
             "test worker died without reporting",
-            Some(retry),
-            remember,
+            OpExtras {
+                retry: Some(retry),
+                remember,
+                path_mode: PathMode::Full,
+            },
         );
         self.put_op(running);
     }
@@ -1841,8 +2059,9 @@ impl App {
                 self.list_attempt = Some((path.clone(), password.clone()));
                 self.open_archive_with_password(&path, Some(password));
             }
-            PasswordRetry::Extract(job) => {
-                self.start_extract(job.archive, job.paths, job.dest, Some(password), None, true);
+            PasswordRetry::Extract(mut job) => {
+                job.password = Some(password);
+                self.start_extract_job(job, None, true);
             }
             PasswordRetry::Test { archive } => self.start_test(archive, Some(password), true),
             PasswordRetry::Mount { panel, mut request } => {
@@ -1897,14 +2116,7 @@ impl App {
             return;
         };
         self.error = None;
-        self.start_extract(
-            job.archive,
-            job.paths,
-            job.dest,
-            job.password,
-            Some(mode),
-            false,
-        );
+        self.start_extract_job(job, Some(mode), false);
     }
 
     fn cancel_overwrite(&mut self) {
@@ -1959,6 +2171,9 @@ impl App {
                         path: picked[0].clone(),
                     },
                     DialogKind::ExtractDestination => Command::SetDestination {
+                        path: picked[0].clone(),
+                    },
+                    DialogKind::PanelExtractDestination => Command::SetPanelExtractDestination {
                         path: picked[0].clone(),
                     },
                     DialogKind::AddArchivePath => Command::SetAddArchivePath {
@@ -2780,6 +2995,54 @@ impl App {
         }
     }
 
+    fn render_extract_dialog(&mut self, ctx: &egui::Context) {
+        if !self.extract.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        let mut browse = false;
+        let title = format!("Extract : {}", self.extract.archive);
+        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong("Extract to:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.extract.dest)
+                        .hint_text("destination folder")
+                        .desired_width(240.0),
+                );
+                if ui.button("...").clicked() {
+                    browse = true;
+                }
+            });
+            ui.separator();
+            ui.strong("Selected items:");
+            for item in &self.extract.items {
+                ui.monospace(item);
+            }
+            ui.checkbox(&mut self.extract.full_paths, "Store full paths");
+            ui.horizontal(|ui| {
+                if ui.button("OK").clicked() {
+                    submit = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if browse {
+            self.dispatch(Command::RequestDialog {
+                kind: DialogKind::PanelExtractDestination,
+            });
+        }
+        if submit {
+            self.dispatch(Command::SubmitPanelExtract);
+        }
+        if cancel {
+            self.dispatch(Command::CancelPanelExtract);
+        }
+    }
+
     pub fn render(&mut self, ui: &mut egui::Ui) {
         self.ctx = Some(ui.ctx().clone());
         if let Some(path) = self.pending_open.take() {
@@ -2819,6 +3082,7 @@ impl App {
         if self.add.open {
             self.render_add_dialog(ui.ctx());
         }
+        self.render_extract_dialog(ui.ctx());
         self.render_copy_prompt(ui.ctx());
         self.render_file_overwrite_prompt(ui.ctx());
         self.render_delete_prompt(ui.ctx());
@@ -2838,7 +3102,13 @@ impl App {
                         });
                     }
                     if ui.button("New archive").clicked() {
-                        command = Some(Command::OpenAddDialog);
+                        command = Some(if self.archive.is_some() {
+                            Command::OpenAddDialog
+                        } else {
+                            Command::OpenAddDialogForPanel {
+                                panel: self.focused_panel,
+                            }
+                        });
                     }
                     if ui.button("Test archive").clicked() {
                         command = Some(Command::RequestTest);
@@ -2898,7 +3168,13 @@ impl App {
                     ))
                     .clicked()
                 {
-                    command = Some(Command::OpenAddDialog);
+                    command = Some(if self.archive.is_some() {
+                        Command::OpenAddDialog
+                    } else {
+                        Command::OpenAddDialogForPanel {
+                            panel: self.focused_panel,
+                        }
+                    });
                 }
                 self.icons_rendered.push("add");
                 let extract =
@@ -2910,8 +3186,15 @@ impl App {
                     ))
                     .clicked()
                 {
-                    let paths: Vec<String> = self.selected.iter().cloned().collect();
-                    command = Some(Command::RequestExtract { paths });
+                    command = Some(if self.archive.is_some() {
+                        Command::RequestExtract {
+                            paths: self.selected.iter().cloned().collect(),
+                        }
+                    } else {
+                        Command::RequestExtractFromPanel {
+                            panel: self.focused_panel,
+                        }
+                    });
                 }
                 self.icons_rendered.push("extract");
                 let test = toolbar_icon(ui, &mut self.icons.test, "icon-test", ICON_TEST);
