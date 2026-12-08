@@ -19,6 +19,19 @@ Prefer extending a linked doc over growing this file. Only behavioral rules an a
 - Drift: update docs/roadmap.md in the same commit that lands, changes or drops user-visible behavior
 - Name mapping: repo `7zFM-rust`, binary `7zfm-rust`, crates `sevenz-fm` and `sevenz-fm-core`
 
+## Guardrails
+
+One line each; the fuller statements and enforcement pointers live in docs/testing.md, Guardrails.
+
+- A switch or option is verified only by an integration test against real 7zz asserting its effect; an argv-equality unit test is not verification and is never cited as such in documentation
+- Every path or name originating from an archive or the user reaches 7zz after `--` and with `-spd`; no exceptions unless documented and covered by a real integration test
+- No blocking call (dialogs, archive listing, process waiting) inside GUI render
+- Secrets never appear in Debug output, logs, tracing fields or error messages
+- Behavior is derived from reading upstream source or real 7zz output, never from memory; cite the upstream file in the commit body
+- Documentation claims about 7zz behavior name the exact 7zz version tested
+- The bump process modifies Cargo.lock only; any other version or file change requires the owner's explicit decision
+- A failing automation step must fail the job; never convert an error into a successful "nothing to do" result
+
 ## docs/
 
 - [docs/README.md](docs/README.md): the index, with content descriptions and trust labels

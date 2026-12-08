@@ -39,14 +39,14 @@ Archive entry names are untrusted input and can look like options (`-aoa`), list
 
 archive path → a background worker runs `list_archive` (`7zz l -slt`) → `parse_slt` turns the output into `Entry` values → the worker sends them through a channel, notifies the UI with a repaint, and the GUI applies them on drain. Listing is one command today. The add-to-archive dialog from the feature inventory is served by the pure command builder (`AddOptions`, `add_command`) plus the same spawn layer (`add`, which refuses empty paths: bare `7zz a` silently adds the whole working directory). Dialogs (rfd), listing, extract and add each run as one worker thread per active operation, one slot per kind: a second operation of the same kind is rejected with a visible message, and a worker that dies without reporting surfaces an error instead of silence.
 
-## Command registry (planned)
+## Command registry
 
-Not current code, a design direction for how the GUI crate should evolve. Today the widgets call core functions and mutate App state inline inside `render`. That holds while the surface is small. As it grows, every user-visible action (open archive, extract selection, cancel operation, browse for folder) should become a named command: a small enum or struct with parameters, dispatched through one registry instead of ad-hoc logic scattered across the rendering code.
+Landed. Every user-visible action (open archive, extract selection, browse for folder, the add dialog's interactions) is a named command: the `Command` enum with parameters, dispatched through the single `App::dispatch` path instead of ad-hoc logic scattered across the rendering code. Widgets map to commands; `dispatch` holds the behavior and mutates App state. `last_command` records the most recent dispatch for the UI tests.
 
 Consequences of that shape:
 
 - the GUI stays a thin shell: widgets map to commands, commands hold the behavior
-- commands are callable headlessly, so UI tests can drive real behavior through the registry instead of only poking widgets
+- commands are callable headlessly, so UI tests drive real behavior through the registry instead of only poking widgets
 - the command set is front-end agnostic: any future surface beyond this window reuses it
 
-It does not replace the kittest mechanism described in testing.md: kittest would then assert that a command was dispatched and its effect rendered, not just that a button was clicked.
+It does not replace the kittest mechanism described in testing.md: kittest asserts that a command was dispatched and its effect rendered, not just that a button was clicked.

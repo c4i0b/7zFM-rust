@@ -13,18 +13,6 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 
 ## Open
 
-### H7: Documentation and guardrails
-
-Status: open. Blocks: H8 index entry can be written when H8 lands.
-
-- roadmap.md: command registry in Done (already), GUI non-blocking and parser/process gaps recorded per items 4-5 (covered by H4/H5 commits; verify), no unfinished work marked done
-- features.md: update-mode table uses the four upstream names (done in H1; verify), remove any blanket "verified" claim — distinguish implemented/tested/unverified
-- development.md: reconcile the SHA-pinning claim with `dtolnay/rust-toolchain@stable` in ci.yml/release.yml (pin the action or fix the claim; prefer pinning with the real SHA)
-- docs/README.md: index every doc with trust labels
-- testing.md: add a `Guardrails` section; AGENTS.md: add one concise rule per item (the 8 guardrails: real-7zz effect verification vs argv equality; `--` + `-spd` for every archive/user path; no blocking call in render; no secrets in Debug/logs/errors; upstream-derived behavior with citation; 7zz claims name the tested version; bump touches Cargo.lock only; failing automation fails the job)
-
-DoD: docs match reality, every claim verified, guardrails present in both files, `just check` green, one commit, pushed.
-
 ### H8: Architectural proposal (write only, no implementation)
 
 Status: open. Blocks: none.
@@ -41,3 +29,4 @@ DoD: doc exists, indexed as `proposal`, no backend code touched, `just check` gr
 - H4: GUI never blocks the frame (see roadmap hardening 4 for what landed)
 - H5: parser and process robustness (see roadmap hardening 5 for what landed)
 - H6: bump simplification (see roadmap hardening 6)
+- H7: documentation and guardrails (see roadmap hardening 7)

@@ -1,6 +1,6 @@
 # Feature inventory (as-is)
 
-What 7zFM-rust replicates: the add-to-archive dialog (captured as the switch map below) and the upstream 7-Zip FileManager (7zFM). Nothing here is invented: every dialog and switch below is verified against the official 7zz engine.
+What 7zFM-rust replicates: the add-to-archive dialog (captured as the switch map below) and the upstream 7-Zip FileManager (7zFM). Nothing here is invented: every dialog and switch below is derived from the upstream source and `7zz --help`. Derived is not the same as verified: the verification status of each area is stated where it is claimed.
 
 ## Sources
 
@@ -32,9 +32,11 @@ One dialog, one command. The switch map below reflects the four upstream 7zFM up
 | solid block | checkbox, 7z only | `-ms=on` |
 | split volumes | KB/MB/GB presets or raw `100m`/`5g` input | `-v<size>` |
 
-Plus: options summary before start, progress dialog streaming 7zz output line by line, cancel button that kills the process, success and error dialogs, command-not-found message, TR/EN language switch.
+Verification status of the switch map: the four update modes are effect-tested against real 7zz (archive contents and stray-file checks, `crates/sevenz-fm-core/tests/update_modes.rs`); the password and `encrypt filenames` behavior is effect-tested (`crates/sevenz-fm-core/tests/password_handling.rs`, `crates/sevenz-fm-core/tests/add.rs`); the command construction itself is path-safe (`crates/sevenz-fm-core/tests/path_safety.rs`). The remaining switches (format, level, method, dictionary, threads, solid, split) are implemented and pinned by argv-equality unit tests in the core crate only: no integration test asserts their archive effect, so they are not verified in the effect sense.
 
-Selection and extraction model (validated in this repo): rows are selectable and draggable inside the window, a drop zone plus a destination field (with a native folder picker) receives the drag, and dropping there extracts the selection with `7zz x`. The internal drag works on every backend, including native Wayland, because it never leaves the window.
+Plus, implemented and pinned at the UI layer (`crates/sevenz-fm/tests/ui.rs`): options summary before start, validation (archive path, files, password match), async add with status and error banner. Planned, not implemented (roadmap.md): progress dialog streaming 7zz output line by line, cancel button that kills the process, TR/EN language switch.
+
+Selection and extraction model (validated in this repo: drag, drop zone, destination and dispatch pinned in `crates/sevenz-fm/tests/ui.rs`; extraction effect pinned in `crates/sevenz-fm-core/tests/path_safety.rs`): rows are selectable and draggable inside the window, a drop zone plus a destination field (with a native folder picker) receives the drag, and dropping there extracts the selection with `7zz x`. The internal drag works on every backend, including native Wayland, because it never leaves the window.
 
 Opening an archive has three paths, one per backend capability: a command line argument, an Open button with a native file picker, and dropping the archive file into the window. The picker works everywhere. File drop-in depends on the windowing backend: the winit line eframe currently pins does not deliver drops on native Wayland (X11 and XWayland work). The fix is merged upstream in the next winit release, so drop-in arrives on Wayland when egui adopts it, and the weekly dependency bump surfaces that moment. Until then the Open button is the Wayland-safe path.
 
