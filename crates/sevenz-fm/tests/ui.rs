@@ -1451,11 +1451,17 @@ fn fs_map() -> sevenz_fm::FsListerProvider {
     })
 }
 
-fn panel_app() -> App {
+fn default_panel_app() -> App {
     let mut app = App::new(None);
     app.fs_lister = fs_map();
     app.panels[0].path = "/fake/root".to_owned();
     app.panels[1].path = "/fake/other".to_owned();
+    app
+}
+
+fn panel_app() -> App {
+    let mut app = default_panel_app();
+    app.panel_count = 2;
     app
 }
 
@@ -1503,6 +1509,7 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
     });
     app.panels[0].path = "/fake/root".to_owned();
     app.panels[1].path = "/fake/other".to_owned();
+    app.panel_count = 2;
     let mut harness = state_harness(app);
     harness.run();
     let root = harness.root();
@@ -1531,29 +1538,38 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
 }
 
 #[test]
-fn f9_toggles_between_dual_and_single_panel_t11_m_view_two_panels() {
-    let mut harness = state_harness(panel_app());
+fn fresh_app_starts_with_one_panel_t11_cfg_panel_default() {
+    let mut harness = state_harness(default_panel_app());
     harness.run();
-    wait_for(&mut harness, |app| {
-        !app.panels[0].entries.is_empty() && !app.panels[1].entries.is_empty()
-    });
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    assert_eq!(harness.state().panel_count, 1);
+    harness.root().get_by_label("alpha.txt");
+    assert!(
+        harness.root().query_by_label("gamma.txt").is_none(),
+        "the second panel is hidden before F9"
+    );
+}
+
+#[test]
+fn f9_toggles_between_dual_and_single_panel_t11_m_view_two_panels() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt");
+    harness.key_down(egui::Key::F9);
+    harness.key_up(egui::Key::F9);
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::TogglePanels));
     assert_eq!(harness.state().panel_count, 2);
     harness.root().get_by_label("gamma.txt");
     harness.key_down(egui::Key::F9);
     harness.key_up(egui::Key::F9);
     harness.run();
-    assert_eq!(harness.state().last_command(), Some(&Command::TogglePanels));
     assert_eq!(harness.state().panel_count, 1);
     assert!(
         harness.root().query_by_label("gamma.txt").is_none(),
         "the unfocused panel is hidden in single-panel mode"
     );
-    harness.root().get_by_label("alpha.txt");
-    harness.key_down(egui::Key::F9);
-    harness.key_up(egui::Key::F9);
-    harness.run();
-    assert_eq!(harness.state().panel_count, 2);
-    harness.root().get_by_label("gamma.txt");
 }
 
 #[test]
@@ -2281,6 +2297,7 @@ fn archive_panel_app() -> App {
     app.mount = fake_mount();
     app.panels[0].path = "/fake/root".to_owned();
     app.panels[1].path = "/fake/other".to_owned();
+    app.panel_count = 2;
     app
 }
 
@@ -3233,6 +3250,7 @@ fn real_panel_app(src: &Path, dest: &Path) -> App {
     app.panels[0].address_input = src.display().to_string();
     app.panels[1].path = dest.display().to_string();
     app.panels[1].address_input = dest.display().to_string();
+    app.panel_count = 2;
     app
 }
 

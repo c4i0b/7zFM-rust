@@ -978,7 +978,7 @@ impl App {
             remembered_passwords: BTreeMap::new(),
             list_attempt: None,
             panels: [panel::Panel::new(start.clone()), panel::Panel::new(start)],
-            panel_count: 2,
+            panel_count: 1,
             focused_panel: 0,
             icons: Icons::default(),
             icons_rendered: Vec::new(),

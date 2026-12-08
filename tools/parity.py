@@ -18,6 +18,7 @@ TRANSITIONS = {
     "catalogued": {"wired"} | TERMINAL,
     "wired": {"effect-pinned"} | TERMINAL,
     "effect-pinned": TERMINAL,
+    "gap": {"wired"},
 }
 QUALIFIERS = {"effect", "dispatch", "render", "gap"}
 ROW_FIELDS = {

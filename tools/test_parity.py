@@ -103,6 +103,18 @@ class ParityTest(unittest.TestCase):
                                  self.commands, Path(tempfile.gettempdir()))
         self.assertTrue(any("transition" in e for e in errors), errors)
 
+    def test_a_gap_closes_to_wired_with_a_decision_and_a_cited_test(self):
+        row = dict(self.catalog["rows"][0])
+        row["status"] = "wired"
+        row["history"] = ["catalogued", "gap", "wired"]
+        row["test"] = "open_t11_m_open"
+        row["decision"] = "owner: match upstream, cited in decisions.md"
+        catalog = {**self.catalog, "rows": [row]}
+        tests = parity.parse_test_list("open_t11_m_open: test\n")
+        errors = parity.validate(catalog, parity.render(catalog), tests,
+                                 self.commands, Path(tempfile.gettempdir()))
+        self.assertEqual(errors, [], errors)
+
     def test_ignored_effect_pinned_test_is_rejected(self):
         tests = parity.parse_test_list("open_effect_t11_m_open: ignored\n")
         errors = parity.validate(self.catalog, self.checklist, tests,

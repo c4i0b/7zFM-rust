@@ -91,3 +91,7 @@ Upstream 26.06 has no tree pane: `CPP/7zip/UI/FileManager` contains no `TreeView
 ## T11 revisit: dual browsing model (F2)
 
 Upstream's panel opens an archive inside the panel (`CPP/7zip/UI/FileManager/PanelItemOpen.cpp::OpenItem`, `PanelFolderChange.cpp::OpenFolder`), so there is one browsing surface per panel. Here `App` still carries a legacy archive view beside the panels; T7 routes panel Add/Extract through the same pipeline but Test still runs on the legacy view. Decision for the as-is release: **keep the archive view as the archive-work surface** and panels as the filesystem/in-panel archive surface; defer unification (including the mechanical `ArchiveView` extraction) to a post-release task with its own DoD. This avoids a product change during T10 while keeping the deviation visible in parity.md and gaps.md.
+
+## T15: default panel count
+
+Owner decision (2026-12-08): **match upstream with one panel on startup**, recorded as an intentional match, not a deviation. Upstream `CPP/7zip/UI/FileManager/FM.cpp:129` sets `kNumDefaultPanels = 1`; `FM.cpp:315-326` applies it when no saved window info exists and clamps an invalid saved count. This build had started two panels since T4. `App::empty` now starts one; F9 still toggles to two and back via `Command::TogglePanels` (upstream `PanelKey.cpp:78` and `App.cpp::SwitchOnOffOnePanel`, menu item `resource.rc:109`). The kittest pin is `fresh_app_starts_with_one_panel_t11_cfg_panel_default`; catalog row `CFG-PANEL-DEFAULT` moved from `gap` to `wired` with this decision cited.

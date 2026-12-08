@@ -303,7 +303,7 @@ Workflow mechanics (from the CI/workflow research — small, concrete, no hosted
 - Skip explicitly: hosted sticky-comment actions, repository_dispatch trackers, auto-merge sweeps, screenshot-approval workflows, a separate tracking repo, multiple scheduled jobs, and any new dependency.
 
 MANDATORY owner-observed divergences (verify each against upstream source; the owner may be right or wrong — cite evidence either way):
-- default panel count: owner reports the original does NOT open in dual-panel mode; our T4 defaults to dual. Resolve from upstream settings/registry/App.cpp, then change the default or record the decision with the citation
+- default panel count: owner reports the original does NOT open in dual-panel mode; our T4 defaults to dual. Resolve from upstream settings/registry/App.cpp, then change the default or record the decision with the citation (resolved by T15: one panel by default, `FM.cpp:129`)
 - right-click context menu on files: upstream has panel context menus, ours has none. Map the full upstream menu (PanelMenu.cpp, resource.rc) and enumerate every missing entry
 - toolbar icon spacing/sizes: compare upstream bitmaps/layout constants with our embedded RGBA and egui spacing; quantify the difference
 - missing menu items: compare our File/Edit/View/Tools menus with the upstream menu tree (resource.rc, MyLoadMenu.cpp) and list every omission
@@ -348,9 +348,11 @@ DoD: each implemented row moves from `gap` to `wired` (and to `effect-pinned` on
 
 ### T15: default panel count
 
-Status: open. Blocks: none. Gap cluster ranked 1 in docs/gaps.md (1 catalog row `CFG-PANEL-DEFAULT`).
+Status: done (one-panel startup, F9 toggle intact; see roadmap Done for what landed). Blocks: none. Was gap cluster ranked 1 in docs/gaps.md (1 catalog row `CFG-PANEL-DEFAULT`), now closed.
 
-Upstream opens with one panel (`CPP/7zip/UI/FileManager/FM.cpp:129`, applied at `FM.cpp:315-326`); this build starts two. Decide with the owner whether the as-is release should change the default to one panel or keep dual as a documented deviation; if the decision is to change it, update `App::new`, the session-start tests and features.md/roadmap wording, keeping F9 toggling intact. No other behavior changes.
+Upstream opens with one panel (`CPP/7zip/UI/FileManager/FM.cpp:129`, applied at `FM.cpp:315-326`); this build started two. Owner decision for the as-is release: change the default to one panel as an exact match, not a new deviation. `App::empty` now starts one panel; F9 still toggles dual and back; tests that model a dual session opt in explicitly. No other behavior changed.
+
+Landing note: `fresh_app_starts_with_one_panel_t11_cfg_panel_default` pins the default, `f9_toggles_between_dual_and_single_panel_t11_m_view_two_panels` pins the round trip, and the catalog row cites both the upstream source line and the owner decision. The parity validator now accepts a `gap -> wired` transition so a closed gap can be recorded truthfully instead of rewriting its history.
 
 DoD: the chosen default is pinned by a kittest assertion, the catalog row carries the decision citation, docs state the upstream default with its source line, `just check` green; one commit; roadmap/tasks/gaps updated; pushed.
 

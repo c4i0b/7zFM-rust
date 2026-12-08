@@ -48,6 +48,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - Linux runtime smoke — `7zfm-rust --smoke` adds, lists, extracts and tests a real archive with 7zz in a unique temp dir, verifies the extracted bytes and prints one success line (any failure prints the error and exits non-zero); the CLI-layer test pins it, `release.yml` runs the downloaded Linux artifact under a bounded timeout before publishing, and the stripped release binary plus the verified 7zz run the same smoke inside the Debian trixie distrobox `7zfm-rust` with the GUI launch command recorded in development.md
 - Windows runtime acceptance — the same `--smoke` runs the shipped `.exe` under a pinned dedicated wine container against the official 7z.exe from the Containerfile-pinned release, with `WINEPATH` exercising PATH-based binary resolution, bounded timeouts and an exact stdout/exit assertion; `ci.yml` is wired to run it on every PR/push against the uploaded Windows binary and `release.yml` gates publication on the packaged asset; a pre-existing PowerShell parse error in the Windows engine setup currently prevents the artifact (T9d), so the CI smoke is skipped until that lands. GUI start under wine still fails in winit's drag-drop registration before egui/wgpu renders (evidence and follow-up T9c in tasks.md), so headless smoke remains the acceptance floor
 - upstream parity audit — a source-derived catalog of 495 upstream items (229 applicable) pins 19 effects, 92 wired surfaces, 7 intentional differences and 111 gaps against ip7z/7zip 26.06; the generated checklist, stdlib generator/validator, blocking CI parity job, report-only monthly freshness job and the parity/gaps/attribution reports landed without feature work (docs/tasks.md T11)
+- default panel count (T15) — startup opens one panel as upstream (`CPP/7zip/UI/FileManager/FM.cpp:129`, applied at `FM.cpp:315-326`), F9 still toggles dual and back, kittest pins the default and the round trip, and `CFG-PANEL-DEFAULT` is `wired` with the owner decision cited
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -56,7 +57,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 ## Planned (in order, after hardening)
 
 1. T12: test-name cleanup (bookkeeping, owner follow-up)
-2. T13: upstream panel context menu; T15: default panel count; T14: menu and accelerator parity
+2. T13: upstream panel context menu; T14: menu and accelerator parity
 3. T16: dialog and toolbar detail parity; T18: engine command and switch surface; T17: settings and Messages pages
 4. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 
