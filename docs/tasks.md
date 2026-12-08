@@ -232,6 +232,14 @@ eframe runs on Windows: packaging (GitHub Actions windows runner producing the a
 
 DoD: CI builds a Windows asset; tests that assert path behavior pass cross-platform (or are gated with explicit reasoning); release workflow produces both assets; `just check` green, one commit, docs updated, pushed.
 
+### T9b: Windows runtime smoke via wine (acceptance for T9)
+
+Status: open. Blocks: T10 (final release must not ship a Windows asset that was never run). Follow-up from T9: CI builds and tests on `windows-latest`, but nothing proves the shipped `.exe` actually starts and drives `7z.exe`. Host has `wine 11.22 (Staging)`; the tooling container has no wine — run wine in an ephemeral container (dedicated wine image or one-off install in a throwaway container), do NOT add wine to the shared tooling image unless the task proves it necessary.
+
+Scope: add a headless `--smoke` mode to the Windows binary (no GUI thread) that opens a real archive, lists it, extracts one entry and tests it using the resolved 7zz/7z.exe, then exits 0; keep it invisible in normal use. Add a CI job (ubuntu-latest + wine container) that downloads the Windows artifact built by `release.yml`/`ci.yml`, installs the official 7z.exe alongside it, and runs the smoke under wine with a bounded timeout. Also attempt a GUI-start smoke under wine with software rendering and report honestly whether it works (wgpu/D3D under wine may not be available) — if it cannot work, document the limitation and keep the headless smoke as the acceptance floor.
+
+DoD: the Windows artifact starts under wine in a container, completes the add/list/extract/test smoke with the real 7z.exe and exits 0; the CI job runs this on every PR/push and fails on crash/timeout/wrong output; docs/development.md records the wine acceptance command and the GUI limitation; `just check` green; one commit; roadmap/tasks updated; pushed.
+
 ### T10: as-is release
 
 Status: open. Blocks: all above.
@@ -258,6 +266,7 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - R1: effect-verify the add-dialog switches (see roadmap Done for what landed)
 - R2: password prompt for encrypted archives (see roadmap Done for what landed)
 - R3: overwrite dialog for extraction (see roadmap Done for what landed)
+- R4: archive path safety — every builder emits switches, `--`, archive, paths; 7zz 26.06 effect tests (see roadmap Done)
 - O1: pre-commit gate freshness marker (see roadmap Done for what landed)
 - T5: virtual folder navigation into archives (see roadmap Done for what landed)
 - T6: panel operations — Copy, Move, Delete, Info + dialogs (see roadmap Done for what landed)
