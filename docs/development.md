@@ -56,8 +56,18 @@ Two surfaces, one flow:
 - Warnings are fixed at root cause, dead code is deleted, nothing is commented out
 - Fixes outlive the incident: one definition per repeated constant, and match-driven edits fail loud when the pattern drifts
 
+## Runtime smoke
+
+`7zfm-rust --smoke` is headless: it makes a unique temp dir, adds a file to a real archive with 7zz, lists and extracts the entry, tests the archive, verifies the extracted bytes and prints `smoke ok: add, list, extract, test`. Any failure prints the error and exits non-zero; the argument does not affect normal GUI launches. The gate pins it with `cargo test --test smoke_cli`; `release.yml` runs the downloaded Linux artifact with a bounded timeout before publishing.
+
+Interactive testing uses the distrobox `7zfm-rust` (Debian trixie, matching the tooling image's glibc), holding the stripped release binary and the verified 7zz in `/usr/local/bin`. Launch the GUI with the host display forwarded:
+
+    distrobox enter 7zfm-rust -- 7zfm-rust
+
+Wayland is the default (host `WAYLAND_DISPLAY=wayland-1`); for X11 use `distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust` (`libxkbcommon-x11-0` is installed in the box for that path).
+
 ## CI
 
 `.github/workflows/ci.yml` is the change gate: both jobs use direct mode (`PROJECT_DIRECT=1`). On `ubuntu-latest` it runs the full `just check` gate with `tools/ci-setup.sh` (just and 7zz from the Containerfile ARGs); on `windows-latest` it runs the Rust part of the gate (fmt, clippy, tests) and a release build with the official 26.06 `7z.exe` installed by `tools/install-7zz-windows.ps1`. The POSIX-only tool tests stay on Linux; the Windows job runs the real-7zz integration suite against the installed engine. Actions are pinned by commit SHA.
 
-`.github/workflows/release.yml` is the on-demand release with two build jobs: Linux runs the full gate and packages the stripped `7zfm-rust-<tag>-linux-x86-64`, Windows runs the Rust gate and packages `7zfm-rust-<tag>-windows-x86-64.exe`, each into its own artifact. The release job composes the notes from both artifacts and publishes both through `tools/publish-release.sh` (create or update, then verify every shipped byte). The notes come from `tools/release-notes.sh`, unit-tested in `tools/test_release_notes.py`. The Windows engine version comes from the Containerfile ARG; its digest is read from the release asset metadata, so no digest is transcribed.
+`.github/workflows/release.yml` is the on-demand release with two build jobs and a Linux smoke job: Linux runs the full gate and packages the stripped `7zfm-rust-<tag>-linux-x86-64`, Windows runs the Rust gate and packages `7zfm-rust-<tag>-windows-x86-64.exe`, each into its own artifact. The release job composes the notes from both artifacts and publishes both through `tools/publish-release.sh` (create or update, then verify every shipped byte). The notes come from `tools/release-notes.sh`, unit-tested in `tools/test_release_notes.py`. The Windows engine version comes from the Containerfile ARG; its digest is read from the release asset metadata, so no digest is transcribed. The Linux build also feeds a `linux-smoke` job that downloads the packaged artifact, runs `--smoke` against real 7zz with a bounded timeout and gates the release job.

@@ -237,7 +237,7 @@ DoD: CI builds a Windows asset; tests that assert path behavior pass cross-platf
 
 ### T9a: Linux runtime smoke + distrobox
 
-Status: open. Blocks: T9b (shares the `--smoke` mode and the acceptance pattern).
+Status: done (see roadmap Done for what landed). Blocks: T9b (shares the `--smoke` mode and the acceptance pattern).
 
 The gate runs unit/integration tests but never executes the shipped Linux binary end to end. Add the headless `--smoke` mode first (open a real archive, list, extract one entry, test it with the real 7zz, exit 0; invisible in normal use), then make the release/CI build job run that binary from the artifact with a bounded timeout and assert exit code and expected output. No wine here — this is the floor T9b builds on.
 

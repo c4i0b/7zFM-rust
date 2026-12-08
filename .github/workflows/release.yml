@@ -4,12 +4,14 @@ name: release
 # notes (tools/release-notes.sh) and verified assets
 # (tools/publish-release.sh).
 #
-# MODULAR BY DESIGN: three jobs.
+# MODULAR BY DESIGN: four jobs.
 #   build         — the expensive part on Linux: the full `just check` gate,
 #                   then the Linux release binary. Publishes its outputs as
 #                   a run artifact. Never depends on GitHub release state.
 #   build-windows — the same binary on windows-latest with the Rust gate;
 #                   publishes the Windows binary as a second artifact.
+#   linux-smoke   — runs the downloaded Linux artifact with `--smoke` against
+#                   real 7zz, with a bounded timeout; gates the release.
 #   release       — cheap: turns both artifacts into a PUBLISHED release and
 #                   re-verifies the shipped bytes. `gh run rerun --failed`
 #                   then recovers in minutes WITHOUT rebuilding. Idempotent:
@@ -109,6 +111,41 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  linux-smoke:
+    name: "run the packaged linux binary (--smoke)"
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      ASSET: ${{ needs.build.outputs.asset }}
+      ARTIFACT: ${{ needs.build.outputs.artifact }}
+    steps:
+      - name: "checkout repo (7zz installer)"
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+
+      - name: "setup just + 7zz"
+        run: bash tools/ci-setup.sh
+
+      - name: "download the linux artifact"
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/release-linux
+
+      - name: "run the shipped binary with --smoke"
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/release-linux/$ASSET"
+          chmod +x "$BIN"
+          timeout 60s "$BIN" --smoke | tee "$RUNNER_TEMP/smoke.log"
+          grep -Fxq 'smoke ok: add, list, extract, test' "$RUNNER_TEMP/smoke.log"
+
   build-windows:
     name: "gate + windows binary (artifact)"
     runs-on: windows-latest
@@ -180,7 +217,7 @@ jobs:
 
   release:
     name: "publish release from the artifacts"
-    needs: [build, build-windows]
+    needs: [build, build-windows, linux-smoke]
     if: ${{ inputs.dry_run != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
