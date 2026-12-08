@@ -18,18 +18,17 @@ The 7zz version and digest live only in the Containerfile ARGs (`SEVENZ_VERSION`
 
 ## Credentials
 
-Two mounts, both read-only:
+One mount, read-only:
 
 - `~/.cargo/credentials.toml` into the image's cargo home, so `cargo publish` works from inside a run. `just auth-check` fails early when the host file is missing (a missing bind source becomes a directory and breaks publish confusingly)
-- `~/.config/gh` into the ephemeral HOME, so containerized git operations can call gh and push from the container. The image bakes a repo-agnostic git identity and the gh credential helper. Normal development uses the host `gh`, not this mount
 
-Pushes and keyring-based credentials stay host-side. Never bake tokens into the image.
+Pushes and GitHub operations stay host-side (`gh` on the host). Never bake tokens into the image.
 
 ## Weekly bump
 
 `tools/bump.py` (from the dependency-bump skill) runs `cargo update`, fixes non-current image tags and opens a PR after the repo's cheap checks. Three surfaces, one flow:
 
-- local: `just bump` (container, uses the gh mount)
+- local: `just bump` (container) for update/checks; push/PR/merge use host `gh`
 - scheduled: `.github/workflows/bump.yml` (weekly, gate-in-job mode: GITHUB_TOKEN PR events do not trigger CI, so the job runs the checks itself and merges explicitly)
 - `tools/bump.py` derives nothing from container-only paths, so all three stay interchangeable
 

@@ -15,7 +15,6 @@ services:
       - .:/workspace:z
       - cargo-cache:/usr/local/cargo
       - ${HOME}/.cargo/credentials.toml:/usr/local/cargo/credentials.toml:ro,Z
-      - ${HOME}/.config/gh:/tmp/.config/gh:ro,Z
 
 volumes:
   cargo-cache:
