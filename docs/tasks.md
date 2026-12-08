@@ -10,7 +10,6 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 - Push to `origin main` when the DoD is met
 - Update `docs/roadmap.md` (and the doc the task touches) in the same commit
 - Never start a post-hardening roadmap feature while hardening tasks remain open here
-- Refactor-wave rule (until R4-R9 land): a T task started before all R tasks finished gets a validator agent scoped to its diff (guardrails not bypassed, pins preserved); it fixes violations in its own focused commit or reports clean. No validator for R tasks — they are the fix
 
 ## Open
 
@@ -106,13 +105,13 @@ File-to-file Copy/Move (within/between panels), Delete (to nothing, matching ups
 
 DoD: kittest + seam-driven tests pin each operation's effect on panel state and filesystem (temp dirs), overwrite path shows the dialog decision, errors land in Messages-style surface; no blocking; `just check` green, one commit, docs updated, pushed.
 
-## Refactor wave (owner-requested pause before T7; audits at 3cdffb3)
+## Refactor wave (owner-requested pause before T7; audits at 3cdffb3; closed with R9)
 
-Two read-only audits (test pyramid, modularity) produced these. Ordering is dependency-driven: fix the safety bug first, then cheap test cleanup, then the core restructure, then the domain move, then the GUI split, then the rules that prevent recurrence. Every item must be individually committable, must not reduce coverage (a duplicate may be deleted only when the same given/when/then stays pinned at the cheaper layer), and must not add dependencies, frameworks, schedulers or trait layers. Nothing speculative: each change names its red.
+Two read-only audits (test pyramid, modularity) produced these. Every R block below is done; the temporary validator rule retired with R9. Ordering is dependency-driven: fix the safety bug first, then cheap test cleanup, then the core restructure, then the domain move, then the GUI split, then the rules that prevent recurrence. Every item must be individually committable, must not reduce coverage (a duplicate may be deleted only when the same given/when/then stays pinned at the cheaper layer), and must not add dependencies, frameworks, schedulers or trait layers. Nothing speculative: each change names its red.
 
 ### R4: archive path safety (BUG, do first)
 
-Status: open. Blocks: nothing, but fixes a guardrail-2 violation shipped since hardening.
+Status: done (see roadmap Done for what landed). Blocks: nothing; fixed the guardrail-2 violation shipped since hardening.
 
 `add_command` and the extract builders place the archive before `--`, so a relative archive named `-arc.7z` or `@arc.7z` is parsed as a switch or listfile (verified on 7zz 26.06: `Unknown switch: -arc2.7z`; `errno=2` for the `@` form). Absolute paths hide it; the add-dialog field and the CLI argument expose it.
 
@@ -159,7 +158,7 @@ DoD: `crates/sevenz-fm/tests/ui.rs` passes with ZERO edits (new tests allowed, n
 
 ### R9: encode the anti-recurrence rules in the docs
 
-Status: open. Blocks: none (docs only; can land last).
+Status: done (docs-only rules landed in this commit; `just check` green; pushed). Blocks: none.
 
 DoD: testing.md gains the enforceable layer rules that the audits needed (one behavior one layer with the duplicate examples named as reds; pure logic and validation never pinned through kittest; UI layer asserts dispatch/render/state, not file contents, except the single smoke per family; fixtures must agree with each other), plus the async-seam rule (fakes must not leave blocked workers); architecture.md gains the structural rules (builders are the only argv producers and every user-originated path goes after `--`; module responsibility table; a file over ~600 lines must be split along a named seam; pure logic lives in core, never in the GUI); AGENTS.md gains at most one line per rule pointing there, keeping it lean; features.md/roadmap.md corrected for anything the audits found stale (file ops no longer planned, split presets, render-only claims); `just check` green; one commit; pushed.
 
@@ -177,8 +176,8 @@ Specific findings that do not fit a single task block above. The task that owns 
 - **add** cancel in the progress dialog (only extract/test are pinned)
 - per-archive password memory: the implementation stored one `Option<(archive, password)>` slot, so two encrypted archives were not remembered independently; closed by R8 (`two_encrypted_archives_are_remembered_independently`) with a per-archive map and a wrong password clearing only its own archive
 - invalid `-md`/`-mmt` text is silently ignored (`parse().ok()`), no validation or test
-- split presets: features claims KB/MB/GB presets, the dialog only offers a raw text field — correct whichever is true
-- Del and other unbound keys dispatch nothing (the test omits Del, now bound in panels)
+- split presets: closed by R9 — the dialog offers only a raw text field; features.md now says so (no KB/MB/GB presets)
+- Del and other unbound keys: closed by T6 — Del is bound and pinned (`delete_key_confirms_and_removes_the_selected_file`); the no-dead-F-key test covers F2/F5/F6/F7/Enter/Backspace and asserts no command dispatches without one
 - copy/delete/new-folder rejected inside an archive (refusal is implemented, unpinned)
 - Yes-to-All / No-to-All UI mapping; panel refresh after copy/delete (destination shows the copy, source row disappears)
 
@@ -195,6 +194,10 @@ Closed by R7 with unit pins in `core::paths`: `mount_join` (`..` cannot escape t
 
 ### Tooling gap found by the T9 validator (owner: before T10)
 The multi-asset create/verify flow in `tools/publish-release.sh:40-88` has no automated pin. Closing it needs a fake-`gh` shell harness wired into `tools-test` — larger than a small correction, so the validator deliberately did not attempt it. Add before the final release is signed off.
+
+### Owner decision required: tree pane extension vs strict parity
+
+The tree pane is this build's extension — upstream 7zFM 26.06 has no tree pane. Whether to keep the extension or pursue strict upstream parity is undecided. Shape, laziness and the upstream file check are recorded in features.md (Panels); no decision is recorded here.
 
 ### Owner decision required: the dual browsing model (F2)
 `App` still carries the legacy archive view (`archive`, `entries`, `selected`, `dest`) beside the panel model, and panels have no extract/test path; extract/test/add still run against the legacy view. This is a product decision, not a mechanical refactor: either panels become the only browsing surface (legacy view retired, panel extract/test/add implemented once) or the archive view stays as the archive-work surface and panels stay filesystem-only. Record the decision in decisions.md, then do the mechanical first step (extract `ArchiveView` into its own struct) regardless of the outcome.
@@ -275,3 +278,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - R6: move the pure panel/domain model into core, unit-pin it, harden the seams (see roadmap Done for what landed)
 - T9: Windows port (see roadmap Done for what landed)
 - R8: one op slot + unified retry state (see roadmap Done for what landed)
+- R9: encode the anti-recurrence rules in the docs (testing.md guardrails 9-14, architecture.md structural rules, corrected features/roadmap/index; `just check` green)

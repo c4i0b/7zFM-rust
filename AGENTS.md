@@ -23,8 +23,6 @@ Prefer extending a linked doc over growing this file. Only behavioral rules an a
 
 One line each; the fuller statements and enforcement pointers live in docs/testing.md, Guardrails.
 
-- While the refactor wave is open, a feature task (T*) that started before all refactor tasks (R*) landed gets a validator agent for its diff; refactor tasks (R*) do not get one
-
 - A switch or option is verified only by an integration test against real 7zz asserting its effect; an argv-equality unit test is not verification and is never cited as such in documentation
 - Every path or name originating from an archive or the user reaches 7zz after `--` and with `-spd`; no exceptions unless documented and covered by a real integration test
 - No blocking call (dialogs, archive listing, process waiting) inside GUI render

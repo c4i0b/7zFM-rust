@@ -13,7 +13,15 @@ Two crates, one boundary rule:
   - `fsops.rs`: native filesystem operations — copy, move, delete, create folder, file info, conflict resolution
   - `model.rs`: pure panel/domain model — `FsEntry`, `SortKey`/`SortState` and `sorted_entries`/`apply_sort`, `Selection` (row selection, operated names, info target), `PanelTree`, path helpers, `format_modified`, `archive_entry_to_fs`, `copy_info`, folder-name validation and info-row mapping
   - `lib.rs`: re-exports only; every public core path keeps working through it
-- `crates/sevenz-fm`: the egui GUI, binary `7zfm-rust`. Rendering, dispatch and state glue only: `panel.rs` holds widgets and the panel shell, `lib.rs` holds commands, workers and dialogs; any pure logic that grows here moves down to `sevenz-fm-core::model`
+- `crates/sevenz-fm`: the egui GUI, binary `7zfm-rust`. Rendering, dispatch and state glue only: `command.rs` holds the `Command` enum, `lib.rs` holds commands, workers, dialogs and app state, `panel.rs` holds widgets and the panel shell, `main.rs` is the binary entry; any pure logic that grows here moves down to `sevenz-fm-core::model`
+
+## Structural rules
+
+- Sole argv producer: `core::command`. Every 7zz switch literal (`-spd`, `--`, `-o`, `-p`, `-ao`, ...) and every builder live there; no other module assembles argv. New operations add a builder there, never an ad-hoc `Command::new` with an archive-derived or user path.
+- Responsibility map: core — `parse` (parser), `options` (options/validation), `command` (argv), `run` (process), `paths` (path helpers), `model` (pure panel/domain logic), `fsops` (native filesystem), `lib.rs` (re-exports only). GUI — `command.rs` (Command enum), `lib.rs` (commands, workers, dialogs, state), `panel.rs` (widgets), `main.rs` (binary entry). No nine-module GUI split: it fixes no measured failure, moves ~3k lines across 9 files and risks 458 UI test touchpoints on public `App`/`Panel` fields.
+- Split trigger: a file over ~600 lines is a candidate, not a verdict. Split along one named seam only when a measured failure justifies it (a change touching many grouped sites); size alone is not evidence. R8 collapsed three op slots with zero UI test edits, so the large GUI `lib.rs` stays whole.
+- Pure logic lives in core, never in the GUI: sorting, selection, tree state, path helpers, formatting, row mapping and validation. A widget crate with no unit layer is a smell.
+- One validation entry point per operation, called by production: `validate_add_options` for add, invoked by `add()` and by the GUI before `add_command` builds argv. The GUI does not re-implement the rule; new operations follow the same shape.
 
 ## The 7zz contract
 
