@@ -247,7 +247,7 @@ DoD: `7zfm-rust --smoke` succeeds in the tooling container against real 7zz 26.0
 
 ### T9b: Windows runtime smoke via wine (acceptance for T9)
 
-Status: done (see roadmap Done for what landed). Blocks: none; T9c records the GUI-start limitation. Follow-up from T9: CI builds and tests on `windows-latest`, but nothing proves the shipped `.exe` actually starts and drives `7z.exe`. Host has `wine 11.22 (Staging)`; the tooling container has no wine — run wine in an ephemeral container (dedicated wine image or one-off install in a throwaway container), do NOT add wine to the shared tooling image unless the task proves it necessary.
+Status: done (local acceptance and CI wiring landed; T9d currently blocks the CI job from producing the Windows artifact, so the wine job is skipped until that fix lands). Blocks: none; T9c records the GUI-start limitation. Follow-up from T9: CI builds and tests on `windows-latest`, but nothing proves the shipped `.exe` actually starts and drives `7z.exe`. Host has `wine 11.22 (Staging)`; the tooling container has no wine — run wine in an ephemeral container (dedicated wine image or one-off install in a throwaway container), do NOT add wine to the shared tooling image unless the task proves it necessary.
 
 Scope: add a headless `--smoke` mode to the Windows binary (no GUI thread) that opens a real archive, lists it, extracts one entry and tests it using the resolved 7zz/7z.exe, then exits 0; keep it invisible in normal use. Add a CI job (ubuntu-latest + wine container) that downloads the Windows artifact built by `release.yml`/`ci.yml`, installs the official 7z.exe alongside it, and runs the smoke under wine with a bounded timeout. Also attempt a GUI-start smoke under wine with software rendering and report honestly whether it works (wgpu/D3D under wine may not be available) — if it cannot work, document the limitation and keep the headless smoke as the acceptance floor.
 
@@ -262,6 +262,16 @@ T9b's wine acceptance proved the headless binary runs, but GUI start does not. I
 Scope: decide whether GUI-under-wine is a supported target. If yes, find a wine configuration that satisfies winit's drag-drop registration (a wine build or prefix with working shell OLE drag-drop, or an explicitly justified build-time change) and then verify an actual frame renders with software Vulkan/OpenGL; if no, record the decision as out of scope with the reason. Do not change app behavior to work around wine without that decision, and do not claim GUI parity from a headless pass.
 
 DoD: either a reproducible wine command that creates the 900x600 window and renders at least one egui frame (screenshot or equivalent evidence, exact wine version and renderer recorded) with a bounded-time CI or documented manual check, or an owner decision in decisions.md/features.md marking GUI-under-wine out of scope with this evidence; tasks/roadmap updated; `just check` green; one commit; pushed.
+
+### T9d: Windows CI setup fails to parse install-7zz-windows.ps1
+
+Status: open, found after T9b landed. Blocks: the Windows artifact upload and therefore the `smoke-windows-wine` job in ci.yml and `windows-smoke` in release.yml; T10 cannot publish an unsmoked Windows asset.
+
+Evidence: CI run 48146130149, job `check (windows)`, step `Setup 7zz` failed in one second with a PowerShell `ParserError` at `tools/install-7zz-windows.ps1:17`: `throw "digest mismatch for $asset: expected $expected, got $actual"` — `$asset:` is parsed as a variable with an invalid scope/drive qualifier ("Variable reference is not valid. ':' was not followed by a valid variable name character. Consider using ${} to delimit the name."). The format/lint, test and build steps were skipped, no artifact was uploaded, and the wine job was skipped. Earlier ci.yml runs show the same pre-existing failure; this is not caused by the wine job.
+
+Scope: fix the PowerShell interpolation (delimit the variable before the colon, and check the whole script for the same pattern) with a regression pin that runs the script's parse step or otherwise fails on the pattern; do not silence the job or bypass the digest verification. Confirm a Windows CI run produces the artifact, the wine smoke job runs and exits 0 with the exact output, then update the CI/release docs to say the gate is live.
+
+DoD: a red test for the parser failure and a green fix; a successful ci.yml run showing `check (windows)` and `smoke-windows-wine` both completed, with the wine smoke output `smoke ok: add, list, extract, test`; docs/development.md, roadmap.md and tasks.md updated; `just check` green; one commit; pushed.
 
 ### T11: upstream parity comparison — interface, behavior, patterns
 
@@ -316,4 +326,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - R9: encode the anti-recurrence rules in the docs (testing.md guardrails 9-14, architecture.md structural rules, corrected features/roadmap/index; `just check` green)
 - T7: archive flows through the panels — Add/Extract with dialogs (see roadmap Done for what landed)
 - T8: language switch — EN, pt-BR, es, zh-CN, ru, de, fr (see roadmap Done for what landed)
-- T9b: Windows runtime smoke via wine (see roadmap Done for what landed; GUI-start limitation queued as T9c)
+- T9b: Windows runtime smoke via wine (see roadmap Done for what landed; GUI-start limitation queued as T9c, CI artifact blocker as T9d)
