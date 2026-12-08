@@ -55,6 +55,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - engine command and switch surface (T18) — `core::command` also builds `b`, `d`, `h`, `i` and `rn` with `-scrc` for every algorithm 7zz 26.06 accepts, all real-7zz effect-pinned (37 of 229 catalog rows now pinned); combine, comment, external viewer/editor and GUI-only strings are cited intentional differences; GUI call sites stay open as T18b
 - CI tooling interpreters (T20) — the wine smoke test is invoked with bash and the POSIX gate-freshness test with sh; a stdlib pin compares the recipe's interpreter with each script's shebang, so CI run 48151935143's `Bad substitution` / exit 127 failure cannot return
 - cross-platform panel flows (T21) — the Add/Extract kittest fixtures derive expected child paths and the dialog title from `PathBuf::join`, so the same assertions hold on Linux and Windows and CI run 48151935143's eight separator mismatches cannot return
+- dialog and toolbar detail (T16) — the About window uses upstream's caption, version/date/copyright, free-software line and OK/homepage order (`AboutDialog.rc:17,20-25`); multi-item Properties shows the aggregated List-view rows (`ListViewDialog.rc:8-13`, `PanelMenu.cpp:268-295`); all seven toolbar icons are 24x24 upstream bitmaps in `g_ArchiveButtons`/`g_StandardButtons` order with numeric icon and `Rect`-gap pins; create-folder failures use upstream's `IDS_CANNOT_CREATE_FOLDER`; Edit, Link, LangPage, Messages, Split and three strings stay decided gaps with citations in docs/gaps.md
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -63,7 +64,8 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 ## Planned (in order, after hardening)
 
 1. T12: test-name cleanup (bookkeeping, owner follow-up)
-2. T16: dialog and toolbar detail parity; T17: settings and Messages pages; T18b: GUI call sites for the new engine commands
+2. T17: settings and Messages pages; T18b: GUI call sites for the new engine commands
+3. T22: Windows UI path-neutral assertions (bookkeeping, owner follow-up; CI run 48155913504 failed 27 UI tests in `crates/sevenz-fm/tests/ui.rs`; Linux stays first plan but the Windows gate must be green)
 4. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 
 ## Owner decisions revisited by T11

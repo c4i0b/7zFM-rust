@@ -1307,8 +1307,8 @@ fn toolbar_renders_upstream_icons_for_add_extract_and_test_in_order_t11_bm_add2_
     harness.run();
     let state = harness.state();
     assert_eq!(
-        state.icons_rendered,
-        vec!["add", "extract", "test"],
+        &state.icons_rendered[..3],
+        &["add", "extract", "test"],
         "upstream g_ArchiveButtons order: Add, Extract, Test"
     );
     for (name, bytes) in [
@@ -1341,6 +1341,72 @@ fn toolbar_button_rect_gaps_are_numeric_t11_tb_add_t11_tb_extract_t11_tb_test_t1
     assert!((6.0..=10.0).contains(&second_gap));
     assert!((first_gap - second_gap).abs() < 0.5);
     assert_eq!(add.height(), test.height());
+}
+
+#[test]
+fn standard_toolbar_renders_upstream_bitmap_icons_in_copy_move_delete_info_order_t11_bm_copy2_t11_bm_move2_t11_bm_delete2_t11_bm_info2()
+ {
+    let mut harness = state_harness(app());
+    harness.run();
+    assert_eq!(
+        harness.state().icons_rendered,
+        vec!["add", "extract", "test", "copy", "move", "delete", "info"],
+        "upstream g_ArchiveButtons then g_StandardButtons"
+    );
+    for (name, bytes) in [
+        ("copy", sevenz_fm::ICON_COPY),
+        ("move", sevenz_fm::ICON_MOVE),
+        ("delete", sevenz_fm::ICON_DELETE),
+        ("info", sevenz_fm::ICON_INFO),
+    ] {
+        assert_eq!(bytes.len(), 24 * 24 * 4, "{name} icon must be 24x24 RGBA");
+        let opaque = bytes[3..]
+            .iter()
+            .step_by(4)
+            .filter(|alpha| **alpha == 255)
+            .count();
+        assert!(opaque > 0, "{name} icon glyph must not be empty");
+    }
+    let root = harness.root();
+    for label in ["Copy", "Move", "Delete", "Info"] {
+        root.get_by_label(label);
+    }
+}
+
+#[test]
+fn standard_toolbar_button_rect_gaps_are_numeric_t11_cfg_toolbar_spacing() {
+    let mut harness = state_harness(app());
+    harness.run();
+    let root = harness.root();
+    let rects: Vec<_> = [
+        "New archive…",
+        "Extract",
+        "Test",
+        "Copy",
+        "Move",
+        "Delete",
+        "Info",
+    ]
+    .iter()
+    .map(|label| root.get_by_label(label).rect())
+    .collect();
+    let gaps: Vec<f32> = rects
+        .windows(2)
+        .map(|pair| pair[1].min.x - pair[0].max.x)
+        .collect();
+    for gap in &gaps {
+        assert!((6.0..=10.0).contains(gap), "toolbar gap {gap}");
+    }
+    let first = gaps[0];
+    for gap in &gaps[1..] {
+        assert!(
+            (first - gap).abs() < 0.5,
+            "unequal toolbar gaps {first} vs {gap}"
+        );
+    }
+    for rect in &rects {
+        assert_eq!(rect.height(), rects[0].height());
+    }
 }
 
 #[test]
@@ -3667,6 +3733,42 @@ fn alt_enter_opens_properties_with_the_listing_fields_t11_m_properties_t11_tb_pr
 }
 
 #[test]
+fn multiple_selected_items_show_aggregated_properties_rows_t11_d_listviewdialog_render() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    let root = harness.root();
+    root.get_by_label("alpha.txt").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label("beta.txt")
+        .click_modifiers(egui::Modifiers::CTRL);
+    harness.run();
+    harness
+        .root()
+        .get_by_label("sub")
+        .click_modifiers(egui::Modifiers::CTRL);
+    harness.run();
+    harness.state_mut().dispatch(Command::ShowInfo { panel: 0 });
+    harness.run();
+    assert!(harness.state().info_dialog.open);
+    assert_eq!(
+        harness.state().info_dialog.rows,
+        vec![
+            (String::new(), "3 object(s) selected".to_owned()),
+            ("Folders".to_owned(), "1".to_owned()),
+            ("Files".to_owned(), "2".to_owned()),
+            ("Size".to_owned(), "150".to_owned()),
+            ("Path".to_owned(), "/fake/root".to_owned()),
+        ]
+    );
+    let dialog = harness.root().get_by_label("Properties");
+    dialog.get_by_label("3 object(s) selected");
+    dialog.get_by_label("150");
+}
+
+#[test]
 fn new_folder_key_dispatches_a_create_folder_for_the_named_path_t11_d_combodialog() {
     let records = Arc::new(Mutex::new(Vec::new()));
     let mut app = panel_app();
@@ -3698,6 +3800,33 @@ fn new_folder_key_dispatches_a_create_folder_for_the_named_path_t11_d_combodialo
         }]
     );
     assert!(!harness.state().new_folder.open);
+}
+
+#[test]
+fn create_folder_failure_uses_the_upstream_cannot_create_folder_string_t11_s_cannot_create_folder()
+{
+    let mut app = panel_app();
+    app.fs_ops = Arc::new(|op, _control| match op {
+        FsOp::CreateFolder { path } => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("denied for {path}"),
+        )),
+        _ => Ok(OpOutcome::Completed),
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::OpenNewFolder { panel: 0 });
+    harness.state_mut().new_folder.name = "blocked".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| app.error.is_some());
+    let expected = "Cannot create folder '/fake/root/blocked'";
+    let error = harness.state().error.as_deref().unwrap_or_default();
+    assert!(error.starts_with(expected), "unexpected error: {error}");
+    assert!(error.contains("denied for /fake/root/blocked"));
+    harness.root().get_by_label_contains(expected);
 }
 
 #[test]
@@ -4376,10 +4505,32 @@ fn help_about_entry_opens_a_window_t11_m_about() {
     click_menu_entry(&harness, "About 7-Zip...");
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::ShowAbout));
-    harness.root().get_by_label("About 7-Zip...");
-    harness
-        .root()
-        .get_by_label_contains("7zFM-rust — a file manager");
+    harness.root().get_by_label("About 7-Zip");
+    harness.root().get_by_label("7-Zip is free software");
+}
+
+#[test]
+fn about_dialog_renders_upstream_captions_version_and_buttons_t11_d_aboutdialog_render() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::ShowAbout);
+    harness.run();
+    let root = harness.root();
+    root.get_by_label("About 7-Zip");
+    root.get_by_label("7-Zip 26.06");
+    root.get_by_label("2026-11-06");
+    root.get_by_label("Copyright (c) 1999-2026 Igor Pavlov");
+    root.get_by_label("7-Zip is free software");
+    let ok = root.get_by_label("OK").rect();
+    let homepage = root.get_by_label("www.7-zip.org").rect();
+    assert!(
+        ok.max.x < homepage.min.x,
+        "upstream DEFPUSHBUTTON OK precedes the homepage button"
+    );
+    root.get_by_label("OK").click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::CloseAbout));
+    assert!(!harness.state().about_open);
 }
 
 #[test]

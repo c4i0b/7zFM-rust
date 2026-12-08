@@ -37,6 +37,10 @@ fn is_intentionally_identical(locale: Locale, key: Str) -> bool {
             | Str::Ok
             | Str::LevelNormal
             | Str::LevelUltra
+            | Str::AboutVersion
+            | Str::AboutDate
+            | Str::AboutCopyright
+            | Str::AboutHomepage
     ) {
         return true;
     }

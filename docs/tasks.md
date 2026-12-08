@@ -356,6 +356,16 @@ Some tests were named with task labels (for example names containing `t11`) inst
 
 DoD: a grep over all test names finds no task-label names that do not describe behavior; every rename states the given/when/then claim; no test is deleted and no assertion is weakened; catalog validator and `just check` green; one commit; docs updated if needed; tasks/roadmap updated; pushed.
 
+### T22: Windows UI path-neutral assertions (bookkeeping, owner follow-up)
+
+Status: open. Blocks: none. No implementation in T16; queued from CI evidence.
+
+Evidence: CI run 48155913504, job `check (windows)`, failed 27 UI tests in `crates/sevenz-fm/tests/ui.rs` (for example panel, tree and virtual-path assertions comparing POSIX `/fake/root/...` expectations with Windows separators). Linux stays the first plan, but the Windows gate must eventually be green.
+
+Scope: make those assertions platform-neutral through `PathBuf`/`std::path::MAIN_SEPARATOR` (or narrowly justified `#[cfg]` with equal coverage), covering every failing assertion in that test file. Do not delete or weaken a test, do not add a dependency, and leave existing task-label names to T12.
+
+DoD: both platform gates pass, `just check` green, one commit, docs/tasks updated.
+
 ### T13: upstream panel context menu
 
 Status: done (File-menu subset wired, dynamic-verb limitation recorded; see roadmap Done). Blocks: none. Gap cluster ranked 1 in docs/gaps.md; seven new `CTX-*` rows moved `gap → wired`, the two dynamic rows remain gaps with citations.
@@ -388,11 +398,13 @@ DoD: the chosen default is pinned by a kittest assertion, the catalog row carrie
 
 ### T16: dialog and toolbar detail parity
 
-Status: open. Blocks: none. Gap cluster ranked 4 in docs/gaps.md (16 catalog rows).
+Status: done (8 rows `gap → wired`, 8 rows decided with citations; see roadmap Done). Blocks: none. Was gap cluster ranked 4 in docs/gaps.md (16 catalog rows).
 
 Close the upstream dialog and toolbar detail gaps: About, Edit, Link, Messages, Split and the aggregated List-view Properties dialog; the information strings attached to them; and the standard toolbar's bitmaps for Copy/Move/Delete/Info plus native-vs-egui button metrics (`App.cpp:185-249`, `resource.rc` bitmaps). Quantify spacing numerically with widget `Rect` assertions before considering any image baseline; a baseline, if truly needed, is one low-resolution kittest snapshot generated in the pinned container.
 
 DoD: each implemented row reaches `wired` (or `effect-pinned` with a real test carrying its row ID); dialog captions and button order cite the upstream `.rc`; numeric icon/`Rect` assertions pin the toolbar; no new runtime dependency; `just check` green; one commit; roadmap/tasks/gaps/features updated; pushed.
+
+Landing note: `D-ABOUTDIALOG`, `D-LISTVIEWDIALOG`, `BM-COPY2`, `BM-MOVE2`, `BM-DELETE2`, `BM-INFO2`, `CFG-TOOLBAR-SPACING` and `S-CANNOT-CREATE-FOLDER` moved to `wired` with kittest pins in `crates/sevenz-fm/tests/ui.rs`. The About window follows `AboutDialog.rc:17,20-25` and `C/7zVersion.h:1-13`; the aggregated Properties rows follow `ListViewDialog.rc:8-13`, `PanelMenu.cpp:268-295` and `PropertyName.rc:38-39`; all seven icon assets derive from the upstream 24x24 bitmaps in `App.cpp:185-197,225-268` with `Rect` gaps measured numerically; the create-folder error uses `CPP/7zip/UI/GUI/Extract.rc:8`. Edit, Link, LangPage, Messages, Split and three strings stay decided gaps with citations in docs/gaps.md. No image baseline or new dependency was added.
 
 ### T17: settings and Messages pages
 

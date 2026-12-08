@@ -1,6 +1,6 @@
 # Parity gaps (live)
 
-Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **236 items, 62 gaps (26.3%)** plus 13 cited intentional differences (5.5%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test.
+Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **236 items, 54 gaps (22.9%)** plus 13 cited intentional differences (5.5%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test. T16 wired eight of the sixteen rows in cluster 3 and recorded citations for the other eight.
 
 ## Ranked work
 
@@ -8,7 +8,7 @@ Ranked work list derived from `parity/catalog.toml`; every applicable row whose 
 |---:|---|---:|---|---|---:|---|
 | 1 | Panel context menu: dynamic verbs and columns only | 2 | `PanelMenu.cpp:743,824,1087`; `PanelItems.cpp:1396-1413` | panel list widget, command dispatch | — | T13 (File subset wired; no task for the dynamic remainder) |
 | 2 | Remaining menus, accelerators and panel keys | 36 | `resource.rc` `IDM_MENU` tree, `resource.h`, `PanelKey.cpp`, `MyLoadMenu.cpp`; rows `M-*`, `K-*`, `A-*` | menu bar, keyboard bindings | 8 h | T14 (24 rows wired; the rest have decisions below) |
-| 3 | Missing dialogs and toolbar detail | 16 | dialog `.rc` includes in `resource.rc`, `App.cpp:185-249`, bitmap headers; rows `D-*`, `BM-*`, `CFG-TOOLBAR-SPACING` | dialogs, toolbar | 10 h | T16 |
+| 3 | Missing dialogs and toolbar detail | 8 remaining | dialog `.rc` includes in `resource.rc`, `App.cpp:185-249`, bitmap headers; rows `D-*`, `BM-*`, `CFG-TOOLBAR-SPACING` | dialogs, toolbar | 4 h | T16 (8 wired; the other 8 decided below) |
 | 4 | Settings, Messages and Options pages | 8 | `resource.rc` includes `MenuPage.rc`, `SystemPage.rc`, `FoldersPage.rc`, `SettingsPage.rc`, `MessagesDialog.rc`; rows `D-*`, `M-OPTIONS` | settings surface, messages | 16 h | T17 |
 | 5 | Task-label names in tests (bookkeeping, owner follow-up) | — | `#[test]` names carrying `t11` tags added by the parity catalog, plus other unclear names | test names only | 2 h | T12 |
 
@@ -22,7 +22,7 @@ Estimates are rough engineering hours including tests and docs, not commitments.
 
 ### Unbound menu entries
 
-`M-CLOSE` (`resource.rc:78`, `IDCLOSE`) is a window-manager close with no GUI command seam; `M-CREATE-FILE` (`resource.rc:73`, `PanelKey.cpp:196`) creates an empty file through in-process shell APIs; `M-HELP-CONTENTS` and both F1 keys call `ShowHelpWindow(kFMHelpTopic)` (`MyLoadMenu.cpp:921`, `PanelKey.cpp:99,257`) but no upstream help topic ships here; `M-OPEN-INSIDE-ONE`/`M-OPEN-INSIDE-PARSER` call `OpenItemInside(L"*"/L"#")` (`MyLoadMenu.cpp:757-758`) with no wildcard mount command; `M-OPEN-OUTSIDE` calls the Windows shell (`MyLoadMenu.cpp:755`, `App.cpp::OpenItemOutside`). Link, Comment and Diff stay T17/T18b work. None is rendered as a dead item.
+`M-CLOSE` (`resource.rc:78`, `IDCLOSE`) is a window-manager close with no GUI command seam; `M-CREATE-FILE` (`resource.rc:73`, `PanelKey.cpp:196`) creates an empty file through in-process shell APIs; `M-HELP-CONTENTS` and both F1 keys call `ShowHelpWindow(kFMHelpTopic)` (`MyLoadMenu.cpp:921`, `PanelKey.cpp:99,257`) but no upstream help topic ships here; `M-OPEN-INSIDE-ONE`/`M-OPEN-INSIDE-PARSER` call `OpenItemInside(L"*"/L"#")` (`MyLoadMenu.cpp:757-758`) with no wildcard mount command; `M-OPEN-OUTSIDE` calls the Windows shell (`MyLoadMenu.cpp:755`, `App.cpp::OpenItemOutside`). Comment and Diff stay T17/T18b work; Link is a decided Windows-only gap below. None is rendered as a dead item.
 
 ### View options without a command
 
@@ -34,7 +34,17 @@ Estimates are rough engineering hours including tests and docs, not commitments.
 
 ### Upstream-exact captions
 
-Where upstream defines a resource string, T14 uses it instead of invented English: `IDS_SELECT_MASK "Mask:"` (`resource.rc:240`, used by `CPanel::SelectSpec` in `PanelSelect.cpp:154-160`) is the selection dialog's visible label and its accessible hint; `IDS_SELECT "Select"`/`IDS_DESELECT "Deselect"` (`resource.rc:238-239`) title those dialogs; `IDS_FOLDERS_HISTORY "Folders History"` (`resource.rc:243`) titles the history window; menu captions are taken verbatim minus `&` and `\t` accelerators from `resource.rc:45,73,89-93,98-101,108,124-126,134-136,154-159`. The rename dialog, About body and the Favorites/renamed status messages are this build's own UI because upstream renames by in-place label editing (`PanelOperations.cpp:478`) and has no matching dialog strings; they are labeled as extensions in features.md.
+Where upstream defines a resource string, T14 uses it instead of invented English: `IDS_SELECT_MASK "Mask:"` (`resource.rc:240`, used by `CPanel::SelectSpec` in `PanelSelect.cpp:154-160`) is the selection dialog's visible label and its accessible hint; `IDS_SELECT "Select"`/`IDS_DESELECT "Deselect"` (`resource.rc:238-239`) title those dialogs; `IDS_FOLDERS_HISTORY "Folders History"` (`resource.rc:243`) titles the history window; menu captions are taken verbatim minus `&` and `\t` accelerators from `resource.rc:45,73,89-93,98-101,108,124-126,134-136,154-159`. The rename dialog, About body and the Favorites/renamed status messages are this build's own UI because upstream renames by in-place label editing (`PanelOperations.cpp:478`) and has no matching dialog strings; they are labeled as extensions in features.md. T16 replaced the About body with upstream's caption, version/date/copyright lines, free-software line and OK/homepage button order (`AboutDialog.rc:17,20-25`, `C/7zVersion.h:1-13`), and added the upstream `Folders`/`Files` labels for the aggregated List-view rows (`PropertyName.rc:38-39`, `PanelMenu.cpp:268-295`) plus `IDS_CANNOT_CREATE_FOLDER` (`CPP/7zip/UI/GUI/Extract.rc:8`, `PanelSplitFile.cpp:313`).
+
+## T16 decisions for the remaining rows
+
+- **Edit** (`D-EDITDIALOG`): `EditDialog.rc:9-16` is a read-only multiline viewer with a Close button. Upstream opens it through F3/F4 (`PanelKey.cpp:114,123`) to launch an external viewer/editor; no command here produces editable text, so F3/F4 remain the cited intentional difference in "External viewer and editor are GUI-only" below. No dead Edit dialog is rendered.
+- **Link** (`D-LINKDIALOG`): `LinkDialog.rc:11-38` offers hard links, Windows junctions, WSL and symlinks; `LinkDialog.cpp:90-160` reads Win32 reparse points to fill the dialog. There is no Linux counterpart for junction/WSL state, so the row stays a decided gap (see "Windows-only").
+- **Language page** (`D-LANGPAGE`): `LangPage.rc:8-12` is a child page of upstream's Options dialog. `M-OPTIONS` and the other settings pages are T17 (docs/tasks.md); this build's session-only Tools > Language entry stays a documented extension, so no empty Options page is invented.
+- **Messages** (`D-MESSAGESDIALOG`): `MessagesDialog.rc:8-13` is a numbered message list with a Close button, opened upstream from the drag-and-drop COM message collection at `PanelDrag.cpp:1788`. This build has no such collection; its error banner and progress lines are the diagnostic surface, so no trigger or label is invented.
+- **Split** (`D-SPLITDIALOG`): `SplitDialog.rc:8-18` captures a path and volume sizes; `PanelSplitFile.cpp:242` (`CApp::Split`) splits one raw file through in-process interfaces and `:433` rejoins it. 7zz 26.06 only splits archives built by `a` (`-v<size>`, effect-tested in `add_switches.rs`), so offering this dialog would promise a different artifact (T14's `M-SPLIT` decision).
+- **Confirm File Copy** (`S-CONFIRM-FILE-COPY`): `resource.rc:214` titles the drag-to-archive confirmation whose question is `IDS_WANT_TO_COPY_FILES` at `PanelDrag.cpp:2613`. Copying into an archive is refused here (features.md), so the title has no caller.
+- **Split strings** (`S-SPLIT-CONFIRM-TITLE`, `S-SPLIT-VOL-MUST-BE-SMALLER`): `resource.rc:259,261` are shown at `PanelSplitFile.cpp:298,290` for more than 100 volumes and for a volume not smaller than the source. Both belong to the decided raw-file Split gap above and are not rendered without an operation.
 
 ## Explicit decisions (not gaps)
 

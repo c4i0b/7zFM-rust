@@ -23,6 +23,10 @@ pub use sevenz_fm_core::{
 pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
 pub const ICON_EXTRACT: &[u8] = include_bytes!("assets/extract2.rgba");
 pub const ICON_TEST: &[u8] = include_bytes!("assets/test2.rgba");
+pub const ICON_COPY: &[u8] = include_bytes!("assets/copy2.rgba");
+pub const ICON_MOVE: &[u8] = include_bytes!("assets/move2.rgba");
+pub const ICON_DELETE: &[u8] = include_bytes!("assets/delete2.rgba");
+pub const ICON_INFO: &[u8] = include_bytes!("assets/info2.rgba");
 pub const CJK_FONT: &[u8] = include_bytes!("assets/droid-sans-fallback-cjk-subset.ttf");
 const ICON_SIZE: [usize; 2] = [24, 24];
 
@@ -48,6 +52,10 @@ pub struct Icons {
     pub add: Option<egui::TextureHandle>,
     pub extract: Option<egui::TextureHandle>,
     pub test: Option<egui::TextureHandle>,
+    pub copy: Option<egui::TextureHandle>,
+    pub move_to: Option<egui::TextureHandle>,
+    pub delete: Option<egui::TextureHandle>,
+    pub info: Option<egui::TextureHandle>,
 }
 
 fn language_name(locale: Locale) -> Str {
@@ -518,6 +526,29 @@ fn localized_info_rows(locale: Locale, rows: Vec<(Str, InfoValue)>) -> Vec<(Stri
         .collect()
 }
 
+fn aggregated_info_rows(locale: Locale, info: &CopyInfo) -> Vec<(String, String)> {
+    let count = info.names.len().to_string();
+    let mut rows = vec![
+        (
+            String::new(),
+            Str::ObjectsSelected.fmt(locale, &[("{n}", &count)]),
+        ),
+        (
+            Str::RowFolders.text(locale).to_owned(),
+            info.folders.to_string(),
+        ),
+        (
+            Str::RowFiles.text(locale).to_owned(),
+            info.files.to_string(),
+        ),
+    ];
+    if let Some(size) = info.size {
+        rows.push((Str::RowSize.text(locale).to_owned(), size.to_string()));
+    }
+    rows.push((Str::RowPath.text(locale).to_owned(), info.path.clone()));
+    rows
+}
+
 fn localized_error(locale: Locale, message: &str) -> String {
     let key = if message.starts_with("no files selected") {
         Some(Str::NoFilesSelected)
@@ -751,6 +782,7 @@ struct RunningFsOp {
     cancel_tx: mpsc::Sender<()>,
     answer_tx: mpsc::Sender<FileOverwrite>,
     done_status: String,
+    create_path: Option<String>,
 }
 
 enum FsPump {
@@ -1976,6 +2008,39 @@ impl App {
 
     fn show_info(&mut self, panel: usize) {
         self.focused_panel = panel;
+        if self.panels[panel].selection.selected.len() > 1 {
+            let names: Vec<String> = self.panels[panel]
+                .selection
+                .selected
+                .iter()
+                .cloned()
+                .collect();
+            let info = if let Some(frame) = self.panels[panel].archives.last() {
+                let entries: Vec<_> = names
+                    .iter()
+                    .filter_map(|name| {
+                        frame
+                            .entries
+                            .iter()
+                            .find(|entry| &entry.path == name)
+                            .map(sevenz_fm_core::archive_entry_to_fs)
+                    })
+                    .collect();
+                sevenz_fm_core::copy_info(&entries, &self.panels[panel].path, &names)
+            } else {
+                sevenz_fm_core::copy_info(
+                    &self.panels[panel].entries,
+                    &self.panels[panel].path,
+                    &names,
+                )
+            };
+            self.info_dialog = InfoDialog {
+                open: true,
+                title: Str::Properties.text(self.locale).to_owned(),
+                rows: aggregated_info_rows(self.locale, &info),
+            };
+            return;
+        }
         let Some(name) = self.info_target(panel) else {
             self.error = Some(Str::SelectOneItem.text(self.locale).to_owned());
             return;
@@ -2078,6 +2143,10 @@ impl App {
         let (event_tx, event_rx) = mpsc::channel();
         let (cancel_tx, cancel_rx) = mpsc::channel();
         let (answer_tx, answer_rx) = mpsc::channel();
+        let create_path = match &op {
+            FsOp::CreateFolder { path } => Some(path.clone()),
+            _ => None,
+        };
         let ops = self.fs_ops.clone();
         let ctx = self.ctx.clone();
         std::thread::spawn(move || {
@@ -2099,6 +2168,7 @@ impl App {
             cancel_tx,
             answer_tx,
             done_status,
+            create_path,
         }
     }
 
@@ -2279,7 +2349,14 @@ impl App {
                     }
                     Err(error) => {
                         self.status = None;
-                        self.error = Some(error.to_string());
+                        self.error = Some(match &op.create_path {
+                            Some(path) => format!(
+                                "{}\n{}",
+                                Str::CannotCreateFolder.fmt(self.locale, &[("{path}", path)]),
+                                error
+                            ),
+                            None => error.to_string(),
+                        });
                     }
                 }
             }
@@ -3313,14 +3390,27 @@ impl App {
             return;
         }
         let mut open = true;
-        egui::Window::new(Str::MenuAbout.text(locale))
+        let mut close = false;
+        egui::Window::new(Str::AboutTitle.text(locale))
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.label(Str::AboutBody.text(locale));
+                ui.label(Str::AboutVersion.text(locale));
+                ui.label(Str::AboutDate.text(locale));
+                ui.label(Str::AboutCopyright.text(locale));
+                ui.label(Str::AboutFreeSoftware.text(locale));
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Ok.text(locale)).clicked() {
+                        close = true;
+                    }
+                    ui.hyperlink_to(Str::AboutHomepage.text(locale), "https://www.7-zip.org/");
+                });
             });
-        if !open {
+        if !open || close {
             self.about_open = false;
+        }
+        if close {
+            self.dispatch(Command::CloseAbout);
         }
     }
 
@@ -3863,35 +3953,59 @@ impl App {
                     command = Some(Command::RequestTest);
                 }
                 self.icons_rendered.push("test");
-                for (label, command_kind) in [
+                for (label, slot, name, id, bytes, command_kind) in [
                     (
                         Str::ToolCopy.text(locale),
+                        &mut self.icons.copy,
+                        "copy",
+                        "icon-copy",
+                        ICON_COPY,
                         Command::RequestCopy {
                             panel: self.focused_panel,
                         },
                     ),
                     (
                         Str::ToolMove.text(locale),
+                        &mut self.icons.move_to,
+                        "move",
+                        "icon-move",
+                        ICON_MOVE,
                         Command::RequestMove {
                             panel: self.focused_panel,
                         },
                     ),
                     (
                         Str::MenuDelete.text(locale),
+                        &mut self.icons.delete,
+                        "delete",
+                        "icon-delete",
+                        ICON_DELETE,
                         Command::RequestDelete {
                             panel: self.focused_panel,
                         },
                     ),
                     (
                         Str::ToolInfo.text(locale),
+                        &mut self.icons.info,
+                        "info",
+                        "icon-info",
+                        ICON_INFO,
                         Command::ShowInfo {
                             panel: self.focused_panel,
                         },
                     ),
                 ] {
-                    if ui.button(label).clicked() {
+                    let texture = toolbar_icon(ui, slot, id, bytes);
+                    if ui
+                        .add(egui::Button::image_and_text(
+                            egui::Image::from_texture(&texture),
+                            label,
+                        ))
+                        .clicked()
+                    {
                         command = Some(command_kind);
                     }
+                    self.icons_rendered.push(name);
                 }
                 if let Some(command) = command {
                     self.dispatch(command);

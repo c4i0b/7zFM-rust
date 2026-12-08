@@ -149,7 +149,12 @@ define_strings! {
     RenameLabel => "New name:",
     RenameTitle => "Rename",
     FoldersHistoryTitle => "Folders History",
-    AboutBody => "7zFM-rust — a file manager driven by the 7zz CLI",
+    AboutTitle => "About 7-Zip",
+    AboutVersion => "7-Zip 26.06",
+    AboutDate => "2026-11-06",
+    AboutCopyright => "Copyright (c) 1999-2026 Igor Pavlov",
+    AboutFreeSoftware => "7-Zip is free software",
+    AboutHomepage => "www.7-zip.org",
     RenamedStatus => "renamed",
     RenameTargetExists => "destination already exists",
     RenameInsideArchive => "renaming inside an archive is not supported",
@@ -258,6 +263,8 @@ define_strings! {
     Properties => "Properties",
     Close => "Close",
     RowName => "Name",
+    RowFolders => "Folders",
+    RowFiles => "Files",
     RowPath => "Path",
     RowType => "Type",
     RowSize => "Size",
@@ -319,6 +326,7 @@ define_strings! {
     EncryptNoPassword => "encrypting filenames requires a password: without one 7zz (26.06, null stdin) silently creates the archive unencrypted",
     EnterFolderName => "enter a folder name",
     InvalidFolderName => "invalid folder name",
+    CannotCreateFolder => "Cannot create folder '{path}'",
     FoldersN => "Folders: {n}",
     FilesN => "Files: {n}",
     SizeWithValue => "Size: {n}",
@@ -386,10 +394,6 @@ static PT_BR: [&str; Str::COUNT] = table(&[
     (Str::RenameLabel, "Novo nome:"),
     (Str::RenameTitle, "Renomear"),
     (Str::FoldersHistoryTitle, "Histórico de pastas"),
-    (
-        Str::AboutBody,
-        "7zFM-rust — um gerenciador de arquivos com 7zz",
-    ),
     (Str::RenamedStatus, "renomeado"),
     (Str::RenameTargetExists, "o destino já existe"),
     (
@@ -657,6 +661,18 @@ static PT_BR: [&str; Str::COUNT] = table(&[
         "{folders}\n{files}{size_line}\n\n{path}{names}",
     ),
     (Str::CopyInfoItem, "\n  {name}"),
+    (Str::AboutTitle, "Sobre o 7-Zip"),
+    (Str::AboutVersion, "7-Zip 26.06"),
+    (Str::AboutDate, "2026-11-06"),
+    (Str::AboutCopyright, "Copyright (c) 1999-2026 Igor Pavlov"),
+    (Str::AboutFreeSoftware, "7-Zip é software livre"),
+    (Str::AboutHomepage, "www.7-zip.org"),
+    (Str::RowFolders, "Pastas"),
+    (Str::RowFiles, "Arquivos"),
+    (
+        Str::CannotCreateFolder,
+        "Não é possível criar a pasta '{path}'",
+    ),
 ]);
 
 static ES: [&str; Str::COUNT] = table(&[
@@ -706,7 +722,6 @@ static ES: [&str; Str::COUNT] = table(&[
     (Str::RenameLabel, "Nuevo nombre:"),
     (Str::RenameTitle, "Renombrar"),
     (Str::FoldersHistoryTitle, "Historial de carpetas"),
-    (Str::AboutBody, "7zFM-rust — un gestor de archivos con 7zz"),
     (Str::RenamedStatus, "renombrado"),
     (Str::RenameTargetExists, "el destino ya existe"),
     (
@@ -968,6 +983,18 @@ static ES: [&str; Str::COUNT] = table(&[
         "{folders}\n{files}{size_line}\n\n{path}{names}",
     ),
     (Str::CopyInfoItem, "\n  {name}"),
+    (Str::AboutTitle, "Acerca de 7-Zip"),
+    (Str::AboutVersion, "7-Zip 26.06"),
+    (Str::AboutDate, "2026-11-06"),
+    (Str::AboutCopyright, "Copyright (c) 1999-2026 Igor Pavlov"),
+    (Str::AboutFreeSoftware, "7-Zip es software libre"),
+    (Str::AboutHomepage, "www.7-zip.org"),
+    (Str::RowFolders, "Carpetas"),
+    (Str::RowFiles, "Archivos"),
+    (
+        Str::CannotCreateFolder,
+        "No se puede crear la carpeta '{path}'",
+    ),
 ]);
 
 static ZH_CN: [&str; Str::COUNT] = table(&[
@@ -1017,7 +1044,6 @@ static ZH_CN: [&str; Str::COUNT] = table(&[
     (Str::RenameLabel, "新名称:"),
     (Str::RenameTitle, "重命名"),
     (Str::FoldersHistoryTitle, "文件夹历史"),
-    (Str::AboutBody, "7zFM-rust — 由 7zz 驱动的文件管理器"),
     (Str::RenamedStatus, "已重命名"),
     (Str::RenameTargetExists, "目标已存在"),
     (Str::RenameInsideArchive, "不支持在存档内重命名"),
@@ -1204,6 +1230,15 @@ static ZH_CN: [&str; Str::COUNT] = table(&[
         "{folders}\n{files}{size_line}\n\n{path}{names}",
     ),
     (Str::CopyInfoItem, "\n  {name}"),
+    (Str::AboutTitle, "关于 7-Zip"),
+    (Str::AboutVersion, "7-Zip 26.06"),
+    (Str::AboutDate, "2026-11-06"),
+    (Str::AboutCopyright, "Copyright (c) 1999-2026 Igor Pavlov"),
+    (Str::AboutFreeSoftware, "7-Zip 是自由软件"),
+    (Str::AboutHomepage, "www.7-zip.org"),
+    (Str::RowFolders, "文件夹"),
+    (Str::RowFiles, "文件"),
+    (Str::CannotCreateFolder, "无法创建文件夹 '{path}'"),
 ]);
 
 static RU: [&str; Str::COUNT] = table(&[
@@ -1253,7 +1288,6 @@ static RU: [&str; Str::COUNT] = table(&[
     (Str::RenameLabel, "Новое имя:"),
     (Str::RenameTitle, "Переименовать"),
     (Str::FoldersHistoryTitle, "История папок"),
-    (Str::AboutBody, "7zFM-rust — файловый менеджер с 7zz"),
     (Str::RenamedStatus, "переименовано"),
     (Str::RenameTargetExists, "цель уже существует"),
     (
@@ -1482,6 +1516,18 @@ static RU: [&str; Str::COUNT] = table(&[
         "{folders}\n{files}{size_line}\n\n{path}{names}",
     ),
     (Str::CopyInfoItem, "\n  {name}"),
+    (Str::AboutTitle, "О 7-Zip"),
+    (Str::AboutVersion, "7-Zip 26.06"),
+    (Str::AboutDate, "2026-11-06"),
+    (Str::AboutCopyright, "Copyright (c) 1999-2026 Igor Pavlov"),
+    (
+        Str::AboutFreeSoftware,
+        "7-Zip — свободное программное обеспечение",
+    ),
+    (Str::AboutHomepage, "www.7-zip.org"),
+    (Str::RowFolders, "Папки"),
+    (Str::RowFiles, "Файлы"),
+    (Str::CannotCreateFolder, "Не удалось создать папку '{path}'"),
 ]);
 
 static DE: [&str; Str::COUNT] = table(&[
@@ -1534,7 +1580,6 @@ static DE: [&str; Str::COUNT] = table(&[
     (Str::RenameLabel, "Neuer Name:"),
     (Str::RenameTitle, "Umbenennen"),
     (Str::FoldersHistoryTitle, "Ordnerverlauf"),
-    (Str::AboutBody, "7zFM-rust — ein Dateimanager mit 7zz"),
     (Str::RenamedStatus, "umbenannt"),
     (Str::RenameTargetExists, "Ziel existiert bereits"),
     (
@@ -1781,6 +1826,18 @@ static DE: [&str; Str::COUNT] = table(&[
         "{folders}\n{files}{size_line}\n\n{path}{names}",
     ),
     (Str::CopyInfoItem, "\n  {name}"),
+    (Str::AboutTitle, "Über 7-Zip"),
+    (Str::AboutVersion, "7-Zip 26.06"),
+    (Str::AboutDate, "2026-11-06"),
+    (Str::AboutCopyright, "Copyright (c) 1999-2026 Igor Pavlov"),
+    (Str::AboutFreeSoftware, "7-Zip ist freie Software"),
+    (Str::AboutHomepage, "www.7-zip.org"),
+    (Str::RowFolders, "Ordner"),
+    (Str::RowFiles, "Dateien"),
+    (
+        Str::CannotCreateFolder,
+        "Ordner '{path}' kann nicht erstellt werden",
+    ),
 ]);
 
 static FR: [&str; Str::COUNT] = table(&[
@@ -1833,10 +1890,6 @@ static FR: [&str; Str::COUNT] = table(&[
     (Str::RenameLabel, "Nouveau nom:"),
     (Str::RenameTitle, "Renommer"),
     (Str::FoldersHistoryTitle, "Historique des dossiers"),
-    (
-        Str::AboutBody,
-        "7zFM-rust — un gestionnaire de fichiers avec 7zz",
-    ),
     (Str::RenamedStatus, "renommé"),
     (Str::RenameTargetExists, "la cible existe déjà"),
     (
@@ -2110,4 +2163,16 @@ static FR: [&str; Str::COUNT] = table(&[
         "{folders}\n{files}{size_line}\n\n{path}{names}",
     ),
     (Str::CopyInfoItem, "\n  {name}"),
+    (Str::AboutTitle, "À propos de 7-Zip"),
+    (Str::AboutVersion, "7-Zip 26.06"),
+    (Str::AboutDate, "2026-11-06"),
+    (Str::AboutCopyright, "Copyright (c) 1999-2026 Igor Pavlov"),
+    (Str::AboutFreeSoftware, "7-Zip est un logiciel libre"),
+    (Str::AboutHomepage, "www.7-zip.org"),
+    (Str::RowFolders, "Dossiers"),
+    (Str::RowFiles, "Fichiers"),
+    (
+        Str::CannotCreateFolder,
+        "Impossible de créer le dossier '{path}'",
+    ),
 ]);
