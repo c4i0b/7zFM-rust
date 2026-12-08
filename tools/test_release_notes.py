@@ -19,12 +19,13 @@ def git_sha() -> str:
                           check=True).stdout.strip()
 
 
-def run_notes(tag: str, sha: str, asset: str, env: dict | None = None):
+def run_notes(tag: str, sha: str, asset: str, env: dict | None = None,
+              extra: tuple[str, ...] = ()):
     full_env = {"PATH": "/usr/bin:/bin:/usr/local/bin"}
     if env:
         full_env.update(env)
     return subprocess.run(
-        ["bash", str(NOTES), tag, sha, asset],
+        ["bash", str(NOTES), tag, sha, asset, *extra],
         capture_output=True, text=True, check=True, env=full_env).stdout
 
 
@@ -61,6 +62,22 @@ class ReleaseNotes(unittest.TestCase):
         out = run_notes("v0", "a" * 64, "asset")
         self.assertIn("7zz", out)
         self.assertIn("SEVENZ_FM_7ZZ", out)
+
+    def test_two_asset_notes_carry_both_assets_and_digests(self):
+        linux_asset = "7zfm-rust-v0-linux-x86-64"
+        windows_asset = "7zfm-rust-v0-windows-x86-64.exe"
+        out = run_notes("v0", "a" * 64, linux_asset,
+                        extra=("b" * 64, windows_asset))
+        self.assertIn(linux_asset, out)
+        self.assertIn("a" * 64, out)
+        self.assertIn(windows_asset, out)
+        self.assertIn("b" * 64, out)
+        self.assertIn("7z.exe", out)
+
+    def test_second_asset_requires_both_its_sha_and_its_name(self):
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            run_notes("v0", "a" * 64, "asset", extra=("b" * 64,))
+        self.assertIn("second asset needs both", failure.exception.stderr)
 
 
 if __name__ == "__main__":
