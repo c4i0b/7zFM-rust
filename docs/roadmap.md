@@ -23,12 +23,9 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - hardening 3: password handling — no safe non-argv channel exists (real 7zz probes), Debug redacted, passwords cleared after dispatch, `encrypt_filenames` without password refused (7zz would silently skip encryption), argv/memory limits documented
 - hardening 4: GUI never blocks the frame — the five rfd dialog sites and archive listing run in worker threads, results land through channels with a repaint notification (100 ms poll as fallback); one slot per operation kind (dialog, listing, extract, add), a second op of the same kind is rejected with a visible message; `App::new` defers listing to the first frame; kittest pins every site through injectable dialog/lister/op-runner seams
 
-## Hardening pass (blocking, before the planned items below; 1-4 done, see Done)
+## Hardening pass (blocking, before the planned items below)
 
-1. parser and process robustness — CRLF/newline/Unicode/edge-case `-slt` parsing (fixture from real 7zz), encoding flags evaluated with evidence, clear errors for password-required and overwrite prompts
-2. bump simplification — Rust-only `cargo update` + `just check` + PR; remove image-tag/other-stack logic; fix workflow failure handling; tests on real captured cargo output
-3. documentation and guardrails — roadmap/features/stack/testing/AGENTS/docs index corrected; SHA-pinning claim reconciled; enforceable guardrail rules added
-4. architectural decision proposal — `docs/decisions.md` (CLI vs library FFI vs hybrid) indexed as `proposal`, no implementation
+1-4 done (see Done). The remaining hardening queue (parser/process robustness, bump simplification, docs/guardrails, architectural proposal) is delegated and tracked with per-task Definition of Done in docs/tasks.md; this doc records only the ordered high-level list.
 
 ## Planned (in order, after hardening)
 
