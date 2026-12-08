@@ -15,6 +15,57 @@ impl Entry {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ProgressCounts {
+    pub files: Option<u64>,
+    pub errors: Option<u64>,
+}
+
+impl ProgressCounts {
+    pub fn observe(&mut self, line: &str) {
+        if let Some(value) = count_before(line, " files,")
+            .or_else(|| count_before(line, " file,"))
+            .or_else(|| count_after(line, "Files:"))
+        {
+            self.files = Some(value);
+        }
+        for prefix in [
+            "Errors:",
+            "Can't open as archive:",
+            "Archives with Errors:",
+            "Open Errors:",
+            "Sub items Errors:",
+        ] {
+            if let Some(value) = count_after(line, prefix) {
+                self.errors = Some(self.errors.unwrap_or(0) + value);
+            }
+        }
+    }
+}
+
+fn count_before(line: &str, suffix: &str) -> Option<u64> {
+    let at = line.find(suffix)?;
+    line[..at]
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
+fn count_after(line: &str, prefix: &str) -> Option<u64> {
+    line.trim()
+        .strip_prefix(prefix)?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
 fn field(line: &str) -> Option<(&str, &str)> {
     let (key, value) = line.split_once(" = ")?;
     Some((key.trim(), value))
@@ -154,6 +205,17 @@ mod tests {
     use super::*;
 
     const FIXTURE: &str = include_str!("../../../tests/fixtures/sample.slt.txt");
+    const ADD_PROGRESS: &str = include_str!("../../../tests/fixtures/progress-add.txt");
+    const TEST_PROGRESS: &str = include_str!("../../../tests/fixtures/progress-test.txt");
+    const ERROR_PROGRESS: &str = include_str!("../../../tests/fixtures/progress-error.txt");
+
+    fn observe_all(text: &str) -> ProgressCounts {
+        let mut counts = ProgressCounts::default();
+        for line in text.lines() {
+            counts.observe(line);
+        }
+        counts
+    }
 
     fn by_path(entries: &[Entry], path: &str) -> Entry {
         entries
@@ -355,5 +417,35 @@ mod tests {
         assert_eq!(slt_timestamp("not a date"), None);
         assert_eq!(slt_timestamp("2026-13-08 10:56:26"), None);
         assert_eq!(slt_timestamp("1960-01-01 00:00:00"), None);
+    }
+
+    #[test]
+    fn add_progress_fixture_reports_the_scanned_file_count() {
+        let counts = observe_all(ADD_PROGRESS);
+        assert_eq!(counts.files, Some(2));
+        assert_eq!(counts.errors, None);
+    }
+
+    #[test]
+    fn test_progress_fixture_uses_the_final_file_summary() {
+        let counts = observe_all(TEST_PROGRESS);
+        assert_eq!(counts.files, Some(2));
+        assert_eq!(counts.errors, None);
+    }
+
+    #[test]
+    fn error_progress_fixture_reports_the_counted_open_error() {
+        let counts = observe_all(ERROR_PROGRESS);
+        assert_eq!(counts.errors, Some(1));
+        assert_eq!(counts.files, Some(0));
+    }
+
+    #[test]
+    fn unrecognized_lines_do_not_invent_progress_counts() {
+        let mut counts = ProgressCounts::default();
+        for line in ["Everything is Ok", "Size:       0", "Compressed: 224"] {
+            counts.observe(line);
+        }
+        assert_eq!(counts, ProgressCounts::default());
     }
 }

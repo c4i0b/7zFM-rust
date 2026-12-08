@@ -587,13 +587,15 @@ DoD: cited target modes and captions, kittest pins tagged `parity_<row id>`, one
 
 ### T36: Progress dialog parity (P2)
 
-Status: open. Blocks: none. Recorded but not started; follows T29/T35.
+Status: done (derived fields rendered, `S-PROGRESS-ASK-CANCEL` wired, non-derivable fields and Pause/Background decided with citations; see roadmap Done). Blocks: none. Landed after T35.
 
 Evidence: upstream `ProgressDialog2a.rc` has Background, Pause and Cancel buttons plus Elapsed, Remaining, Files, Errors, Total size, Speed, Processed, Compressed size and Ratio fields, a status line, the current filename and a progress bar, and `IDS_PROGRESS_ASK_CANCEL "Are you sure you want to cancel?"`. Our dialog streams lines and has Cancel only.
 
 Scope: compare our render with the upstream `.rc` and implement the derivable subset (current file/status line, files count, errors count, cancel confirmation) with kittest pins; document which fields are not derivable from 7zz's text output and why; do NOT fake values or add dependencies; evaluate Pause/Background and record a cited decision (process suspension is not portable). Cite the exact upstream `.rc` lines in docs/tasks.md, docs/gaps.md and docs/features.md.
 
 DoD: kittest pins for each implemented field and the cancel confirmation, cited decisions for the rest, `just parity`, docs updated, `just check` green, one commit, pushed.
+
+Landing note: `Files:`/`Errors:` values are parsed from real 7zz 26.06 lines by `sevenz_fm_core::ProgressCounts`, unit-pinned against new `just fixture` captures of `a`, `t` and a broken archive; the latest streamed line is rendered as the status item, and the last-ten-lines scroll is unchanged. Cancel dispatches `RequestCancel` as before but only opens the confirmation; upstream's exact `IDS_PROGRESS_ASK_CANCEL` (`ProgressDialog2.rc:38`, `ProgressDialog2.cpp:1235-1295`) is the modal caption, Yes dispatches `ConfirmCancel` and frees the slot, No dispatches `DismissCancel` and leaves the worker running. The string is keyed in all seven locale tables with a per-locale kittest pin and a CJK glyph assertion. Elapsed/Remaining/Files-total/Total size/Speed/Processed/Compressed size/Ratio and the progress bar are documented as not derivable from 7zz text output (`ProgressDialog2a.rc:51-80`, `ProgressDialog2.cpp:727-899`, `CPP/7zip/UI/Console/Main.cpp:1441-1553`); Pause/Background stay absent because upstream uses an in-process paused flag and Win32 `SetPriorityClass` (`ProgressDialog2.cpp:91-110,1131-1158`) with no 7zz protocol and no portable child-suspension API. `S-PROGRESS-ASK-CANCEL` moves `catalogued → wired`, `D-PROGRESSDIALOG2` gains render evidence, counts 155→156 wired and 237→238 applicable with the same 31 gaps.
 
 ### T37: Development workflow speed (P2, docs-only, no CI/build change)
 
@@ -605,7 +607,7 @@ Scope: add a short "Development workflow" section in `docs/development.md` with 
 
 DoD: `docs/development.md` and `docs/tasks.md` updated, no code/CI changes, `just check` green, one commit, pushed.
 
-T30–T37 are recorded but not started except T35. T36/T37 are P2. T29 and T35 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
+T30–T37 are recorded but not started except T35 and T36. T37 is P2. T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
 
 ## Done
 
@@ -646,3 +648,4 @@ T30–T37 are recorded but not started except T35. T36/T37 are P2. T29 and T35 l
 - T23: view modes, toolbar toggles and column visibility (ten `gap → wired` rows with tagged kittest pins; see roadmap Done)
 - T24: keyboard navigation and selection bindings (seven rows wired/effect-pinned with tagged kittest and core pins; four unbindable keys stay decided gaps; see roadmap Done)
 - T35: Test-operation parity (panel selection/multi/focused/mounted-entry targets, upstream `IDS_SELECT_FILES` error and `IDS_PROGRESS_TESTING` title, no context-menu entry; `S-SELECT-FILES` wired, 236→237 applicable denominator; see roadmap Done)
+- T36: Progress dialog parity (derived file/error counts and status line, upstream-exact cancel confirmation in all seven locales, cited non-derivable fields and Pause/Background decision; `S-PROGRESS-ASK-CANCEL` wired, 237→238 applicable denominator; see roadmap Done)

@@ -1,0 +1,20 @@
+
+7-Zip (z) 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06
+ 64-bit locale=C.UTF-8 Threads:16 OPEN_MAX:1048576, ASM
+
+Scanning the drive for archives:
+1 file, 7 bytes (1 KiB)
+
+Testing archive: bad.7z
+ERROR: bad.7z
+bad.7z
+Open ERROR: Cannot open the file as [7z] archive
+
+
+ERRORS:
+Is not archive
+
+Can't open as archive: 1
+Files: 0
+Size:       0
+Compressed: 0

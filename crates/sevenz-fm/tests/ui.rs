@@ -2,7 +2,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{
     App, Column, Command, DialogKind, FileOverwrite, FsEntry, FsOp, HELP_URL, Locale, Op,
-    OpOutcome, OptionsPage, SortKey, TestTarget, ViewMode, ViewOption, WorkFolderMode,
+    OpOutcome, OptionsPage, SortKey, Str, TestTarget, ViewMode, ViewOption, WorkFolderMode,
 };
 use sevenz_fm_core::OverwriteMode;
 use std::io;
@@ -864,6 +864,17 @@ fn wait_for_rendered(harness: &mut Harness<'static, App>, label: &str) {
     panic!("label not rendered within 5s: {label}");
 }
 
+fn confirm_cancel(harness: &mut Harness<'static, App>) {
+    let question = Str::ProgressAskCancel.text(Locale::En);
+    wait_for_rendered(harness, question);
+    harness
+        .root()
+        .get_by_label(question)
+        .get_by_label(Str::Yes.text(Locale::En))
+        .click();
+    harness.run();
+}
+
 #[test]
 fn starting_an_extract_shows_the_progress_dialog_without_blocking() {
     let (release, gate) = mpsc::channel::<()>();
@@ -937,6 +948,147 @@ fn only_the_last_ten_lines_are_kept_in_the_progress_dialog_parity_d_progressdial
 }
 
 #[test]
+fn progress_dialog_displays_file_and_error_counts_from_streamed_lines_parity_d_progressdialog2_render()
+ {
+    let (release, gate) = mpsc::channel::<()>();
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = emit_then_complete(
+        vec![
+            "1 folder, 2 files, 39 bytes (1 KiB)".to_owned(),
+            "Errors: 1".to_owned(),
+            "Everything is Ok".to_owned(),
+        ],
+        Some(gate),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for_rendered(&mut harness, "Everything is Ok");
+    let window = harness.root().get_by_label("Progress");
+    window.get_by_label("Files:");
+    window.get_by_label("2");
+    window.get_by_label("Errors:");
+    window.get_by_label("1");
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+}
+
+#[test]
+fn progress_dialog_shows_the_latest_streamed_line_as_the_status_parity_d_progressdialog2_render() {
+    let (release, gate) = mpsc::channel::<()>();
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = emit_then_complete(
+        vec![
+            "archive/hello.txt".to_owned(),
+            "Everything is Ok".to_owned(),
+        ],
+        Some(gate),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for_rendered(&mut harness, "Everything is Ok");
+    let window = harness.root().get_by_label("Progress");
+    window.get_by_label("Status:");
+    window.get_by_label("Everything is Ok");
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+}
+
+#[test]
+fn cancel_asks_for_confirmation_before_killing_the_process_parity_s_progress_ask_cancel() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = cancelable(vec!["working".to_owned()], cancelled.clone());
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for_rendered(&mut harness, "working");
+    harness
+        .root()
+        .get_by_label("Progress")
+        .get_by_label("Cancel")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCancel)
+    );
+    let question = Str::ProgressAskCancel.text(Locale::En);
+    let dialog = harness.root().get_by_label(question);
+    dialog.get_by_label(Str::Yes.text(Locale::En));
+    dialog.get_by_label(Str::No.text(Locale::En));
+    assert!(!cancelled.load(Ordering::SeqCst));
+    assert_eq!(
+        harness.state().status.as_deref(),
+        Some("extracting 1 items")
+    );
+    confirm_cancel(&mut harness);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::ConfirmCancel)
+    );
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("cancelled")
+    });
+    assert!(cancelled.load(Ordering::SeqCst));
+    assert!(harness.root().query_by_label(question).is_none());
+    assert!(harness.root().query_by_label("Progress").is_none());
+}
+
+#[test]
+fn dismissing_cancel_confirmation_keeps_the_operation_running_parity_s_progress_ask_cancel() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = cancelable(vec!["working".to_owned()], cancelled.clone());
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for_rendered(&mut harness, "working");
+    let question = Str::ProgressAskCancel.text(Locale::En);
+    harness
+        .root()
+        .get_by_label("Progress")
+        .get_by_label("Cancel")
+        .click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label(question)
+        .get_by_label(Str::No.text(Locale::En))
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::DismissCancel)
+    );
+    assert!(harness.root().query_by_label(question).is_none());
+    assert!(!cancelled.load(Ordering::SeqCst));
+    assert!(harness.root().query_by_label("Progress").is_some());
+    harness
+        .root()
+        .get_by_label("Progress")
+        .get_by_label("Cancel")
+        .click();
+    harness.run();
+    confirm_cancel(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("cancelled")
+    });
+    assert!(cancelled.load(Ordering::SeqCst));
+}
+
+#[test]
 fn cancel_kills_the_operation_reports_cancelled_and_closes_the_dialog() {
     let cancelled = Arc::new(AtomicBool::new(false));
     let mut app = app();
@@ -946,12 +1098,17 @@ fn cancel_kills_the_operation_reports_cancelled_and_closes_the_dialog() {
     harness.run();
     start_extract(&mut harness);
     wait_for_rendered(&mut harness, "working");
-    harness.root().get_by_label("Cancel").click();
+    harness
+        .root()
+        .get_by_label("Progress")
+        .get_by_label("Cancel")
+        .click();
     harness.run();
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::RequestCancel)
     );
+    confirm_cancel(&mut harness);
     wait_for(&mut harness, |app| {
         app.status.as_deref() == Some("cancelled")
     });
@@ -1286,12 +1443,17 @@ fn cancelling_a_test_reports_cancelled_and_closes_the_dialog() {
     harness.run();
     start_test(&mut harness);
     wait_for_rendered(&mut harness, "working");
-    harness.root().get_by_label("Cancel").click();
+    harness
+        .root()
+        .get_by_label("Testing")
+        .get_by_label("Cancel")
+        .click();
     harness.run();
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::RequestCancel)
     );
+    confirm_cancel(&mut harness);
     wait_for(&mut harness, |app| {
         app.status.as_deref() == Some("cancelled")
     });
@@ -4263,6 +4425,8 @@ fn cancelling_a_file_operation_reports_cancelled_and_frees_the_slot() {
     harness.run();
     let progress = harness.root().get_by_label("Progress");
     progress.get_by_label("Cancel").click();
+    harness.run();
+    confirm_cancel(&mut harness);
     wait_for(&mut harness, |app| {
         app.status.as_deref() == Some("cancelled")
     });

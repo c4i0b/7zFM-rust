@@ -5,7 +5,7 @@
 Two crates, one boundary rule:
 
 - `crates/sevenz-fm-core`: pure logic and native filesystem operations, no GUI dependencies. Everything testable at the unit layer lives here. Modules:
-  - `parse.rs`: `Entry`, `-slt` field/block parsing (`parse_slt`), `child_entries`, the timestamp helper
+  - `parse.rs`: `Entry`, `-slt` field/block parsing (`parse_slt`), `child_entries`, the timestamp helper, `ProgressCounts` (file/error counts observed from 7zz progress lines)
   - `options.rs`: `Format`, `Level`, `Method`, `UpdateMode`, `OverwriteMode`, `AddOptions`, `ExtractOptions`, the manual redacted `Debug` impls, `validate_add_options`
   - `command.rs`: the only argv producer — `add_command`, `extract_command`, `list_command`, `test_command` and its password variant; every 7zz switch literal lives here; `extract_command` picks `x` or `e` from `ExtractOptions::path_mode`
   - `run.rs`: 7zz binary lookup, failure classification, the one-shot capture runner, `sevenz_stream`/`SevenzStream`, and the operation runners (`add`, `extract`, `list_*`, `test_*`)

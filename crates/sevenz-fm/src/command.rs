@@ -91,6 +91,8 @@ pub enum Command {
         path: String,
     },
     RequestCancel,
+    ConfirmCancel,
+    DismissCancel,
     RequestTest,
     SubmitPassword,
     CancelPassword,

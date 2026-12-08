@@ -1,7 +1,7 @@
 use eframe::egui;
 use sevenz_fm_core::{
     AddOptions, BackendDecision, CopyInfo, Entry, Format, InfoValue, Level, Method, OverwriteMode,
-    PathMode, UpdateMode, child_path, is_archive_candidate, mount_join,
+    PathMode, ProgressCounts, UpdateMode, child_path, is_archive_candidate, mount_join,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -617,6 +617,52 @@ fn notify(ctx: &Option<egui::Context>) {
     }
 }
 
+fn render_progress_body(
+    ui: &mut egui::Ui,
+    description: &str,
+    lines: &[String],
+    counts: ProgressCounts,
+    locale: Locale,
+    cancel: &mut bool,
+) {
+    ui.strong(description);
+    ui.horizontal(|ui| {
+        ui.label(Str::FilesLabel.text(locale));
+        ui.label(
+            counts
+                .files
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label(Str::ProgressErrors.text(locale));
+        ui.label(
+            counts
+                .errors
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label(Str::ProgressStatus.text(locale));
+        if let Some(last) = lines.last() {
+            ui.monospace(last);
+        }
+    });
+    egui::ScrollArea::vertical()
+        .max_height(120.0)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for line in lines.iter().take(lines.len().saturating_sub(1)) {
+                ui.monospace(line);
+            }
+        });
+    if ui.button(Str::Cancel.text(locale)).clicked() {
+        *cancel = true;
+    }
+}
+
 fn localized_info_rows(locale: Locale, rows: Vec<(Str, InfoValue)>) -> Vec<(String, String)> {
     rows.into_iter()
         .map(|(key, value)| {
@@ -847,6 +893,7 @@ struct RunningOp {
     kind: OpKind,
     description: String,
     lines: Vec<String>,
+    counts: ProgressCounts,
     worker: &'static str,
     rx: mpsc::Receiver<OpEvent>,
     cancel_tx: mpsc::Sender<()>,
@@ -863,6 +910,7 @@ impl RunningOp {
         loop {
             match self.rx.try_recv() {
                 Ok(OpEvent::Line(line)) => {
+                    self.counts.observe(&line);
                     self.lines.push(line);
                     let excess = self.lines.len().saturating_sub(PROGRESS_LINES);
                     self.lines.drain(..excess);
@@ -1159,6 +1207,7 @@ pub struct App {
     info_rx: Option<mpsc::Receiver<io::Result<FileInfo>>>,
     ops: Option<BTreeMap<OpKind, RunningOp>>,
     fs_op: Option<RunningFsOp>,
+    cancel_confirm: bool,
     dispatched: Option<Command>,
     ctx: Option<egui::Context>,
     pending_open: Option<String>,
@@ -1226,6 +1275,7 @@ impl App {
             info_rx: None,
             ops: None,
             fs_op: None,
+            cancel_confirm: false,
             dispatched: None,
             ctx: None,
             pending_open: None,
@@ -1318,16 +1368,12 @@ impl App {
             Command::SetAddArchivePath { path } => self.add.archive_path = path,
             Command::AddFilesToAddDialog { paths } => self.add.paths.extend(paths),
             Command::AddFolderToAddDialog { path } => self.add.paths.push(path),
-            Command::RequestCancel => {
-                if let Some(ops) = &self.ops {
-                    for op in ops.values() {
-                        op.request_cancel();
-                    }
-                }
-                if let Some(op) = &self.fs_op {
-                    op.request_cancel();
-                }
+            Command::RequestCancel => self.ask_cancel(),
+            Command::ConfirmCancel => {
+                self.cancel_confirm = false;
+                self.cancel_running_ops();
             }
+            Command::DismissCancel => self.cancel_confirm = false,
             Command::RequestTest => self.request_test(),
             Command::SubmitPassword => self.submit_password(),
             Command::CancelPassword => self.cancel_password(),
@@ -1745,6 +1791,23 @@ impl App {
             .insert(running.kind, running);
     }
 
+    fn ask_cancel(&mut self) {
+        if self.ops.is_some() || self.fs_op.is_some() {
+            self.cancel_confirm = true;
+        }
+    }
+
+    fn cancel_running_ops(&mut self) {
+        if let Some(ops) = &self.ops {
+            for op in ops.values() {
+                op.request_cancel();
+            }
+        }
+        if let Some(op) = &self.fs_op {
+            op.request_cancel();
+        }
+    }
+
     fn spawn_op(
         &mut self,
         kind: OpKind,
@@ -1777,6 +1840,7 @@ impl App {
             kind,
             description,
             lines: Vec::new(),
+            counts: ProgressCounts::default(),
             worker,
             rx: event_rx,
             cancel_tx,
@@ -3438,46 +3502,58 @@ impl App {
                 } else {
                     Str::Progress.text(locale)
                 };
+                let description = op.description.clone();
+                let lines = op.lines.clone();
+                let counts = op.counts;
                 egui::Window::new(title)
                     .id(egui::Id::unique(id))
                     .collapsible(false)
                     .show(ctx, |ui| {
-                        ui.strong(&op.description);
-                        egui::ScrollArea::vertical()
-                            .max_height(160.0)
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                for line in &op.lines {
-                                    ui.monospace(line);
-                                }
-                            });
-                        if ui.button(Str::Cancel.text(locale)).clicked() {
-                            cancel = true;
-                        }
+                        render_progress_body(ui, &description, &lines, counts, locale, &mut cancel);
                     });
             }
         }
         if let Some(op) = &self.fs_op {
+            let description = op.description.clone();
+            let lines = op.lines.clone();
             egui::Window::new(Str::Progress.text(locale))
                 .id(egui::Id::unique("progress-file"))
                 .collapsible(false)
                 .show(ctx, |ui| {
-                    ui.strong(&op.description);
-                    egui::ScrollArea::vertical()
-                        .max_height(160.0)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            for line in &op.lines {
-                                ui.monospace(line);
-                            }
-                        });
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
+                    render_progress_body(
+                        ui,
+                        &description,
+                        &lines,
+                        ProgressCounts::default(),
+                        locale,
+                        &mut cancel,
+                    );
                 });
         }
         if cancel {
             self.dispatch(Command::RequestCancel);
+        }
+        if self.cancel_confirm && (self.ops.is_some() || self.fs_op.is_some()) {
+            let mut confirm = false;
+            let mut dismiss = false;
+            egui::Window::new(Str::ProgressAskCancel.text(locale))
+                .id(egui::Id::unique("progress-cancel-confirm"))
+                .collapsible(false)
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.button(Str::Yes.text(locale)).clicked() {
+                            confirm = true;
+                        }
+                        if ui.button(Str::No.text(locale)).clicked() {
+                            dismiss = true;
+                        }
+                    });
+                });
+            if confirm {
+                self.dispatch(Command::ConfirmCancel);
+            } else if dismiss {
+                self.dispatch(Command::DismissCancel);
+            }
         }
     }
 
@@ -4357,6 +4433,9 @@ impl App {
         self.drain_panel_tree_listings();
         self.drain_op();
         self.drain_fs_op();
+        if self.ops.is_none() && self.fs_op.is_none() {
+            self.cancel_confirm = false;
+        }
         self.drain_info();
         for index in 0..2 {
             if !self.panels[index].listed_once && self.panels[index].list_rx.is_none() {

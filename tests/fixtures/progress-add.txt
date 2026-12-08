@@ -1,0 +1,15 @@
+
+7-Zip (z) 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06
+ 64-bit locale=C.UTF-8 Threads:16 OPEN_MAX:1048576, ASM
+
+Scanning the drive:
+1 folder, 2 files, 39 bytes (1 KiB)
+
+Creating archive: progress.7z
+
+Add new data to archive: 1 folder, 2 files, 39 bytes (1 KiB)
+
+
+Files read from disk: 2
+Archive size: 224 bytes (1 KiB)
+Everything is Ok

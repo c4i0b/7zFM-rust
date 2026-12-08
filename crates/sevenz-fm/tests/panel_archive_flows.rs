@@ -1,6 +1,6 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use sevenz_fm::{App, Command, FsEntry, Op, OpOutcome};
+use sevenz_fm::{App, Command, FsEntry, Locale, Op, OpOutcome, Str};
 use sevenz_fm_core::{AddOptions, OverwriteMode, PathMode};
 use std::io;
 use std::path::PathBuf;
@@ -82,6 +82,17 @@ fn wait_for_rendered(harness: &mut Harness<'static, App>, label: &str) {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("label not rendered within 5s: {label}");
+}
+
+fn confirm_cancel(harness: &mut Harness<'static, App>) {
+    let question = Str::ProgressAskCancel.text(Locale::En);
+    wait_for_rendered(harness, question);
+    harness
+        .root()
+        .get_by_label(question)
+        .get_by_label(Str::Yes.text(Locale::En))
+        .click();
+    harness.run();
 }
 
 fn select(harness: &mut Harness<'static, App>, name: &str) {
@@ -260,6 +271,7 @@ fn panel_extract_runs_through_progress_and_cancel_frees_the_slot() {
         harness.state().last_command(),
         Some(&Command::RequestCancel)
     );
+    confirm_cancel(&mut harness);
     wait_for(&mut harness, |app| {
         app.status.as_deref() == Some("cancelled")
     });

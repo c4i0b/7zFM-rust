@@ -1,7 +1,8 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use sevenz_fm::{App, Command, Locale, Str};
+use sevenz_fm::{App, Command, Locale, OpOutcome, Str};
 use sevenz_fm_core::parse_slt;
+use std::sync::Arc;
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/sample.slt.txt");
 
@@ -154,6 +155,71 @@ fn localized_error_surface_uses_the_table() {
 }
 
 #[test]
+fn cancel_confirmation_uses_the_selected_language() {
+    for locale in Locale::ALL {
+        let mut app = app();
+        app.set_locale(locale);
+        app.dest = "/tmp/sevenz-fm-ui-i18n".to_owned();
+        app.op_runner = Arc::new(|_op, mut control| {
+            control.emit_line("working".to_owned());
+            control.wait_for_cancel();
+            Ok(OpOutcome::Cancelled)
+        });
+        let mut harness = make_harness(app);
+        harness.run();
+        harness
+            .root()
+            .get_by_label(Str::ToolExtract.text(locale))
+            .click();
+        harness.run();
+        harness.root().get_by_label("hello.txt").click();
+        harness.run();
+        harness
+            .root()
+            .get_by_label(&Str::ExtractN.fmt(locale, &[("{n}", "1")]))
+            .click();
+        harness.run();
+        harness
+            .root()
+            .get_by_label(Str::Progress.text(locale))
+            .get_by_label(Str::Cancel.text(locale))
+            .click();
+        harness.run();
+        harness
+            .root()
+            .get_by_label(Str::ProgressAskCancel.text(locale));
+        harness
+            .root()
+            .get_by_label(Str::ProgressAskCancel.text(locale))
+            .get_by_label(Str::No.text(locale))
+            .click();
+        harness.run();
+        harness
+            .root()
+            .get_by_label(Str::Progress.text(locale))
+            .get_by_label(Str::Cancel.text(locale))
+            .click();
+        harness.run();
+        harness
+            .root()
+            .get_by_label(Str::ProgressAskCancel.text(locale))
+            .get_by_label(Str::Yes.text(locale))
+            .click();
+        for _ in 0..500 {
+            harness.run();
+            if harness.state().status.as_deref() == Some(Str::Cancelled.text(locale)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(
+            harness.state().status.as_deref(),
+            Some(Str::Cancelled.text(locale))
+        );
+    }
+}
+
+#[test]
 fn chinese_font_installs_glyphs_without_panicking() {
     let ctx = egui::Context::default();
     sevenz_fm::install_cjk_font(&ctx);
@@ -161,7 +227,11 @@ fn chinese_font_installs_glyphs_without_panicking() {
         assert!(
             fonts.has_glyphs(
                 &egui::FontId::proportional(14.0),
-                "文件添加解压原生拖放需要启动时取消",
+                &format!(
+                    "文件添加解压原生拖放需要启动时取消{}{}",
+                    Str::ProgressAskCancel.text(Locale::ZhCn),
+                    Str::ProgressErrors.text(Locale::ZhCn)
+                ),
             ),
             "the installed CJK font must cover the shipped zh-CN labels"
         );
