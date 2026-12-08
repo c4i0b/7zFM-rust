@@ -6,6 +6,13 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
+mod fsops;
+
+pub use fsops::{
+    ConflictInfo, CopyRequest, FileInfo, FileOpOutcome, FileOverwrite, auto_rename_path,
+    copy_items, create_folder, delete_items, file_info,
+};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub path: String,

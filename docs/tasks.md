@@ -99,7 +99,7 @@ DoD: real-7zz effect tests for every offered choice; dialog dispatches the choic
 
 ### T6: panel operations — Copy, Move, Delete, Info + dialogs
 
-Status: open. Blocks: T7.
+Status: done (see roadmap Done for what landed). Blocks: T7.
 
 File-to-file Copy/Move (within/between panels), Delete (to nothing, matching upstream), Info (properties dialog), each with its upstream dialog shape (Copy, Overwrite, Messages) — no password dialog (out of scope, recorded). Operations run as workers with progress (T1) where long. Upstream: `CPP/7zip/UI/FileManager/Panel*Copy.cpp`, `App.cpp`, dialog sources.
 
@@ -159,3 +159,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - R3: overwrite dialog for extraction (see roadmap Done for what landed)
 - O1: pre-commit gate freshness marker (see roadmap Done for what landed)
 - T5: virtual folder navigation into archives (see roadmap Done for what landed)
+- T6: panel operations — Copy, Move, Delete, Info + dialogs (see roadmap Done for what landed)

@@ -1,5 +1,5 @@
 use crate::panel::SortKey;
-use sevenz_fm_core::OverwriteMode;
+use sevenz_fm_core::{FileOverwrite, OverwriteMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
@@ -8,6 +8,7 @@ pub enum DialogKind {
     AddArchivePath,
     AddFiles,
     AddFolder,
+    CopyDestination,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,4 +82,32 @@ pub enum Command {
         panel: usize,
         path: String,
     },
+    RequestCopy {
+        panel: usize,
+    },
+    RequestMove {
+        panel: usize,
+    },
+    SetCopyDestination {
+        path: String,
+    },
+    SubmitCopy,
+    CancelCopy,
+    SubmitFileOverwrite {
+        choice: FileOverwrite,
+    },
+    RequestDelete {
+        panel: usize,
+    },
+    ConfirmDelete,
+    CancelDelete,
+    ShowInfo {
+        panel: usize,
+    },
+    CloseInfo,
+    OpenNewFolder {
+        panel: usize,
+    },
+    SubmitNewFolder,
+    CancelNewFolder,
 }

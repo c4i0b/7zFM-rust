@@ -3,7 +3,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{App, Command, DialogKind, FsEntry, Op, OpOutcome, SortKey};
 use sevenz_fm_core::OverwriteMode;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -3126,4 +3126,775 @@ fn an_overwrite_retry_keeps_the_password_and_never_shows_it() {
     assert!(!status.contains("secret"), "{status}");
     let error = harness.state().error.clone().unwrap_or_default();
     assert!(!error.contains("secret"), "{error}");
+}
+
+struct TempTree(PathBuf);
+
+impl TempTree {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("sevenz-fm-ui-{name}"));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create temp dir");
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempTree {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn real_panel_app(src: &Path, dest: &Path) -> App {
+    let mut app = App::new(None);
+    app.panels[0].path = src.display().to_string();
+    app.panels[0].address_input = src.display().to_string();
+    app.panels[1].path = dest.display().to_string();
+    app.panels[1].address_input = dest.display().to_string();
+    app
+}
+
+fn wait_panel_ready(harness: &mut Harness<'static, App>, index: usize) {
+    wait_for(harness, |app| {
+        app.panels[index].listed_once && app.panels[index].list_rx.is_none()
+    });
+}
+
+fn press_key(harness: &mut Harness<'static, App>, key: egui::Key) {
+    harness.key_down(key);
+    harness.key_up(key);
+    harness.run();
+}
+
+fn copy_fixture(name: &str, conflict: bool) -> (TempTree, PathBuf, PathBuf, Harness<'static, App>) {
+    let root = TempTree::new(name);
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(&src).expect("src dir");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    std::fs::write(src.join("alpha.txt"), "incoming\n").expect("source file");
+    if conflict {
+        std::fs::write(dest.join("alpha.txt"), "existing\n").expect("dest file");
+    }
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::F5);
+    harness.root().get_by_label("OK").click();
+    (root, src, dest, harness)
+}
+
+fn read_file(path: &Path) -> String {
+    std::fs::read_to_string(path).expect("read file")
+}
+
+#[test]
+fn copy_dialog_prefills_the_other_panel_and_copies_the_selection() {
+    let root = TempTree::new("copy-flow");
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(&src).expect("src dir");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    std::fs::write(src.join("alpha.txt"), "copied\n").expect("source file");
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::F5);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCopy { panel: 0 })
+    );
+    assert!(harness.state().copy_prompt.open);
+    assert_eq!(harness.state().copy_prompt.dest, dest.display().to_string());
+    assert!(harness.state().copy_prompt.info.contains("alpha.txt"));
+    assert!(harness.state().copy_prompt.info.contains("Folders: 0"));
+    assert!(harness.state().copy_prompt.info.contains("Files: 1"));
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("copied"));
+    assert_eq!(read_file(&dest.join("alpha.txt")), "copied\n");
+    assert_eq!(read_file(&src.join("alpha.txt")), "copied\n");
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn move_removes_the_source_and_lands_the_destination() {
+    let root = TempTree::new("move-flow");
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(&src).expect("src dir");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    std::fs::write(src.join("alpha.txt"), "moved\n").expect("source file");
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::F6);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestMove { panel: 0 })
+    );
+    assert!(harness.state().copy_prompt.move_mode);
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("moved"));
+    assert!(!src.join("alpha.txt").exists());
+    assert_eq!(read_file(&dest.join("alpha.txt")), "moved\n");
+}
+
+#[test]
+fn copy_overwrite_yes_replaces_the_existing_file() {
+    let (_root, _src, dest, mut harness) = copy_fixture("copy-overwrite-yes", true);
+    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+    let window = harness.root().get_by_label("Confirm File Replace");
+    window.get_by_label_contains("Destination folder already contains processed file.");
+    window.get_by_label_contains("Would you like to replace the existing file");
+    window.get_by_label_contains("existing");
+    for label in [
+        "Yes",
+        "Yes to All",
+        "Auto Rename",
+        "No",
+        "No to All",
+        "Cancel",
+    ] {
+        assert!(
+            window.query_by_label(label).is_some(),
+            "missing upstream choice {label}"
+        );
+    }
+    harness.root().get_by_label("Yes").click();
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("copied"));
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SubmitFileOverwrite {
+            choice: sevenz_fm::FileOverwrite::Yes
+        })
+    );
+    assert_eq!(read_file(&dest.join("alpha.txt")), "incoming\n");
+    assert!(!harness.state().file_overwrite_prompt.open);
+}
+
+#[test]
+fn copy_overwrite_no_keeps_the_existing_file() {
+    let (_root, _src, dest, mut harness) = copy_fixture("copy-overwrite-no", true);
+    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+    harness.root().get_by_label("No").click();
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("copied"));
+    assert_eq!(read_file(&dest.join("alpha.txt")), "existing\n");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SubmitFileOverwrite {
+            choice: sevenz_fm::FileOverwrite::No
+        })
+    );
+}
+
+#[test]
+fn copy_overwrite_auto_rename_keeps_the_existing_and_renames_the_new_file() {
+    let (_root, _src, dest, mut harness) = copy_fixture("copy-overwrite-rename", true);
+    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+    harness.root().get_by_label("Auto Rename").click();
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("copied"));
+    assert_eq!(read_file(&dest.join("alpha.txt")), "existing\n");
+    assert_eq!(read_file(&dest.join("alpha_1.txt")), "incoming\n");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SubmitFileOverwrite {
+            choice: sevenz_fm::FileOverwrite::AutoRename
+        })
+    );
+}
+
+#[test]
+fn copy_overwrite_cancel_stops_without_replacing_the_file() {
+    let (_root, _src, dest, mut harness) = copy_fixture("copy-overwrite-cancel", true);
+    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+    harness
+        .root()
+        .get_by_label("Confirm File Replace")
+        .get_by_label("Cancel")
+        .click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("cancelled")
+    });
+    assert_eq!(read_file(&dest.join("alpha.txt")), "existing\n");
+    assert!(!harness.state().file_overwrite_prompt.open);
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn delete_key_confirms_and_removes_the_selected_file() {
+    let root = TempTree::new("delete-file");
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(&src).expect("src dir");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    std::fs::write(src.join("alpha.txt"), "delete me\n").expect("file");
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::Delete);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestDelete { panel: 0 })
+    );
+    assert!(harness.state().delete_prompt.open);
+    let window = harness.root().get_by_label("Confirm File Delete");
+    window.get_by_label_contains("Are you sure you want to delete 'alpha.txt'?");
+    harness.root().get_by_label("Yes").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::ConfirmDelete)
+    );
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("deleted"));
+    assert!(!src.join("alpha.txt").exists());
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn delete_on_a_directory_removes_its_tree() {
+    let root = TempTree::new("delete-tree");
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(src.join("sub/nested")).expect("tree");
+    std::fs::write(src.join("sub/nested/beta.txt"), "data\n").expect("file");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    harness.root().get_by_label("sub").click();
+    harness.run();
+    press_key(&mut harness, egui::Key::Delete);
+    let window = harness.root().get_by_label("Confirm Folder Delete");
+    window.get_by_label_contains("delete the folder 'sub/' and all its contents");
+    harness.root().get_by_label("Yes").click();
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("deleted"));
+    assert!(!src.join("sub").exists());
+}
+
+#[test]
+fn multi_selection_delete_confirms_the_count_and_removes_every_item() {
+    let root = TempTree::new("delete-many");
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(&src).expect("src dir");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    std::fs::write(src.join("alpha.txt"), "a\n").expect("a");
+    std::fs::write(src.join("beta.txt"), "b\n").expect("b");
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "beta.txt".to_owned(),
+        ctrl: true,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::Delete);
+    let window = harness.root().get_by_label("Confirm Multiple File Delete");
+    window.get_by_label_contains("Are you sure you want to delete these 2 items?");
+    harness.root().get_by_label("Yes").click();
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("deleted"));
+    assert!(!src.join("alpha.txt").exists());
+    assert!(!src.join("beta.txt").exists());
+}
+
+#[test]
+fn delete_cancel_keeps_the_file() {
+    let root = TempTree::new("delete-cancel");
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(&src).expect("src dir");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    std::fs::write(src.join("alpha.txt"), "keep\n").expect("file");
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::Delete);
+    harness.root().get_by_label("No").click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::CancelDelete));
+    assert!(!harness.state().delete_prompt.open);
+    assert!(src.join("alpha.txt").exists());
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn alt_enter_opens_properties_with_the_real_file_fields() {
+    let root = TempTree::new("info-fields");
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(&src).expect("src dir");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    std::fs::write(src.join("alpha.txt"), "12345").expect("file");
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::ALT, egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::ShowInfo { panel: 0 })
+    );
+    wait_for(&mut harness, |app| app.info_dialog.open);
+    let rows = &harness.state().info_dialog.rows;
+    assert!(rows.contains(&("Name".to_owned(), "alpha.txt".to_owned())));
+    assert!(rows.contains(&(
+        "Path".to_owned(),
+        src.join("alpha.txt").display().to_string()
+    )));
+    assert!(rows.contains(&("Type".to_owned(), "File".to_owned())));
+    assert!(rows.contains(&("Size".to_owned(), "5".to_owned())));
+    assert!(rows.contains(&("Attributes".to_owned(), "A".to_owned())));
+    assert!(rows.iter().any(|(label, _)| label == "Modified"));
+    harness.root().get_by_label("Close").click();
+    harness.run();
+    assert!(!harness.state().info_dialog.open);
+}
+
+#[test]
+fn info_on_an_archive_entry_shows_the_listing_fields() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.state_mut().dispatch(Command::ShowInfo { panel: 0 });
+    harness.run();
+    assert!(harness.state().info_dialog.open);
+    let rows = &harness.state().info_dialog.rows;
+    assert!(rows.contains(&("Name".to_owned(), "hello.txt".to_owned())));
+    assert!(rows.contains(&("Path".to_owned(), "/fake/root/arc.7z/hello.txt".to_owned())));
+    assert!(rows.contains(&("Size".to_owned(), "23".to_owned())));
+    assert!(rows.contains(&("Attributes".to_owned(), "A".to_owned())));
+    assert!(rows.contains(&("Modified".to_owned(), "2026-12-08 10:00:00".to_owned())));
+    harness.root().get_by_label("Close").click();
+    harness.run();
+}
+
+#[test]
+fn new_folder_key_creates_the_named_folder() {
+    let root = TempTree::new("new-folder");
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(&src).expect("src dir");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    press_key(&mut harness, egui::Key::F7);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenNewFolder { panel: 0 })
+    );
+    let window = harness.root().get_by_label("Create Folder");
+    window.get_by_label_contains("Folder name:");
+    assert_eq!(harness.state().new_folder.name, "New Folder");
+    harness.state_mut().new_folder.name = "created".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("created folder")
+    });
+    assert!(src.join("created").is_dir());
+    assert!(!harness.state().new_folder.open);
+}
+
+#[test]
+fn new_folder_rejects_invalid_names_visibly() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness
+        .state_mut()
+        .dispatch(Command::OpenNewFolder { panel: 0 });
+    harness.state_mut().new_folder.name = "a/b".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    harness.root().get_by_label_contains("invalid folder name");
+    assert!(harness.state().new_folder.open);
+}
+
+#[test]
+fn copy_dialog_browse_sets_the_destination() {
+    let mut app = panel_app();
+    app.dialogs = Arc::new(|kind| match kind {
+        DialogKind::CopyDestination => Some(vec![PathBuf::from("/fake/target")]),
+        _ => None,
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::F5);
+    harness.root().get_by_label("...").click();
+    wait_for(&mut harness, |app| {
+        app.last_command()
+            == Some(&Command::SetCopyDestination {
+                path: "/fake/target".to_owned(),
+            })
+    });
+    assert_eq!(harness.state().copy_prompt.dest, "/fake/target");
+}
+
+#[test]
+fn a_failed_file_operation_lands_in_the_error_banner() {
+    let mut app = panel_app();
+    app.fs_ops = Arc::new(|_op, _control| {
+        Err(io::Error::other(
+            "cannot delete /fake/root/alpha.txt: Permission denied (os error 13)",
+        ))
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestDelete { panel: 0 });
+    harness.run();
+    harness.root().get_by_label("Yes").click();
+    wait_for(&mut harness, |app| app.error.is_some());
+    assert_eq!(
+        harness.state().error.as_deref(),
+        Some("cannot delete /fake/root/alpha.txt: Permission denied (os error 13)")
+    );
+    assert!(harness.state().status.is_none());
+    harness
+        .root()
+        .get_by_label_contains("Permission denied (os error 13)");
+}
+
+#[test]
+fn a_missing_source_lands_in_the_error_banner() {
+    let root = TempTree::new("delete-missing");
+    let src = root.path().join("src");
+    let dest = root.path().join("dest");
+    std::fs::create_dir_all(&src).expect("src dir");
+    std::fs::create_dir_all(&dest).expect("dest dir");
+    std::fs::write(src.join("alpha.txt"), "gone\n").expect("file");
+    let mut harness = state_harness(real_panel_app(&src, &dest));
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    wait_panel_ready(&mut harness, 1);
+    single_panel(&mut harness);
+    harness.run();
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    assert!(
+        !harness.state().panels[0].selected.is_empty(),
+        "row must be selected before delete"
+    );
+    std::fs::remove_file(src.join("alpha.txt")).expect("remove behind the panel");
+    press_key(&mut harness, egui::Key::Delete);
+    assert!(
+        harness.state().delete_prompt.open,
+        "delete prompt must open"
+    );
+    harness.root().get_by_label("Yes").click();
+    wait_for(&mut harness, |app| app.error.is_some());
+    let error = harness.state().error.clone().expect("error expected");
+    assert!(error.contains("alpha.txt"), "{error}");
+    assert!(harness.state().status.is_none());
+    assert!(
+        harness
+            .root()
+            .query_all_by_label_contains("alpha.txt")
+            .count()
+            >= 1
+    );
+}
+
+#[test]
+fn a_second_file_operation_while_one_runs_is_rejected_and_the_first_lands() {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let mut app = panel_app();
+    app.fs_ops = Arc::new(move |_op, _control| {
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestDelete { panel: 0 });
+    harness.run();
+    harness.root().get_by_label("Yes").click();
+    harness.run();
+    assert_eq!(harness.state().status.as_deref(), Some("deleting 1 items"));
+    harness
+        .state_mut()
+        .dispatch(Command::RequestDelete { panel: 0 });
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("a file operation is already running");
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("deleted"));
+}
+
+#[test]
+fn cancelling_a_file_operation_reports_cancelled_and_frees_the_slot() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let flag = cancelled.clone();
+    let mut app = panel_app();
+    app.fs_ops = Arc::new(move |_op, control| {
+        loop {
+            if control.cancel_requested() {
+                flag.store(true, Ordering::SeqCst);
+                return Ok(OpOutcome::Cancelled);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestDelete { panel: 0 });
+    harness.run();
+    harness.root().get_by_label("Yes").click();
+    harness.run();
+    let progress = harness.root().get_by_label("Progress");
+    progress.get_by_label("Cancel").click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("cancelled")
+    });
+    assert!(cancelled.load(Ordering::SeqCst));
+    assert!(harness.state().error.is_none());
+    assert!(harness.root().query_by_label("Progress").is_none());
+}
+
+#[test]
+fn panel_operation_commands_open_their_dialogs() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+
+    harness
+        .state_mut()
+        .dispatch(Command::RequestCopy { panel: 0 });
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCopy { panel: 0 })
+    );
+    assert!(harness.state().copy_prompt.open);
+    assert_eq!(harness.state().copy_prompt.dest, "/fake/other");
+    harness.state_mut().dispatch(Command::CancelCopy);
+    assert!(!harness.state().copy_prompt.open);
+
+    harness
+        .state_mut()
+        .dispatch(Command::RequestMove { panel: 0 });
+    harness.run();
+    assert!(harness.state().copy_prompt.open);
+    assert!(harness.state().copy_prompt.move_mode);
+    harness.state_mut().dispatch(Command::CancelCopy);
+    assert!(!harness.state().copy_prompt.open);
+
+    harness
+        .state_mut()
+        .dispatch(Command::OpenNewFolder { panel: 0 });
+    harness.state_mut().dispatch(Command::CancelNewFolder);
+    assert!(!harness.state().new_folder.open);
+
+    harness
+        .state_mut()
+        .dispatch(Command::RequestDelete { panel: 0 });
+    assert!(harness.state().delete_prompt.open);
+    assert_eq!(harness.state().delete_prompt.title, "Confirm File Delete");
+    harness.state_mut().dispatch(Command::CancelDelete);
+    assert!(!harness.state().delete_prompt.open);
+}
+
+#[test]
+fn f5_f6_f7_and_delete_accelerators_open_their_dialogs() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+
+    press_key(&mut harness, egui::Key::F5);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCopy { panel: 0 })
+    );
+    harness.state_mut().dispatch(Command::CancelCopy);
+
+    press_key(&mut harness, egui::Key::F6);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestMove { panel: 0 })
+    );
+    harness.state_mut().dispatch(Command::CancelCopy);
+
+    press_key(&mut harness, egui::Key::F7);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenNewFolder { panel: 0 })
+    );
+    harness.state_mut().dispatch(Command::CancelNewFolder);
+
+    press_key(&mut harness, egui::Key::Delete);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestDelete { panel: 0 })
+    );
+    harness.state_mut().dispatch(Command::CancelDelete);
+}
+
+#[test]
+fn toolbar_and_file_menu_file_operations_dispatch_for_the_focused_panel() {
+    let mut harness = Harness::builder()
+        .with_size([900.0, 400.0])
+        .with_max_steps(16)
+        .build_ui_state(|ui, app: &mut App| app.render(ui), panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+
+    harness.root().get_by_label("Copy").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCopy { panel: 0 })
+    );
+    harness.state_mut().dispatch(Command::CancelCopy);
+
+    harness.root().get_by_label("Move").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestMove { panel: 0 })
+    );
+    harness.state_mut().dispatch(Command::CancelCopy);
+
+    harness.root().get_by_label("Delete").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestDelete { panel: 0 })
+    );
+    harness.state_mut().dispatch(Command::CancelDelete);
+
+    harness.root().get_by_label("File").click();
+    harness.run();
+    harness.root().get_by_label("Copy To…").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCopy { panel: 0 })
+    );
 }

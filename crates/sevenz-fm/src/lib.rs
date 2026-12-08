@@ -13,6 +13,7 @@ mod panel;
 
 pub use command::{Command, DialogKind};
 pub use panel::{FsEntry, FsListerProvider, Panel, SortKey};
+pub use sevenz_fm_core::{ConflictInfo, FileInfo, FileOverwrite};
 
 pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
 pub const ICON_EXTRACT: &[u8] = include_bytes!("assets/extract2.rgba");
@@ -88,6 +89,112 @@ impl fmt::Debug for Op {
 pub type DialogsProvider = Arc<dyn Fn(DialogKind) -> Option<Vec<PathBuf>> + Send + Sync>;
 pub type ListerProvider =
     Arc<dyn Fn(String, Option<String>) -> io::Result<Vec<Entry>> + Send + Sync>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FsOp {
+    Copy {
+        sources: Vec<String>,
+        dest: String,
+        move_mode: bool,
+    },
+    Delete {
+        paths: Vec<String>,
+    },
+    CreateFolder {
+        path: String,
+    },
+}
+
+#[derive(Debug)]
+pub enum FsOpEvent {
+    Progress(String),
+    Conflict(ConflictInfo),
+    Finished(io::Result<OpOutcome>),
+}
+
+pub struct FsOpControl {
+    events: mpsc::Sender<FsOpEvent>,
+    answers: mpsc::Receiver<FileOverwrite>,
+    cancel: mpsc::Receiver<()>,
+    ctx: Option<egui::Context>,
+}
+
+impl FsOpControl {
+    pub fn progress(&self, line: impl Into<String>) {
+        let _ = self.events.send(FsOpEvent::Progress(line.into()));
+        notify(&self.ctx);
+    }
+
+    pub fn ask(&self, info: &ConflictInfo) -> FileOverwrite {
+        let _ = self.events.send(FsOpEvent::Conflict(info.clone()));
+        notify(&self.ctx);
+        loop {
+            if self.cancel.try_recv().is_ok() {
+                return FileOverwrite::Cancel;
+            }
+            match self.answers.recv_timeout(Duration::from_millis(20)) {
+                Ok(choice) => return choice,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return FileOverwrite::Cancel,
+            }
+        }
+    }
+
+    pub fn cancel_requested(&self) -> bool {
+        self.cancel.try_recv().is_ok()
+    }
+}
+
+pub type FsOpsProvider = Arc<dyn Fn(FsOp, FsOpControl) -> io::Result<OpOutcome> + Send + Sync>;
+
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct CopyPrompt {
+    pub open: bool,
+    pub move_mode: bool,
+    pub panel: usize,
+    pub sources: Vec<String>,
+    pub dest: String,
+    pub info: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct FileOverwritePrompt {
+    pub open: bool,
+    pub question: Option<ConflictInfo>,
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct DeletePrompt {
+    pub open: bool,
+    pub panel: usize,
+    pub paths: Vec<String>,
+    pub title: String,
+    pub message: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct InfoDialog {
+    pub open: bool,
+    pub title: String,
+    pub rows: Vec<(String, String)>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct NewFolderDialog {
+    pub open: bool,
+    pub panel: usize,
+    pub name: String,
+}
+
+impl Default for NewFolderDialog {
+    fn default() -> Self {
+        Self {
+            open: false,
+            panel: 0,
+            name: "New Folder".to_owned(),
+        }
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct NestedSource {
@@ -178,7 +285,7 @@ pub type OpRunnerProvider = Arc<dyn Fn(Op, OpControl) -> io::Result<OpOutcome> +
 fn real_dialogs() -> DialogsProvider {
     Arc::new(|kind: DialogKind| match kind {
         DialogKind::OpenArchive => rfd::FileDialog::new().pick_file().map(|p| vec![p]),
-        DialogKind::ExtractDestination | DialogKind::AddFolder => {
+        DialogKind::ExtractDestination | DialogKind::AddFolder | DialogKind::CopyDestination => {
             rfd::FileDialog::new().pick_folder().map(|p| vec![p])
         }
         DialogKind::AddArchivePath => rfd::FileDialog::new()
@@ -312,6 +419,49 @@ fn real_op_runner() -> OpRunnerProvider {
                 }
                 None => std::thread::sleep(Duration::from_millis(10)),
             }
+        }
+    })
+}
+
+fn fs_outcome(outcome: sevenz_fm_core::FileOpOutcome) -> OpOutcome {
+    match outcome {
+        sevenz_fm_core::FileOpOutcome::Completed => OpOutcome::Completed,
+        sevenz_fm_core::FileOpOutcome::Cancelled => OpOutcome::Cancelled,
+    }
+}
+
+fn real_fs_ops() -> FsOpsProvider {
+    Arc::new(|op: FsOp, control: FsOpControl| match op {
+        FsOp::Copy {
+            sources,
+            dest,
+            move_mode,
+        } => {
+            let request = sevenz_fm_core::CopyRequest {
+                sources: sources.iter().map(PathBuf::from).collect(),
+                dest: PathBuf::from(dest),
+                move_mode,
+            };
+            let outcome = sevenz_fm_core::copy_items(
+                &request,
+                &mut |line| control.progress(line),
+                &mut |info| control.ask(info),
+                &mut || control.cancel_requested(),
+            )?;
+            Ok(fs_outcome(outcome))
+        }
+        FsOp::Delete { paths } => {
+            let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+            let outcome = sevenz_fm_core::delete_items(
+                &paths,
+                &mut |line| control.progress(line),
+                &mut || control.cancel_requested(),
+            )?;
+            Ok(fs_outcome(outcome))
+        }
+        FsOp::CreateFolder { path } => {
+            sevenz_fm_core::create_folder(Path::new(&path))?;
+            Ok(OpOutcome::Completed)
         }
     })
 }
@@ -453,6 +603,50 @@ impl RunningOp {
     }
 }
 
+struct RunningFsOp {
+    description: String,
+    lines: Vec<String>,
+    worker: &'static str,
+    rx: mpsc::Receiver<FsOpEvent>,
+    cancel_tx: mpsc::Sender<()>,
+    answer_tx: mpsc::Sender<FileOverwrite>,
+    done_status: String,
+}
+
+enum FsPump {
+    Idle,
+    Conflict(ConflictInfo),
+    Finished(io::Result<OpOutcome>),
+}
+
+impl RunningFsOp {
+    fn request_cancel(&self) {
+        let _ = self.cancel_tx.send(());
+    }
+
+    fn answer(&self, choice: FileOverwrite) {
+        let _ = self.answer_tx.send(choice);
+    }
+
+    fn pump(&mut self) -> FsPump {
+        loop {
+            match self.rx.try_recv() {
+                Ok(FsOpEvent::Progress(line)) => {
+                    self.lines.push(line);
+                    let excess = self.lines.len().saturating_sub(PROGRESS_LINES);
+                    self.lines.drain(..excess);
+                }
+                Ok(FsOpEvent::Conflict(info)) => return FsPump::Conflict(info),
+                Ok(FsOpEvent::Finished(result)) => return FsPump::Finished(result),
+                Err(mpsc::TryRecvError::Empty) => return FsPump::Idle,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    return FsPump::Finished(Err(io::Error::other(self.worker)));
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct AddDialog {
     pub open: bool,
@@ -585,17 +779,25 @@ pub struct App {
     pub add: AddDialog,
     pub password_prompt: PasswordPrompt,
     pub overwrite_prompt: OverwritePrompt,
+    pub copy_prompt: CopyPrompt,
+    pub file_overwrite_prompt: FileOverwritePrompt,
+    pub delete_prompt: DeletePrompt,
+    pub info_dialog: InfoDialog,
+    pub new_folder: NewFolderDialog,
     pub dialog_pending: Option<DialogKind>,
     pub dialogs: DialogsProvider,
     pub lister: ListerProvider,
     pub fs_lister: FsListerProvider,
+    pub fs_ops: FsOpsProvider,
     pub mount: MountProvider,
     pub op_runner: OpRunnerProvider,
     dialog_rx: Option<mpsc::Receiver<(DialogKind, Option<Vec<PathBuf>>)>>,
     list_rx: Option<mpsc::Receiver<io::Result<Vec<Entry>>>>,
+    info_rx: Option<mpsc::Receiver<io::Result<FileInfo>>>,
     extract_op: Option<RunningOp>,
     add_op: Option<RunningOp>,
     test_op: Option<RunningOp>,
+    fs_op: Option<RunningFsOp>,
     dispatched: Option<Command>,
     ctx: Option<egui::Context>,
     pending_open: Option<String>,
@@ -627,17 +829,25 @@ impl App {
             add: AddDialog::default(),
             password_prompt: PasswordPrompt::default(),
             overwrite_prompt: OverwritePrompt::default(),
+            copy_prompt: CopyPrompt::default(),
+            file_overwrite_prompt: FileOverwritePrompt::default(),
+            delete_prompt: DeletePrompt::default(),
+            info_dialog: InfoDialog::default(),
+            new_folder: NewFolderDialog::default(),
             dialog_pending: None,
             dialogs: real_dialogs(),
             lister: real_lister(),
             fs_lister: panel::real_fs_lister(),
+            fs_ops: real_fs_ops(),
             mount: real_mount(),
             op_runner: real_op_runner(),
             dialog_rx: None,
             list_rx: None,
+            info_rx: None,
             extract_op: None,
             add_op: None,
             test_op: None,
+            fs_op: None,
             dispatched: None,
             ctx: None,
             pending_open: None,
@@ -696,6 +906,9 @@ impl App {
                 if let Some(op) = &self.test_op {
                     op.request_cancel();
                 }
+                if let Some(op) = &self.fs_op {
+                    op.request_cancel();
+                }
             }
             Command::RequestTest => self.request_test(),
             Command::SubmitPassword => self.submit_password(),
@@ -740,6 +953,30 @@ impl App {
                 if self.panels[panel].tree.toggle(&path) {
                     self.request_tree_children(panel, &path);
                 }
+            }
+            Command::RequestCopy { panel } => self.request_copy(panel, false),
+            Command::RequestMove { panel } => self.request_copy(panel, true),
+            Command::SetCopyDestination { path } => self.copy_prompt.dest = path,
+            Command::SubmitCopy => self.submit_copy(),
+            Command::CancelCopy => {
+                self.copy_prompt.open = false;
+                self.error = None;
+            }
+            Command::SubmitFileOverwrite { choice } => self.submit_file_overwrite(choice),
+            Command::RequestDelete { panel } => self.request_delete(panel),
+            Command::ConfirmDelete => self.confirm_delete(),
+            Command::CancelDelete => {
+                self.delete_prompt = DeletePrompt::default();
+                self.error = None;
+                self.idle_status();
+            }
+            Command::ShowInfo { panel } => self.show_info(panel),
+            Command::CloseInfo => self.info_dialog = InfoDialog::default(),
+            Command::OpenNewFolder { panel } => self.request_new_folder(panel),
+            Command::SubmitNewFolder => self.submit_new_folder(),
+            Command::CancelNewFolder => {
+                self.new_folder.open = false;
+                self.error = None;
             }
         }
     }
@@ -1132,6 +1369,458 @@ impl App {
         ));
     }
 
+    fn operated_names(&self, panel: usize) -> Vec<String> {
+        let panel = &self.panels[panel];
+        if panel.selected.is_empty() {
+            panel
+                .focused_row
+                .iter()
+                .filter(|name| *name != panel::PARENT_NAME)
+                .cloned()
+                .collect()
+        } else {
+            panel
+                .selected
+                .iter()
+                .filter(|name| *name != panel::PARENT_NAME)
+                .cloned()
+                .collect()
+        }
+    }
+
+    fn request_copy(&mut self, panel: usize, move_mode: bool) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some("copy is not supported inside an archive".to_owned());
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some("a listing is already running".to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some("a file operation is already running".to_owned());
+            return;
+        }
+        let sources = self.operated_names(panel);
+        if sources.is_empty() {
+            self.error = Some("nothing selected".to_owned());
+            return;
+        }
+        let dest_panel = if self.panel_count == 1 {
+            panel
+        } else {
+            1 - panel
+        };
+        if !self.panels[dest_panel].archives.is_empty() {
+            self.error = Some("copying into an archive is not supported".to_owned());
+            return;
+        }
+        let dest = self.panels[dest_panel].path.clone();
+        let info = self.copy_info(panel, &sources);
+        self.error = None;
+        self.copy_prompt = CopyPrompt {
+            open: true,
+            move_mode,
+            panel,
+            sources,
+            dest,
+            info,
+        };
+    }
+
+    fn copy_info(&self, panel: usize, sources: &[String]) -> String {
+        let entries = &self.panels[panel].entries;
+        let mut folders = 0usize;
+        let mut files = 0usize;
+        let mut size = 0u64;
+        let mut size_known = true;
+        for name in sources {
+            let Some(entry) = entries.iter().find(|entry| &entry.name == name) else {
+                continue;
+            };
+            if entry.is_dir {
+                folders += 1;
+            } else {
+                files += 1;
+                match entry.size {
+                    Some(entry_size) => size += entry_size,
+                    None => size_known = false,
+                }
+            }
+        }
+        let mut info = format!("Folders: {folders}\nFiles: {files}");
+        if files > 0 && size_known {
+            info.push_str(&format!("\nSize: {size}"));
+        }
+        info.push_str(&format!("\n\n{}", self.panels[panel].path));
+        for name in sources {
+            info.push_str("\n  ");
+            info.push_str(name);
+            if entries
+                .iter()
+                .any(|entry| &entry.name == name && entry.is_dir)
+            {
+                info.push('/');
+            }
+        }
+        info
+    }
+
+    fn submit_copy(&mut self) {
+        let prompt = self.copy_prompt.clone();
+        if prompt.dest.trim().is_empty() {
+            self.error = Some("choose a destination first".to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some("a file operation is already running".to_owned());
+            return;
+        }
+        let panel = &self.panels[prompt.panel];
+        let sources: Vec<String> = prompt
+            .sources
+            .iter()
+            .filter(|name| *name != panel::PARENT_NAME)
+            .map(|name| panel::child_path(&panel.path, name))
+            .collect();
+        if sources.is_empty() {
+            self.error = Some("nothing selected".to_owned());
+            return;
+        }
+        self.error = None;
+        self.copy_prompt.open = false;
+        let count = sources.len();
+        let description = if prompt.move_mode {
+            format!("moving {count} items")
+        } else {
+            format!("copying {count} items")
+        };
+        let done_status = if prompt.move_mode { "moved" } else { "copied" };
+        self.status = Some(description.clone());
+        let op = FsOp::Copy {
+            sources,
+            dest: prompt.dest,
+            move_mode: prompt.move_mode,
+        };
+        self.fs_op = Some(self.spawn_fs_op(
+            op,
+            description,
+            done_status.to_owned(),
+            "file operation worker died without reporting",
+        ));
+    }
+
+    fn submit_file_overwrite(&mut self, choice: FileOverwrite) {
+        if let Some(op) = &self.fs_op {
+            op.answer(choice);
+        }
+        self.file_overwrite_prompt = FileOverwritePrompt::default();
+    }
+
+    fn request_delete(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some("delete is not supported inside an archive".to_owned());
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some("a listing is already running".to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some("a file operation is already running".to_owned());
+            return;
+        }
+        let names = self.operated_names(panel);
+        if names.is_empty() {
+            self.error = Some("nothing selected".to_owned());
+            return;
+        }
+        let paths: Vec<String> = names
+            .iter()
+            .map(|name| panel::child_path(&self.panels[panel].path, name))
+            .collect();
+        let entries = &self.panels[panel].entries;
+        let is_dir = |name: &String| {
+            entries
+                .iter()
+                .any(|entry| &entry.name == name && entry.is_dir)
+        };
+        let (title, message) = if names.len() == 1 {
+            let name = &names[0];
+            if is_dir(name) {
+                (
+                    "Confirm Folder Delete",
+                    format!(
+                        "Are you sure you want to delete the folder '{name}/' and all its contents?"
+                    ),
+                )
+            } else {
+                (
+                    "Confirm File Delete",
+                    format!("Are you sure you want to delete '{name}'?"),
+                )
+            }
+        } else {
+            (
+                "Confirm Multiple File Delete",
+                format!(
+                    "Are you sure you want to delete these {} items?",
+                    names.len()
+                ),
+            )
+        };
+        self.error = None;
+        self.delete_prompt = DeletePrompt {
+            open: true,
+            panel,
+            paths,
+            title: title.to_owned(),
+            message,
+        };
+    }
+
+    fn confirm_delete(&mut self) {
+        let prompt = std::mem::take(&mut self.delete_prompt);
+        if self.fs_op.is_some() {
+            self.error = Some("a file operation is already running".to_owned());
+            return;
+        }
+        self.error = None;
+        let count = prompt.paths.len();
+        let description = format!("deleting {count} items");
+        self.status = Some(description.clone());
+        let op = FsOp::Delete {
+            paths: prompt.paths,
+        };
+        self.fs_op = Some(self.spawn_fs_op(
+            op,
+            description,
+            "deleted".to_owned(),
+            "file operation worker died without reporting",
+        ));
+    }
+
+    fn info_target(&self, panel: usize) -> Option<String> {
+        let panel = &self.panels[panel];
+        if panel.selected.is_empty() {
+            panel
+                .focused_row
+                .clone()
+                .filter(|name| name != panel::PARENT_NAME)
+        } else if panel.selected.len() == 1 {
+            panel.selected.iter().next().cloned()
+        } else {
+            None
+        }
+    }
+
+    fn show_info(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        let Some(name) = self.info_target(panel) else {
+            self.error = Some("select one item".to_owned());
+            return;
+        };
+        if let Some(frame) = self.panels[panel].archives.last() {
+            let entry_path = if frame.inner.is_empty() {
+                name.clone()
+            } else {
+                format!("{}/{}", frame.inner, name)
+            };
+            let entry = frame.entries.iter().find(|entry| entry.path == entry_path);
+            let full_path = panel::child_path(&self.panels[panel].path, &name);
+            let rows = match entry {
+                Some(entry) => archive_info_rows(&full_path, &name, entry),
+                None => vec![
+                    ("Name".to_owned(), name.clone()),
+                    ("Path".to_owned(), full_path),
+                ],
+            };
+            self.error = None;
+            self.info_dialog = InfoDialog {
+                open: true,
+                title: "Properties".to_owned(),
+                rows,
+            };
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some("a listing is already running".to_owned());
+            return;
+        }
+        if self.info_rx.is_some() {
+            self.error = Some("a properties request is already running".to_owned());
+            return;
+        }
+        self.error = None;
+        let path = panel::child_path(&self.panels[panel].path, &name);
+        let (tx, rx) = mpsc::channel();
+        self.info_rx = Some(rx);
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let result = sevenz_fm_core::file_info(Path::new(&path));
+            let _ = tx.send(result);
+            notify(&ctx);
+        });
+    }
+
+    fn request_new_folder(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some("creating a folder is not supported inside an archive".to_owned());
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some("a listing is already running".to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some("a file operation is already running".to_owned());
+            return;
+        }
+        self.error = None;
+        self.new_folder = NewFolderDialog {
+            open: true,
+            panel,
+            name: "New Folder".to_owned(),
+        };
+    }
+
+    fn submit_new_folder(&mut self) {
+        let name = self.new_folder.name.trim().to_owned();
+        if name.is_empty() {
+            self.error = Some("enter a folder name".to_owned());
+            return;
+        }
+        if name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+            self.error = Some("invalid folder name".to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some("a file operation is already running".to_owned());
+            return;
+        }
+        let path = panel::child_path(&self.panels[self.new_folder.panel].path, &name);
+        self.new_folder.open = false;
+        self.error = None;
+        self.status = Some("creating folder".to_owned());
+        let op = FsOp::CreateFolder { path };
+        self.fs_op = Some(self.spawn_fs_op(
+            op,
+            "creating folder".to_owned(),
+            "created folder".to_owned(),
+            "file operation worker died without reporting",
+        ));
+    }
+
+    fn spawn_fs_op(
+        &mut self,
+        op: FsOp,
+        description: String,
+        done_status: String,
+        worker: &'static str,
+    ) -> RunningFsOp {
+        let (event_tx, event_rx) = mpsc::channel();
+        let (cancel_tx, cancel_rx) = mpsc::channel();
+        let (answer_tx, answer_rx) = mpsc::channel();
+        let ops = self.fs_ops.clone();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let control = FsOpControl {
+                events: event_tx.clone(),
+                answers: answer_rx,
+                cancel: cancel_rx,
+                ctx: ctx.clone(),
+            };
+            let result = ops(op, control);
+            let _ = event_tx.send(FsOpEvent::Finished(result));
+            notify(&ctx);
+        });
+        RunningFsOp {
+            description,
+            lines: Vec::new(),
+            worker,
+            rx: event_rx,
+            cancel_tx,
+            answer_tx,
+            done_status,
+        }
+    }
+
+    fn refresh_panels(&mut self) {
+        for index in 0..self.panel_count {
+            let panel = &self.panels[index];
+            if panel.list_rx.is_none() && panel.archives.is_empty() {
+                let path = panel.path.clone();
+                self.begin_panel_listing(index, &path);
+            }
+        }
+    }
+
+    fn drain_fs_op(&mut self) {
+        let Some(op) = self.fs_op.as_mut() else {
+            return;
+        };
+        match op.pump() {
+            FsPump::Idle => {}
+            FsPump::Conflict(question) => {
+                self.file_overwrite_prompt = FileOverwritePrompt {
+                    open: true,
+                    question: Some(question),
+                };
+            }
+            FsPump::Finished(result) => {
+                let Some(op) = self.fs_op.take() else {
+                    return;
+                };
+                self.file_overwrite_prompt = FileOverwritePrompt::default();
+                match result {
+                    Ok(OpOutcome::Completed) => {
+                        self.status = Some(op.done_status);
+                        self.error = None;
+                        self.refresh_panels();
+                    }
+                    Ok(OpOutcome::Cancelled) => {
+                        self.status = Some("cancelled".to_owned());
+                        self.error = None;
+                        self.refresh_panels();
+                    }
+                    Err(error) => {
+                        self.status = None;
+                        self.error = Some(error.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    fn drain_info(&mut self) {
+        let Some(rx) = &self.info_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(info)) => {
+                self.info_rx = None;
+                self.error = None;
+                self.info_dialog = InfoDialog {
+                    open: true,
+                    title: "Properties".to_owned(),
+                    rows: file_info_rows(&info),
+                };
+            }
+            Ok(Err(error)) => {
+                self.info_rx = None;
+                self.error = Some(error.to_string());
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.info_rx = None;
+                self.error = Some("properties worker died without reporting".to_owned());
+            }
+        }
+    }
+
     fn password_for(&self, archive: &str) -> Option<String> {
         self.remembered_password
             .as_ref()
@@ -1256,9 +1945,11 @@ impl App {
     fn idle_status(&mut self) {
         if self.dialog_rx.is_none()
             && self.list_rx.is_none()
+            && self.info_rx.is_none()
             && self.extract_op.is_none()
             && self.add_op.is_none()
             && self.test_op.is_none()
+            && self.fs_op.is_none()
         {
             self.status = None;
         }
@@ -1288,6 +1979,9 @@ impl App {
                     },
                     DialogKind::AddFiles => Command::AddFilesToAddDialog { paths: picked },
                     DialogKind::AddFolder => Command::AddFolderToAddDialog {
+                        path: picked[0].clone(),
+                    },
+                    DialogKind::CopyDestination => Command::SetCopyDestination {
                         path: picked[0].clone(),
                     },
                 };
@@ -1513,6 +2207,38 @@ impl App {
                     && !i.modifiers.shift
             }) {
                 Some(Command::SelectAllPanel { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::F5)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::RequestCopy { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::F6)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::RequestMove { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::F7)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::OpenNewFolder { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::Delete) && !i.modifiers.ctrl && !i.modifiers.alt
+            }) {
+                Some(Command::RequestDelete { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::Enter)
+                    && i.modifiers.alt
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::ShowInfo { panel: index })
             } else {
                 None
             }
@@ -1605,6 +2331,25 @@ impl App {
                     });
             }
         }
+        if let Some(op) = &self.fs_op {
+            egui::Window::new("Progress")
+                .id(egui::Id::unique("progress-file"))
+                .collapsible(false)
+                .show(ctx, |ui| {
+                    ui.strong(&op.description);
+                    egui::ScrollArea::vertical()
+                        .max_height(160.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            for line in &op.lines {
+                                ui.monospace(line);
+                            }
+                        });
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+        }
         if cancel {
             self.dispatch(Command::RequestCancel);
         }
@@ -1693,6 +2438,215 @@ impl App {
         }
         if cancel {
             self.dispatch(Command::CancelOverwrite);
+        }
+    }
+
+    fn render_copy_prompt(&mut self, ctx: &egui::Context) {
+        if !self.copy_prompt.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        let mut browse = false;
+        let title = if self.copy_prompt.move_mode {
+            "Move"
+        } else {
+            "Copy"
+        };
+        let static_text = if self.copy_prompt.move_mode {
+            "Move to:"
+        } else {
+            "Copy to:"
+        };
+        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong(static_text);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.copy_prompt.dest)
+                        .hint_text("destination folder")
+                        .desired_width(240.0),
+                );
+                if ui.button("...").clicked() {
+                    browse = true;
+                }
+            });
+            ui.add_space(4.0);
+            ui.monospace(&self.copy_prompt.info);
+            ui.horizontal(|ui| {
+                if ui.button("OK").clicked() {
+                    submit = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if browse {
+            self.dispatch(Command::RequestDialog {
+                kind: DialogKind::CopyDestination,
+            });
+        }
+        if submit {
+            self.dispatch(Command::SubmitCopy);
+        }
+        if cancel {
+            self.dispatch(Command::CancelCopy);
+        }
+    }
+
+    fn render_file_overwrite_prompt(&mut self, ctx: &egui::Context) {
+        if !self.file_overwrite_prompt.open {
+            return;
+        }
+        let question = self.file_overwrite_prompt.question.clone();
+        let mut choice = None;
+        egui::Window::new("Confirm File Replace")
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.strong("Destination folder already contains processed file.");
+                ui.label("Would you like to replace the existing file");
+                if let Some(question) = &question {
+                    ui.monospace(&question.destination);
+                    let mut details = String::new();
+                    if let Some(size) = question.existing_size {
+                        details.push_str(&format!("{size} bytes"));
+                    }
+                    if let Some(modified) = question.existing_modified {
+                        if !details.is_empty() {
+                            details.push_str(", ");
+                        }
+                        details.push_str(&panel::format_modified(modified));
+                    }
+                    if !details.is_empty() {
+                        ui.weak(details);
+                    }
+                }
+                ui.label("with this one?");
+                if let Some(question) = &question {
+                    ui.monospace(&question.source);
+                    if let Some(size) = question.new_size {
+                        ui.weak(format!("{size} bytes"));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Yes").clicked() {
+                        choice = Some(FileOverwrite::Yes);
+                    }
+                    if ui.button("Yes to All").clicked() {
+                        choice = Some(FileOverwrite::YesToAll);
+                    }
+                    if ui.button("Auto Rename").clicked() {
+                        choice = Some(FileOverwrite::AutoRename);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("No").clicked() {
+                        choice = Some(FileOverwrite::No);
+                    }
+                    if ui.button("No to All").clicked() {
+                        choice = Some(FileOverwrite::NoToAll);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        choice = Some(FileOverwrite::Cancel);
+                    }
+                });
+            });
+        if let Some(choice) = choice {
+            self.dispatch(Command::SubmitFileOverwrite { choice });
+        }
+    }
+
+    fn render_delete_prompt(&mut self, ctx: &egui::Context) {
+        if !self.delete_prompt.open {
+            return;
+        }
+        let mut confirm = false;
+        let mut cancel = false;
+        let title = self.delete_prompt.title.clone();
+        let message = self.delete_prompt.message.clone();
+        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
+            ui.label(message);
+            ui.horizontal(|ui| {
+                if ui.button("Yes").clicked() {
+                    confirm = true;
+                }
+                if ui.button("No").clicked() {
+                    cancel = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if confirm {
+            self.dispatch(Command::ConfirmDelete);
+        } else if cancel {
+            self.dispatch(Command::CancelDelete);
+        }
+    }
+
+    fn render_new_folder_dialog(&mut self, ctx: &egui::Context) {
+        if !self.new_folder.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        egui::Window::new("Create Folder")
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong("Folder name:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_folder.name)
+                            .hint_text("folder name")
+                            .desired_width(200.0),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("OK").clicked() {
+                        submit = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if submit {
+            self.dispatch(Command::SubmitNewFolder);
+        }
+        if cancel {
+            self.dispatch(Command::CancelNewFolder);
+        }
+    }
+
+    fn render_info_dialog(&mut self, ctx: &egui::Context) {
+        if !self.info_dialog.open {
+            return;
+        }
+        let title = self.info_dialog.title.clone();
+        let mut open = self.info_dialog.open;
+        let mut close = false;
+        egui::Window::new(title)
+            .open(&mut open)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                egui::Grid::new("info-grid")
+                    .num_columns(2)
+                    .striped(true)
+                    .show(ui, |ui| {
+                        for (label, value) in &self.info_dialog.rows {
+                            ui.strong(label);
+                            ui.label(value);
+                            ui.end_row();
+                        }
+                    });
+                if ui.button("Close").clicked() {
+                    close = true;
+                }
+            });
+        self.info_dialog.open = open;
+        if close {
+            self.dispatch(Command::CloseInfo);
         }
     }
 
@@ -1860,6 +2814,8 @@ impl App {
         self.drain_extract_result();
         self.drain_add_result();
         self.drain_test_result();
+        self.drain_fs_op();
+        self.drain_info();
         for index in 0..2 {
             if !self.panels[index].listed_once && self.panels[index].list_rx.is_none() {
                 let path = self.panels[index].path.clone();
@@ -1876,6 +2832,8 @@ impl App {
             || self.extract_op.is_some()
             || self.add_op.is_some()
             || self.test_op.is_some()
+            || self.fs_op.is_some()
+            || self.info_rx.is_some()
             || self
                 .panels
                 .iter()
@@ -1886,6 +2844,11 @@ impl App {
         if self.add.open {
             self.render_add_dialog(ui.ctx());
         }
+        self.render_copy_prompt(ui.ctx());
+        self.render_file_overwrite_prompt(ui.ctx());
+        self.render_delete_prompt(ui.ctx());
+        self.render_info_dialog(ui.ctx());
+        self.render_new_folder_dialog(ui.ctx());
         self.render_progress(ui.ctx());
         self.render_password_prompt(ui.ctx());
         self.render_overwrite_prompt(ui.ctx());
@@ -1904,6 +2867,27 @@ impl App {
                     }
                     if ui.button("Test archive").clicked() {
                         command = Some(Command::RequestTest);
+                    }
+                    ui.separator();
+                    if ui.button("Copy To…").clicked() {
+                        command = Some(Command::RequestCopy {
+                            panel: self.focused_panel,
+                        });
+                    }
+                    if ui.button("Move To…").clicked() {
+                        command = Some(Command::RequestMove {
+                            panel: self.focused_panel,
+                        });
+                    }
+                    if ui.button("Delete").clicked() {
+                        command = Some(Command::RequestDelete {
+                            panel: self.focused_panel,
+                        });
+                    }
+                    if ui.button("Properties").clicked() {
+                        command = Some(Command::ShowInfo {
+                            panel: self.focused_panel,
+                        });
                     }
                 });
                 egui::menu::MenuButton::new("Edit").ui(ui, |ui| {
@@ -1966,6 +2950,36 @@ impl App {
                     command = Some(Command::RequestTest);
                 }
                 self.icons_rendered.push("test");
+                for (label, command_kind) in [
+                    (
+                        "Copy",
+                        Command::RequestCopy {
+                            panel: self.focused_panel,
+                        },
+                    ),
+                    (
+                        "Move",
+                        Command::RequestMove {
+                            panel: self.focused_panel,
+                        },
+                    ),
+                    (
+                        "Delete",
+                        Command::RequestDelete {
+                            panel: self.focused_panel,
+                        },
+                    ),
+                    (
+                        "Info",
+                        Command::ShowInfo {
+                            panel: self.focused_panel,
+                        },
+                    ),
+                ] {
+                    if ui.button(label).clicked() {
+                        command = Some(command_kind);
+                    }
+                }
                 if let Some(command) = command {
                     self.dispatch(command);
                 }
@@ -2107,6 +3121,51 @@ impl App {
             }
         });
     }
+}
+
+fn archive_info_rows(full_path: &str, name: &str, entry: &Entry) -> Vec<(String, String)> {
+    let mut rows = vec![
+        ("Name".to_owned(), name.to_owned()),
+        ("Path".to_owned(), full_path.to_owned()),
+    ];
+    if let Some(size) = entry.size {
+        rows.push(("Size".to_owned(), size.to_string()));
+    }
+    if let Some(packed_size) = entry.packed_size {
+        rows.push(("Packed Size".to_owned(), packed_size.to_string()));
+    }
+    if let Some(attributes) = &entry.attributes {
+        rows.push(("Attributes".to_owned(), attributes.clone()));
+    }
+    if let Some(modified) = &entry.modified {
+        rows.push(("Modified".to_owned(), modified.clone()));
+    }
+    rows
+}
+
+fn file_info_rows(info: &FileInfo) -> Vec<(String, String)> {
+    let mut rows = vec![
+        ("Name".to_owned(), info.name.clone()),
+        ("Path".to_owned(), info.path.clone()),
+        (
+            "Type".to_owned(),
+            if info.is_dir { "Folder" } else { "File" }.to_owned(),
+        ),
+    ];
+    if let Some(size) = info.size {
+        rows.push(("Size".to_owned(), size.to_string()));
+    }
+    if let Some(modified) = info.modified {
+        rows.push(("Modified".to_owned(), panel::format_modified(modified)));
+    }
+    if let Some(created) = info.created {
+        rows.push(("Created".to_owned(), panel::format_modified(created)));
+    }
+    if let Some(accessed) = info.accessed {
+        rows.push(("Accessed".to_owned(), panel::format_modified(accessed)));
+    }
+    rows.push(("Attributes".to_owned(), info.attributes.clone()));
+    rows
 }
 
 impl eframe::App for App {
