@@ -17,6 +17,14 @@ Owner direction: continue to the as-is release with the original project's featu
 
 Every file-manager task MUST read the upstream source first (clone into /tmp as the read base, never commit it), cite the upstream files in the commit body, and follow the AGENTS.md guardrails (real-7zz effect verification for any 7zz switch; `--` + `-spd` for every archive/user path; no blocking call in render; no secrets in output; 7zz claims name 26.06).
 
+### O1: pre-commit gate freshness marker
+
+Status: open. Blocks: none. Delegate when no other agent is working (touches .githooks and AGENTS.md, disjoint from GUI work but shares the commit gate).
+
+The pre-commit hook re-runs the full `just check` even when the gate already ran green on the exact same tree state minutes earlier — the single largest avoidable latency per commit (measured: the gate is minutes, the container overhead is ~0.35s per run). Add a freshness marker: when the gate passes, record a digest of the tree state (tracked diff + untracked file list + relevant env, the marker file itself excluded) next to the hook; on commit, the hook recomputes the digest and skips the gate only when it is identical — any difference re-runs the full gate. Semantics preserved: a commit is still guaranteed green for exactly the state being committed.
+
+DoD: marker logic unit-tested (identical state skips, any tracked/untracked change re-runs; the marker file itself never contributes to the digest); the hook still enforces the full gate on first commit and after any change; AGENTS.md wording updated to describe the freshness behavior accurately; `just check` green; one commit; roadmap/tasks updated; pushed.
+
 ### T1: progress and cancel UI
 
 Status: done (commit follows in this task's landing). Blocks: T2 (reuses the dialog).
