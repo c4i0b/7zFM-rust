@@ -92,9 +92,13 @@ These rows are `intentional-diff`: the difference is understood and cited, so no
 - `CTX-COLUMNS` is wired by T23: right-clicking a column header opens the popup at `PanelMenu.cpp:1083-1089`; Name is grayed as upstream does (`PanelItems.cpp:1404-1406`) and Size/Modified toggle per panel through `Command::ToggleColumn`, with the header and its value cells hidden together.
 - The tree pane is an extension, not a missing upstream item: `CPP/7zip/UI/FileManager` has no tree pane in 26.06. It is kept for the as-is release by the decision in `docs/decisions.md`.
 
-### Drag-out to the desktop is not available
+### Drag-out to the desktop is not available (T29 Part C)
 
-Upstream implements OLE drag-out from a panel in `CPP/7zip/UI/FileManager/PanelDrag.cpp:1438+` (the `DROPFILES`/`IDropSource` path). This build's rows are draggable only inside the window (drag-to-extract onto the drop zone); winit 0.30.13 has no OS-level `start_drag` API and egui's `dnd_set_drag_payload` is in-app only, so OS-level drag-out cannot be offered without a winit backport/fork/upgrade. Recorded for T29 Part C; no dead drag target is rendered and no OS-level parity is claimed.
+Upstream implements OLE drag-out from a panel in `CPP/7zip/UI/FileManager/PanelDrag.cpp:1438+` (the `DROPFILES`/`IDropSource` path). This build's rows are draggable only inside the window (drag-to-extract onto the drop zone); winit 0.30.13 has no OS-level `start_drag` API and egui's `dnd_set_drag_payload` is in-app only, so OS-level drag-out cannot be offered without a winit backport/fork/upgrade. The in-app drag-to-extract is the alternative. No dead drag target is rendered and no OS-level parity is claimed. The winit 0.30.13 Wayland DnD backport (`emilk/egui#8805`) and the `storytold/winit` fork pin that fixed `storytold/photocraft#386` are deferred dependency decisions, as recorded in features.md.
+
+### Drop-in files create an archive (T29 Part A)
+
+Window drops no longer open archives. Upstream `FM.cpp:1154-1156`/`Panel.cpp:153-154` route `WM_DROPFILES` to `CPanel::CompressDropFiles`, which creates a new archive from the dropped paths (`PanelDrag.cpp:2817-2874`) via `CreateArchiveName` (`ArchiveName.cpp:32-91`). This build now does the same through the T7 Add dialog and the existing `RequestAdd` pipeline, for plain files and archive candidates alike; the prior `OpenArchive` dispatch (which produced "Cannot open the file as archive" for a dropped `.txt`) is gone. Kittest pins are in `crates/sevenz-fm/tests/drop_and_backend.rs`. Native Wayland does not deliver drops on winit 0.30.13 (`storytold/photocraft#386`); the XWayland default, the opt-in and the in-app notice are described in features.md and development.md. This is a decided limitation, not an untracked gap, so no catalog row changes.
 
 ### Progress dialog fields
 

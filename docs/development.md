@@ -80,7 +80,15 @@ Interactive testing uses the distrobox `7zfm-rust` (Debian trixie, matching the 
 
     distrobox enter 7zfm-rust -- 7zfm-rust
 
-Wayland is the default (host `WAYLAND_DISPLAY=wayland-1`); for X11 use `distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust` (`libxkbcommon-x11-0` is installed in the box for that path).
+When `DISPLAY` is available and `SEVENZ_FM_WAYLAND` is not `1`, startup removes `WAYLAND_DISPLAY` and `WAYLAND_SOCKET` before eframe creates the event loop, so winit 0.30.13 selects X11/XWayland and file drop-in works (`libxkbcommon-x11-0` is installed in the box for that path). The equivalent manual launch, useful when testing an older build that predates that default, is:
+
+    distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust
+
+Native Wayland is opt-in:
+
+    distrobox enter 7zfm-rust -- env SEVENZ_FM_WAYLAND=1 7zfm-rust
+
+It shows a short in-app notice that file drop needs XWayland. Native Wayland drop-in is not claimed to work on the pinned winit (`storytold/photocraft#386`, `emilk/egui#8805`); use File > Open archive or a panel there. Manual evidence on 2026-12-08 (host `DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-1`): the XWayland command added a real `7zFM-rust` window `0x01800002 ... 7zFM-rust` to `wmctrl -l`; the native launch produced no new `wmctrl` window and only `libEGL warning: egl: failed to create dri2 screen`. Winit 0.30 removed `WINIT_UNIX_BACKEND`, so unsetting the Wayland variables is the supported way to select X11 without a fork; a winit backport/fork or an egui upgrade to winit 0.31 would be needed for native Wayland drop-in and OS-level drag-out, and is deferred.
 
 ## CI
 

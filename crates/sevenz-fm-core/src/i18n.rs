@@ -366,6 +366,7 @@ define_strings! {
     MessagesTitle => "7-Zip: Diagnostic messages",
     MessageColumn => "Message",
     MessagesButton => "Diagnostic messages",
+    WaylandDropNotice => "Native Wayland: file drop needs XWayland; launch with WAYLAND_DISPLAY unset.",
 }
 
 const fn table<'a>(pairs: &[(Str, &'a str)]) -> [&'a str; Str::COUNT] {
@@ -732,6 +733,10 @@ static PT_BR: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: Mensagens de diagnóstico"),
     (Str::MessageColumn, "Mensagem"),
     (Str::MessagesButton, "Mensagens de diagnóstico"),
+    (
+        Str::WaylandDropNotice,
+        "Wayland nativo: soltar arquivos exige XWayland; inicie com WAYLAND_DISPLAY desdefinido.",
+    ),
     (Str::MenuCreateFile, "Criar arquivo"),
     (Str::MenuHelpContents, "Conteúdo..."),
     (
@@ -1091,6 +1096,10 @@ static ES: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: Mensajes de diagnóstico"),
     (Str::MessageColumn, "Mensaje"),
     (Str::MessagesButton, "Mensajes de diagnóstico"),
+    (
+        Str::WaylandDropNotice,
+        "Wayland nativo: soltar archivos requiere XWayland; inicia con WAYLAND_DISPLAY sin definir.",
+    ),
     (Str::MenuCreateFile, "Crear archivo"),
     (Str::MenuHelpContents, "Contenido..."),
     (
@@ -1372,6 +1381,10 @@ static ZH_CN: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: 诊断消息"),
     (Str::MessageColumn, "消息"),
     (Str::MessagesButton, "诊断消息"),
+    (
+        Str::WaylandDropNotice,
+        "原生 Wayland：拖放文件需要 XWayland；启动时取消 WAYLAND_DISPLAY。",
+    ),
     (Str::MenuCreateFile, "创建文件"),
     (Str::MenuHelpContents, "内容..."),
     (Str::CreateFileInsideArchive, "不支持在存档内创建文件"),
@@ -1695,6 +1708,10 @@ static RU: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: Диагностические сообщения"),
     (Str::MessageColumn, "Сообщение"),
     (Str::MessagesButton, "Диагностические сообщения"),
+    (
+        Str::WaylandDropNotice,
+        "Собственный Wayland: перетаскивание файлов требует XWayland; запустите без WAYLAND_DISPLAY.",
+    ),
     (Str::MenuCreateFile, "Создать файл"),
     (Str::MenuHelpContents, "Содержание..."),
     (
@@ -2042,6 +2059,10 @@ static DE: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: Diagnosemeldungen"),
     (Str::MessageColumn, "Meldung"),
     (Str::MessagesButton, "Diagnosemeldungen"),
+    (
+        Str::WaylandDropNotice,
+        "Natives Wayland: Datei-Ablage benötigt XWayland; mit gelöschtem WAYLAND_DISPLAY starten.",
+    ),
     (Str::MenuCreateFile, "Datei erstellen"),
     (Str::MenuHelpContents, "Inhalt..."),
     (
@@ -2416,6 +2437,10 @@ static FR: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip : Messages de diagnostic"),
     (Str::MessageColumn, "Message"),
     (Str::MessagesButton, "Messages de diagnostic"),
+    (
+        Str::WaylandDropNotice,
+        "Wayland natif : le dépôt de fichiers nécessite XWayland ; lancez avec WAYLAND_DISPLAY désactivé.",
+    ),
     (Str::MenuCreateFile, "Créer un fichier"),
     (Str::MenuHelpContents, "Contenu..."),
     (

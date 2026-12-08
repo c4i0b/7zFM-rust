@@ -159,7 +159,10 @@ fn chinese_font_installs_glyphs_without_panicking() {
     sevenz_fm::install_cjk_font(&ctx);
     ctx.fonts_mut(|fonts| {
         assert!(
-            fonts.has_glyphs(&egui::FontId::proportional(14.0), "文件添加解压"),
+            fonts.has_glyphs(
+                &egui::FontId::proportional(14.0),
+                "文件添加解压原生拖放需要启动时取消",
+            ),
             "the installed CJK font must cover the shipped zh-CN labels"
         );
         assert!(

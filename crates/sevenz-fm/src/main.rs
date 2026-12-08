@@ -2,6 +2,16 @@ mod smoke;
 
 use eframe::egui;
 
+fn select_backend() {
+    let decision = sevenz_fm_core::BackendDecision::from_env();
+    if decision.backend == sevenz_fm_core::Backend::X11 {
+        unsafe {
+            std::env::remove_var("WAYLAND_DISPLAY");
+            std::env::remove_var("WAYLAND_SOCKET");
+        }
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let archive = std::env::args().nth(1);
     if archive.as_deref() == Some("--smoke") {
@@ -12,6 +22,7 @@ fn main() -> eframe::Result<()> {
         println!("smoke ok: add, list, extract, test");
         return Ok(());
     }
+    select_backend();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([900.0, 600.0]),
         ..Default::default()

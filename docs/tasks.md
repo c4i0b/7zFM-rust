@@ -525,7 +525,7 @@ DoD: both platform gates pass with cited CI runs; the multi-asset create/verify 
 
 ### T29: drag-and-drop semantics and Wayland/XWayland (P1, after T24)
 
-Status: open, P1 — moved ahead of T25–T28 because both bugs are user-visible in the released v0.2.0. Blocks: none. Recorded but not started.
+Status: done (drops open the Add dialog, X11/XWayland default with native-Wayland notice, drag-out limitation cited; see roadmap Done). Blocks: none. Landed as P1 ahead of T25–T28 because both bugs were user-visible in the released v0.2.0.
 
 Part A (drop-in fix): upstream routes `WM_DROPFILES` to `CPanel::CompressDropFiles` (`CPP/7zip/UI/FileManager/FM.cpp:1154-1156`, `Panel.cpp:153-154`), which creates a NEW archive from the dropped files (derived via `CreateArchiveName`) or copies them into a folder (`PanelDrag.cpp:2817+`); it does NOT open them as archives. `App::open_dropped_archives` (`crates/sevenz-fm/src/lib.rs` ~2677) unconditionally dispatches `OpenArchive` for the first dropped file, which is why dropping `/home/caio/Desktop/todos_apps.txt` produced `7zz exited with exit status: 2: ERROR: ... Cannot open the file as archive`. Route dropped files through the upstream-shaped Add flow (prefilled paths plus a derived archive name via the `sevenz_fm_core::paths` helper, reusing the T7 panel Add dialog), not `OpenArchive`. Kittest pins with fake `dropped_files` cover both a plain `.txt` and an archive candidate; no "Cannot open the file as archive" error is produced.
 
@@ -605,7 +605,7 @@ Scope: add a short "Development workflow" section in `docs/development.md` with 
 
 DoD: `docs/development.md` and `docs/tasks.md` updated, no code/CI changes, `just check` green, one commit, pushed.
 
-T29–T37 are recorded but not started. T29 and T35 are P1 (released-user-visible bugs) and precede T25–T28; T36/T37 are P2. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
+T30–T37 are recorded but not started. T35 is P1 (released-user-visible bug) and precedes T25–T28; T36/T37 are P2. T29 landed. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
 
 ## Done
 

@@ -69,6 +69,9 @@ pub enum Command {
     OpenAddDialogForPanel {
         panel: usize,
     },
+    OpenAddDialogForDropped {
+        paths: Vec<String>,
+    },
     SetDestination {
         path: String,
     },

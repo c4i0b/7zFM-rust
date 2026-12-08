@@ -1,7 +1,7 @@
 use eframe::egui;
 use sevenz_fm_core::{
-    AddOptions, CopyInfo, Entry, Format, InfoValue, Level, Method, OverwriteMode, PathMode,
-    UpdateMode,
+    AddOptions, BackendDecision, CopyInfo, Entry, Format, InfoValue, Level, Method, OverwriteMode,
+    PathMode, UpdateMode,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -1142,6 +1142,7 @@ pub struct App {
     pending_open: Option<String>,
     remembered_passwords: BTreeMap<String, String>,
     list_attempt: Option<(String, String)>,
+    pub native_wayland_notice: bool,
     pub panels: [panel::Panel; 2],
     pub panel_count: usize,
     pub focused_panel: usize,
@@ -1208,6 +1209,7 @@ impl App {
             pending_open: None,
             remembered_passwords: BTreeMap::new(),
             list_attempt: None,
+            native_wayland_notice: false,
             panels: [panel::Panel::new(start.clone()), panel::Panel::new(start)],
             panel_count: 1,
             focused_panel: 0,
@@ -1222,6 +1224,7 @@ impl App {
     pub fn new(archive: Option<String>) -> Self {
         let mut app = Self::empty();
         app.locale = Locale::from_env();
+        app.native_wayland_notice = BackendDecision::from_env().native_wayland_notice;
         app.pending_open = archive;
         app
     }
@@ -1258,6 +1261,10 @@ impl App {
         self.locale = locale;
     }
 
+    pub fn set_backend_decision(&mut self, decision: BackendDecision) {
+        self.native_wayland_notice = decision.native_wayland_notice;
+    }
+
     pub fn dispatch(&mut self, command: Command) {
         self.dispatched = Some(command.clone());
         match command {
@@ -1278,6 +1285,7 @@ impl App {
             Command::RequestAdd => self.request_add(),
             Command::OpenAddDialog => self.add.open = true,
             Command::OpenAddDialogForPanel { panel } => self.open_add_dialog_for_panel(panel),
+            Command::OpenAddDialogForDropped { paths } => self.open_add_dialog_for_dropped(paths),
             Command::SetDestination { path } => self.dest = path,
             Command::RemoveFileFromAddDialog { index } => {
                 if index < self.add.paths.len() {
@@ -1899,6 +1907,19 @@ impl App {
             &self.panels[panel].path,
             &sevenz_fm_core::add_archive_name(&paths, "7z"),
         );
+        self.prefill_add_dialog(paths, archive_path);
+    }
+
+    fn open_add_dialog_for_dropped(&mut self, paths: Vec<String>) {
+        let Some(first) = paths.first() else {
+            return;
+        };
+        let base = sevenz_fm_core::parent_path(first).unwrap_or_else(start_folder);
+        let archive = sevenz_fm_core::add_archive_name(&paths, "7z");
+        self.prefill_add_dialog(paths, sevenz_fm_core::child_path(&base, &archive));
+    }
+
+    fn prefill_add_dialog(&mut self, paths: Vec<String>, archive_path: String) {
         self.error = None;
         self.add.paths = paths;
         self.add.archive_path = archive_path;
@@ -2806,12 +2827,17 @@ impl App {
         self.idle_status();
     }
 
-    fn open_dropped_archives(&mut self, ctx: &egui::Context) {
-        let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
-        if let Some(path) = dropped {
-            self.dispatch(Command::OpenArchive {
-                path: path.display().to_string(),
-            });
+    fn add_dropped_files(&mut self, ctx: &egui::Context) {
+        let paths: Vec<String> = ctx.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .map(|file| file.path().display().to_string())
+                .collect()
+        });
+        if !paths.is_empty() {
+            self.dispatch(Command::OpenAddDialogForDropped { paths });
         }
     }
 
@@ -4249,7 +4275,7 @@ impl App {
         if let Some(path) = self.pending_open.take() {
             self.open_archive(&path);
         }
-        self.open_dropped_archives(ui.ctx());
+        self.add_dropped_files(ui.ctx());
         self.drain_dialog();
         self.drain_listing();
         self.drain_panel_listings();
@@ -4753,6 +4779,9 @@ impl App {
                     egui::Color32::RED,
                     Str::ErrorPrefix.fmt(locale, &[("{error}", error)]),
                 );
+            }
+            if self.native_wayland_notice {
+                ui.colored_label(egui::Color32::YELLOW, Str::WaylandDropNotice.text(locale));
             }
         });
         egui::CentralPanel::default().show(ui, |ui| {

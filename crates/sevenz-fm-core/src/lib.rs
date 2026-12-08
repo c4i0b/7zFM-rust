@@ -5,6 +5,7 @@ mod model;
 mod options;
 mod parse;
 mod paths;
+mod platform;
 mod run;
 
 pub use command::{
@@ -32,6 +33,7 @@ pub use paths::{
     add_archive_name, extract_destination_name, flat_entries, is_archive_candidate, mount_join,
     split_archive_target,
 };
+pub use platform::{Backend, BackendDecision, backend_decision};
 pub use run::{
     SevenzStream, StreamItem, add, benchmark, delete_from_archive, extract, format_info, hash,
     is_overwrite_error, is_password_error, list_archive, list_archive_with_password, list_entries,
