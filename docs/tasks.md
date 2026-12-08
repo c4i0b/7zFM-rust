@@ -15,6 +15,20 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 
 Owner direction: continue to the as-is release with the original project's features (usability, layout, icons included), on the current CLI backend. Decision recorded in docs/decisions.md: Option A for the as-is wave; the proposal stays open for later revisiting, FFI is out of scope for these tasks.
 
+## Parallelization map (orchestrator note, updated after T11)
+
+Owner priority update: LINUX PARITY FIRST; Windows is second plan. The Windows tasks (T9d, T9c) keep running because they are already in flight in isolated worktrees, but they do NOT gate the Linux as-is release. Do not start any new Windows work until the Linux parity wave is done.
+
+Wave 1 (running): T9d Windows CI fix (worktree t9d-windows-ci), T15 default panel count (main tree), T18 engine/switch surface (worktree t18-engine), T9c wine GUI scope decision (worktree t9c-wine-gui). Scopes are disjoint: workflows/tools vs GUI state vs core crate vs docs/decisions.
+
+GUI parity tasks T13 (context menu), T14 (menus/accelerators), T16 (dialogs/toolbar), T17 (settings/messages) share crates/sevenz-fm/src/lib.rs, command.rs, i18n, parity/catalog.toml and ui.rs. They are NOT safe to run in parallel in one tree — run them ONE AT A TIME in the main tree; each regenerates docs/parity-checklist.md via `just parity`.
+
+T19 (gate-freshness Git env isolation) is a small guardrail to run before T10 — a hook-time GIT_DIR leak once corrupted the host repo config. T12 (test-name cleanup) touches every test file and the catalog's cited test names. Run it LAST, after all GUI tasks, so names are stable and no rename has to be repeated.
+
+Worktree integration: cherry-pick each local commit into main one at a time, expect doc hunks in roadmap/tasks/gaps/features, regenerate `just parity`, then run the full gate before the next cherry-pick. A failed cherry-pick is resolved by hand, never by dropping evidence.
+
+T10 (as-is release) is now LINUX-FIRST: publish and verify the Linux asset with the runtime smoke once the Linux parity wave and T12 are done and the parity doc honestly states what remains. The Windows asset is second plan: include it only if T9d/T9c have landed and their gates are green, otherwise document the Windows gap explicitly instead of blocking the Linux release. Linux acceptance tools already exist: distrobox `7zfm-rust`, `7zfm-rust --smoke`, `just parity`.
+
 Every file-manager task MUST read the upstream source first (clone into /tmp as the read base, never commit it), cite the upstream files in the commit body, and follow the AGENTS.md guardrails (real-7zz effect verification for any 7zz switch; `--` + `-spd` for every archive/user path; no blocking call in render; no secrets in output; 7zz claims name 26.06).
 
 ### O1: pre-commit gate freshness marker
@@ -323,6 +337,14 @@ Research references (patterns and provenance for this design; read before implem
 - Upstream extraction: ip7z/7zip `CPP/7zip/UI/FileManager/resource.rc`, `resource.h`, `*Res.h`, `en.ttt`, GUI dialog `.rc` files; `resinator` exists as an .rc parser but is not needed for a small extractor.
 
 DoD: the catalog and generated checklist exist; `just parity` is wired into `just check` and rejects stale/unsupported claims in CI; every owner-observed divergence is resolved and recorded; every gap becomes a task block in docs/tasks.md with scope and DoD or an explicit owner decision in docs/gaps.md; no feature marked `replicated` on resemblance — cite upstream source and observed behavior; no implementation in this task; `just check` green; one commit; roadmap/tasks updated; pushed. Revisit the two open owner decisions (tree pane extension vs strict parity; dual browsing model F2) with this comparison in hand before T10.
+
+### T19: gate-freshness test must not inherit Git env
+
+Status: open. Found during the wave-1 integration (real incident: the main repo's `.git/config` was briefly set to `core.bare=true` with a worktree's hooksPath and `gate-test` identity when a pre-commit hook inherited `GIT_DIR` and `tools/test_gate_freshness.sh` ran while the hook was active). No history was lost; the orchestrator restored `core.bare=false`, `core.hooksPath=.githooks` and the original user identity, and T9d reset its worktree HEAD.
+
+Scope: at the top of `tools/test_gate_freshness.sh`, clear the inherited Git environment (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`) before creating throwaway repos, so `git -C "$repo"` can never write to the host repository. Add a cheap regression pin: run the script with a deliberately polluted `GIT_DIR` pointing at the host repo and assert afterwards that the host's `core.bare`, `core.hooksPath`, `user.name` and `user.email` are unchanged. NO behavior change to the gate itself; TDD red (with the guard removed the config changes) then green.
+
+DoD: the polluted-env test passes and cannot alter host config; `tools-test` and `just check` green; one commit; docs/tasks updated; pushed. Run this before T10 so the final release gate cannot be corrupted by its own tests.
 
 ### T12: test-name cleanup (owner follow-up, bookkeeping)
 
