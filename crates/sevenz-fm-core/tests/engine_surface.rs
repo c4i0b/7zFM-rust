@@ -103,7 +103,7 @@ fn extracted_text(archive: &Path, member: &str, dest: &Path) -> String {
 }
 
 #[test]
-fn hash_command_returns_crc32_and_crc64_for_real_file_contents_t11_cli_h_t11_m_crc_t11_m_crc32_t11_m_crc64()
+fn hash_command_returns_crc32_and_crc64_for_real_file_contents_parity_cli_h_parity_m_crc_parity_m_crc32_parity_m_crc64()
  {
     let root = tmp("hash-crc");
     let file = root.join("data.txt");
@@ -121,7 +121,7 @@ fn hash_command_returns_crc32_and_crc64_for_real_file_contents_t11_cli_h_t11_m_c
 }
 
 #[test]
-fn hash_command_returns_distinct_sha_md5_xxh64_and_blake2_digests_for_different_files_t11_m_md5_t11_m_sha1_t11_m_sha256_t11_m_sha384_t11_m_sha512_t11_m_sha3_256_t11_m_xxh64_t11_m_blake2sp()
+fn hash_command_returns_distinct_sha_md5_xxh64_and_blake2_digests_for_different_files_parity_m_md5_parity_m_sha1_parity_m_sha256_parity_m_sha384_parity_m_sha512_parity_m_sha3_256_parity_m_xxh64_parity_m_blake2sp()
  {
     let root = tmp("hash-algorithms");
     let first = root.join("first.txt");
@@ -153,7 +153,7 @@ fn hash_command_returns_distinct_sha_md5_xxh64_and_blake2_digests_for_different_
 }
 
 #[test]
-fn hash_all_switch_reports_every_supported_algorithm_for_a_real_file_t11_m_hash_all() {
+fn hash_all_switch_reports_every_supported_algorithm_for_a_real_file_parity_m_hash_all() {
     let root = tmp("hash-all");
     let file = root.join("data.txt");
     fs::write(&file, "all hashes\n").expect("write hash source");
@@ -178,7 +178,7 @@ fn hash_all_switch_reports_every_supported_algorithm_for_a_real_file_t11_m_hash_
 }
 
 #[test]
-fn delete_command_removes_only_the_named_member_and_keeps_the_rest_readable_t11_cli_d() {
+fn delete_command_removes_only_the_named_member_and_keeps_the_rest_readable_parity_cli_d() {
     let root = tmp("delete-member");
     let archive = root.join("arc.7z");
     make_archive(
@@ -197,7 +197,7 @@ fn delete_command_removes_only_the_named_member_and_keeps_the_rest_readable_t11_
 }
 
 #[test]
-fn rename_command_changes_the_member_name_and_preserves_its_content_t11_cli_rn() {
+fn rename_command_changes_the_member_name_and_preserves_its_content_parity_cli_rn() {
     let root = tmp("rename-member");
     let archive = root.join("arc.7z");
     make_archive(&root, "arc.7z", &[("before.txt", "CONTENT\n")]);
@@ -216,7 +216,8 @@ fn rename_command_changes_the_member_name_and_preserves_its_content_t11_cli_rn()
 }
 
 #[test]
-fn benchmark_command_reports_compression_and_decompression_ratings_t11_cli_b_t11_m_benchmark() {
+fn benchmark_command_reports_compression_and_decompression_ratings_parity_cli_b_parity_m_benchmark()
+{
     let output = benchmark(&BenchmarkOptions {
         iterations: Some(1),
         threads: Some(1),
@@ -232,7 +233,7 @@ fn benchmark_command_reports_compression_and_decompression_ratings_t11_cli_b_t11
 }
 
 #[test]
-fn format_info_command_lists_supported_archive_formats_t11_cli_i() {
+fn format_info_command_lists_supported_archive_formats_parity_cli_i() {
     let output = format_info().expect("7zz format info");
     assert!(output.contains("Formats:"), "{output}");
     assert!(output.contains("7z       7z"), "{output}");

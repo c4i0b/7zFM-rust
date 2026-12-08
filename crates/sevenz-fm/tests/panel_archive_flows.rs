@@ -185,7 +185,7 @@ fn panel_add_multi_selection_derives_the_parent_folder_archive_name() {
 }
 
 #[test]
-fn panel_extract_dialog_renders_upstream_options_and_dispatches_the_selection_t11_d_extract() {
+fn panel_extract_dialog_renders_upstream_options_and_dispatches_the_selection_parity_d_extract() {
     let (release, gate) = mpsc::channel::<()>();
     let gate = Mutex::new(gate);
     let seen = Arc::new(Mutex::new(Vec::<Op>::new()));

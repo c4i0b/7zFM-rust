@@ -186,7 +186,7 @@ fn relative_archive_roundtrip(name: &str, tag: &str) {
 }
 
 #[test]
-fn a_relative_dash_named_archive_survives_add_list_extract_and_test_t11_cli_sw_separator_t11_cli_sw_spd()
+fn a_relative_dash_named_archive_survives_add_list_extract_and_test_parity_cli_sw_separator_parity_cli_sw_spd()
  {
     relative_archive_roundtrip("-arc.7z", "relative-dash");
 }

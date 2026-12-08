@@ -29,7 +29,7 @@ source = "CPP/7zip/UI/FileManager/resource.rc:37"
 condition = ""
 extraction = "rc"
 evidence = ["7zz 26.06"]
-test = "open_effect_t11_m_open"
+test = "open_effect_parity_m_open"
 command = "OpenArchive"
 note = ""
 decision = ""
@@ -43,7 +43,7 @@ class ParityTest(unittest.TestCase):
         self.catalog = parity.parse_catalog(CATALOG)
         self.checklist = parity.render(self.catalog)
         self.tests = parity.parse_test_list(
-            "open_effect_t11_m_open: test\nother_test: test\n")
+            "open_effect_parity_m_open: test\nother_test: test\n")
         self.commands = {"OpenArchive", "ToggleSelection"}
 
     def check(self, **changes):
@@ -79,13 +79,28 @@ class ParityTest(unittest.TestCase):
 
     def test_unknown_test_tag_is_rejected(self):
         errors = parity.check_tags(
-            ["other_t11_m_missing"], self.catalog)
+            ["other_parity_m_missing"], self.catalog)
         self.assertTrue(any("not in the catalog" in e for e in errors), errors)
 
     def test_unknown_tag_qualifier_is_rejected(self):
         errors = parity.check_tags(
-            ["open_effect_t11_m_open_bogus"], self.catalog)
+            ["open_effect_parity_m_open_bogus"], self.catalog)
         self.assertTrue(any("qualifier" in e for e in errors), errors)
+
+    def test_task_label_tag_is_rejected(self):
+        errors = parity.check_tags(
+            ["open_effect_t11_m_open", "open_effect_t14_m_open"], self.catalog)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(all("task label" in e for e in errors), errors)
+
+    def test_cited_test_with_a_task_label_is_rejected(self):
+        row = dict(self.catalog["rows"][0])
+        row["test"] = "open_effect_t11_m_open"
+        catalog = {**self.catalog, "rows": [row]}
+        tests = parity.parse_test_list("open_effect_t11_m_open: test\n")
+        errors = parity.validate(catalog, parity.render(catalog), tests,
+                                 self.commands, Path(tempfile.gettempdir()))
+        self.assertTrue(any("task label" in e for e in errors), errors)
 
     def test_duplicate_ids_are_rejected(self):
         catalog = {**self.catalog, "rows": [self.catalog["rows"][0],
@@ -107,16 +122,16 @@ class ParityTest(unittest.TestCase):
         row = dict(self.catalog["rows"][0])
         row["status"] = "wired"
         row["history"] = ["catalogued", "gap", "wired"]
-        row["test"] = "open_t11_m_open"
+        row["test"] = "open_parity_m_open"
         row["decision"] = "owner: match upstream, cited in decisions.md"
         catalog = {**self.catalog, "rows": [row]}
-        tests = parity.parse_test_list("open_t11_m_open: test\n")
+        tests = parity.parse_test_list("open_parity_m_open: test\n")
         errors = parity.validate(catalog, parity.render(catalog), tests,
                                  self.commands, Path(tempfile.gettempdir()))
         self.assertEqual(errors, [], errors)
 
     def test_ignored_effect_pinned_test_is_rejected(self):
-        tests = parity.parse_test_list("open_effect_t11_m_open: ignored\n")
+        tests = parity.parse_test_list("open_effect_parity_m_open: ignored\n")
         errors = parity.validate(self.catalog, self.checklist, tests,
                                  self.commands, Path(tempfile.gettempdir()))
         self.assertTrue(any("ignored" in e for e in errors), errors)

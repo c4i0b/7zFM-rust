@@ -141,7 +141,7 @@ fn freshen_existing_replaces_changed_does_not_add_new_keeps_missing() {
 }
 
 #[test]
-fn synchronize_replaces_changed_adds_new_removes_missing_t11_cli_sw_u() {
+fn synchronize_replaces_changed_adds_new_removes_missing_parity_cli_sw_u() {
     let root = tmp("sync");
     let src = root.join("src");
     write(&src.join("a.txt"), "old");

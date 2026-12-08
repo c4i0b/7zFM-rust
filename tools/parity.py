@@ -21,6 +21,8 @@ TRANSITIONS = {
     "gap": {"wired"},
 }
 QUALIFIERS = {"effect", "dispatch", "render", "gap"}
+TAG_PREFIX = "parity_"
+TASK_LABEL = re.compile(r"(?:^|_)t\d+_")
 ROW_FIELDS = {
     "id": "", "kind": "", "area": "", "caption": "", "parent": "",
     "command_id": "", "accelerator": "", "priority": "P2",
@@ -46,7 +48,7 @@ def parse_catalog(text):
 
 
 def tag(row_id):
-    return "t11_" + row_id.lower().replace("-", "_").replace(" ", "_")
+    return TAG_PREFIX + row_id.lower().replace("-", "_").replace(" ", "_")
 
 
 def counts(catalog):
@@ -144,17 +146,23 @@ def parse_test_list(text):
 
 
 def check_tags(test_names, catalog):
-    ids = {tag(row["id"])[4:]: row["id"] for row in catalog["rows"]}
+    ids = {tag(row["id"])[len(TAG_PREFIX):]: row["id"] for row in catalog["rows"]}
     errors = []
     for name in test_names:
-        for token in name.split("_t11_")[1:]:
+        label = TASK_LABEL.search(name)
+        if label:
+            errors.append(
+                f"test {name}: task label {label.group(0).lstrip('_')} "
+                f"is not a behavior tag; use {TAG_PREFIX}<row id>")
+            continue
+        for token in name.split("_" + TAG_PREFIX)[1:]:
             chosen = None
             for candidate in sorted(ids, key=len, reverse=True):
                 if token == candidate or token.startswith(candidate + "_"):
                     chosen = candidate
                     break
             if chosen is None:
-                errors.append(f"test {name}: t11_{token} is not in the catalog")
+                errors.append(f"test {name}: {TAG_PREFIX}{token} is not in the catalog")
             elif token != chosen:
                 qualifier = token[len(chosen) + 1:]
                 if qualifier not in QUALIFIERS:

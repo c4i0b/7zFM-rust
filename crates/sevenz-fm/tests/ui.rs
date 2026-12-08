@@ -118,7 +118,7 @@ fn clicking_a_row_dispatches_toggle_selection_and_toggles_the_entry() {
 }
 
 #[test]
-fn new_archive_button_dispatches_open_add_dialog_and_renders_it_t11_tb_add() {
+fn new_archive_button_dispatches_open_add_dialog_and_renders_it_parity_tb_add() {
     let mut harness = state_harness(app());
     harness.run();
     harness.root().get_by_label("New archive…").click();
@@ -915,7 +915,7 @@ fn streamed_lines_appear_in_the_progress_dialog() {
 }
 
 #[test]
-fn only_the_last_ten_lines_are_kept_in_the_progress_dialog_t11_d_progressdialog2_render() {
+fn only_the_last_ten_lines_are_kept_in_the_progress_dialog_parity_d_progressdialog2_render() {
     let (release, gate) = mpsc::channel::<()>();
     let lines: Vec<String> = (1..=12).map(|n| format!("line {n:02}")).collect();
     let mut app = app();
@@ -1038,7 +1038,7 @@ fn start_test(harness: &mut Harness<'static, App>) {
 }
 
 #[test]
-fn test_button_dispatches_request_test_and_shows_the_progress_dialog_t11_tb_test_dispatch_t11_d_progressdialog2()
+fn test_toolbar_button_dispatches_request_test_and_shows_the_progress_dialog_parity_tb_test_dispatch_parity_d_progressdialog2()
  {
     let (release, gate) = mpsc::channel::<()>();
     let gate = Mutex::new(gate);
@@ -1224,7 +1224,7 @@ fn open_file_menu(harness: &mut Harness<'static, App>) {
 }
 
 #[test]
-fn menu_bar_renders_every_upstream_menu_bar_t11_m_file_t11_m_edit_t11_m_tools_t11_m_view_t11_m_favorites_t11_m_help()
+fn menu_bar_renders_every_upstream_menu_bar_parity_m_file_parity_m_edit_parity_m_tools_parity_m_view_parity_m_favorites_parity_m_help()
  {
     let mut harness = state_harness(app());
     harness.run();
@@ -1240,7 +1240,7 @@ fn menu_bar_renders_every_upstream_menu_bar_t11_m_file_t11_m_edit_t11_m_tools_t1
 }
 
 #[test]
-fn menu_file_open_archive_dispatches_the_open_dialog_request_t11_m_open() {
+fn menu_file_open_archive_dispatches_the_open_dialog_request_parity_m_open() {
     let (release, gate) = mpsc::channel();
     let mut app = app();
     app.dialogs = blocking_dialogs(gate);
@@ -1296,7 +1296,8 @@ fn toolbar_renders_the_shell_buttons_with_labels() {
 }
 
 #[test]
-fn toolbar_extract_button_dispatches_request_extract_for_the_selection_t11_tb_extract_dispatch() {
+fn toolbar_extract_button_dispatches_request_extract_for_the_selection_parity_tb_extract_dispatch()
+{
     let mut harness = state_harness(app());
     harness.run();
     harness.root().get_by_label("hello.txt").click();
@@ -1312,7 +1313,7 @@ fn toolbar_extract_button_dispatches_request_extract_for_the_selection_t11_tb_ex
 }
 
 #[test]
-fn toolbar_renders_upstream_icons_for_add_extract_and_test_in_order_t11_bm_add2_t11_bm_extract2_t11_bm_test2()
+fn toolbar_renders_upstream_icons_for_add_extract_and_test_in_order_parity_bm_add2_parity_bm_extract2_parity_bm_test2()
  {
     let mut harness = state_harness(app());
     harness.run();
@@ -1338,7 +1339,7 @@ fn toolbar_renders_upstream_icons_for_add_extract_and_test_in_order_t11_bm_add2_
 }
 
 #[test]
-fn toolbar_button_rect_gaps_are_numeric_t11_tb_add_t11_tb_extract_t11_tb_test_t11_cfg_toolbar_spacing()
+fn toolbar_button_rect_gaps_are_numeric_parity_tb_add_parity_tb_extract_parity_tb_test_parity_cfg_toolbar_spacing()
  {
     let mut harness = state_harness(app());
     harness.run();
@@ -1355,7 +1356,7 @@ fn toolbar_button_rect_gaps_are_numeric_t11_tb_add_t11_tb_extract_t11_tb_test_t1
 }
 
 #[test]
-fn standard_toolbar_renders_upstream_bitmap_icons_in_copy_move_delete_info_order_t11_bm_copy2_t11_bm_move2_t11_bm_delete2_t11_bm_info2()
+fn standard_toolbar_renders_upstream_bitmap_icons_in_copy_move_delete_info_order_parity_bm_copy2_parity_bm_move2_parity_bm_delete2_parity_bm_info2()
  {
     let mut harness = state_harness(app());
     harness.run();
@@ -1385,7 +1386,7 @@ fn standard_toolbar_renders_upstream_bitmap_icons_in_copy_move_delete_info_order
 }
 
 #[test]
-fn standard_toolbar_button_rect_gaps_are_numeric_t11_cfg_toolbar_spacing() {
+fn standard_toolbar_button_rect_gaps_are_numeric_parity_cfg_toolbar_spacing() {
     let mut harness = state_harness(app());
     harness.run();
     let root = harness.root();
@@ -1609,7 +1610,7 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
 }
 
 #[test]
-fn fresh_app_starts_with_one_panel_t11_cfg_panel_default() {
+fn fresh_app_starts_with_one_panel_parity_cfg_panel_default() {
     let mut harness = state_harness(default_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -1622,7 +1623,7 @@ fn fresh_app_starts_with_one_panel_t11_cfg_panel_default() {
 }
 
 #[test]
-fn f9_toggles_between_dual_and_single_panel_t11_m_view_two_panels() {
+fn f9_toggles_between_dual_and_single_panel_parity_m_view_two_panels() {
     let mut harness = state_harness(default_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -1688,7 +1689,7 @@ fn enter_navigates_into_the_focused_directory_asynchronously() {
 }
 
 #[test]
-fn backspace_navigates_to_the_parent_folder_t11_m_open_parent_folder_t11_k_back() {
+fn backspace_navigates_to_the_parent_folder_parity_m_open_parent_folder_parity_k_back() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2138,7 +2139,7 @@ fn ctrl_a_dispatches_select_all_and_renders_the_count() {
 }
 
 #[test]
-fn edit_menu_invert_selection_dispatches_the_command_t11_m_invert_selection() {
+fn edit_menu_invert_selection_dispatches_the_command_parity_m_invert_selection() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2156,7 +2157,7 @@ fn edit_menu_invert_selection_dispatches_the_command_t11_m_invert_selection() {
 }
 
 #[test]
-fn edit_menu_select_all_dispatches_for_the_focused_panel_t11_m_select_all() {
+fn edit_menu_select_all_dispatches_for_the_focused_panel_parity_m_select_all() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2183,7 +2184,7 @@ fn row_y(harness: &Harness<'static, App>, label: &str) -> f32 {
 }
 
 #[test]
-fn sorting_by_column_header_dispatches_and_keeps_the_parent_first_t11_m_view_arange_by_name_t11_m_view_arange_by_size_t11_m_view_arange_by_date()
+fn sorting_by_column_header_dispatches_and_keeps_the_parent_first_parity_m_view_arange_by_name_parity_m_view_arange_by_size_parity_m_view_arange_by_date()
  {
     let mut harness = state_harness(panel_app());
     harness.run();
@@ -2379,7 +2380,7 @@ fn wait_for_mount(harness: &mut Harness<'static, App>, path: &str) {
 }
 
 #[test]
-fn enter_on_an_archive_mounts_it_and_lists_the_top_level_asynchronously_t11_m_open_inside() {
+fn enter_on_an_archive_mounts_it_and_lists_the_top_level_asynchronously_parity_m_open_inside() {
     let (release, gate) = mpsc::channel();
     let gate = Mutex::new(gate);
     let seen = Arc::new(Mutex::new(Vec::<sevenz_fm::MountRequest>::new()));
@@ -3417,7 +3418,7 @@ fn recording_fs_ops(
 }
 
 #[test]
-fn copy_dialog_prefills_the_other_panel_and_copies_the_selection_t11_d_copydialog() {
+fn copy_dialog_prefills_the_other_panel_and_copies_the_selection_parity_d_copydialog() {
     let root = TempTree::new("copy-flow");
     let src = root.path().join("src");
     let dest = root.path().join("dest");
@@ -3588,7 +3589,7 @@ fn copy_overwrite_cancel_stops_the_operation() {
 }
 
 #[test]
-fn delete_key_confirms_and_removes_the_selected_file_t11_k_delete() {
+fn delete_key_confirms_and_removes_the_selected_file_parity_k_delete() {
     let root = TempTree::new("delete-file");
     let src = root.path().join("src");
     let dest = root.path().join("dest");
@@ -3718,7 +3719,7 @@ fn delete_cancel_dispatches_nothing() {
 }
 
 #[test]
-fn alt_enter_opens_properties_with_the_listing_fields_t11_m_properties_t11_tb_properties_t11_d_propertyname()
+fn alt_enter_opens_properties_with_the_listing_fields_parity_m_properties_parity_tb_properties_parity_d_propertyname()
  {
     let mut harness = state_harness(archive_panel_app());
     harness.run();
@@ -3744,7 +3745,7 @@ fn alt_enter_opens_properties_with_the_listing_fields_t11_m_properties_t11_tb_pr
 }
 
 #[test]
-fn multiple_selected_items_show_aggregated_properties_rows_t11_d_listviewdialog_render() {
+fn multiple_selected_items_show_aggregated_properties_rows_parity_d_listviewdialog_render() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -3780,7 +3781,7 @@ fn multiple_selected_items_show_aggregated_properties_rows_t11_d_listviewdialog_
 }
 
 #[test]
-fn new_folder_key_dispatches_a_create_folder_for_the_named_path_t11_d_combodialog() {
+fn new_folder_key_dispatches_a_create_folder_for_the_named_path_parity_d_combodialog() {
     let records = Arc::new(Mutex::new(Vec::new()));
     let mut app = panel_app();
     app.fs_ops = recording_fs_ops(&records, 0);
@@ -3814,8 +3815,8 @@ fn new_folder_key_dispatches_a_create_folder_for_the_named_path_t11_d_combodialo
 }
 
 #[test]
-fn create_folder_failure_uses_the_upstream_cannot_create_folder_string_t11_s_cannot_create_folder()
-{
+fn create_folder_failure_uses_the_upstream_cannot_create_folder_string_parity_s_cannot_create_folder()
+ {
     let mut app = panel_app();
     app.fs_ops = Arc::new(|op, _control| match op {
         FsOp::CreateFolder { path } => Err(io::Error::new(
@@ -4080,7 +4081,7 @@ fn recording_fs_ops_records_the_dispatched_op_and_the_chosen_overwrite() {
 }
 
 #[test]
-fn f5_f6_f7_and_delete_accelerators_open_their_dialogs_t11_m_copy_to_t11_m_move_to_t11_m_create_folder_t11_m_delete_t11_k_f5_t11_k_f6()
+fn f5_f6_f7_and_delete_accelerators_open_their_dialogs_parity_m_copy_to_parity_m_move_to_parity_m_create_folder_parity_m_delete_parity_k_f5_parity_k_f6()
  {
     let mut harness = state_harness(panel_app());
     harness.run();
@@ -4123,7 +4124,7 @@ fn f5_f6_f7_and_delete_accelerators_open_their_dialogs_t11_m_copy_to_t11_m_move_
 }
 
 #[test]
-fn toolbar_and_file_menu_file_operations_dispatch_for_the_focused_panel_t11_tb_copy_to_t11_tb_move_to_t11_tb_delete()
+fn toolbar_and_file_menu_file_operations_dispatch_for_the_focused_panel_parity_tb_copy_to_parity_tb_move_to_parity_tb_delete()
  {
     let mut harness = Harness::builder()
         .with_size([900.0, 400.0])
@@ -4187,7 +4188,7 @@ fn context_menu_app() -> App {
 }
 
 #[test]
-fn right_clicking_a_panel_row_opens_the_upstream_file_entries_t11_ctx_open_inside_t11_ctx_copy_to_t11_ctx_move_to_t11_ctx_delete_t11_ctx_properties_t11_ctx_create_folder()
+fn right_clicking_a_panel_row_opens_the_upstream_file_entries_parity_ctx_open_inside_parity_ctx_copy_to_parity_ctx_move_to_parity_ctx_delete_parity_ctx_properties_parity_ctx_create_folder()
  {
     let mut harness = state_harness(context_menu_app());
     harness.run();
@@ -4240,7 +4241,7 @@ fn right_clicking_a_panel_row_opens_the_upstream_file_entries_t11_ctx_open_insid
 }
 
 #[test]
-fn context_menu_open_navigates_a_directory_in_the_clicked_panel_t11_ctx_open() {
+fn context_menu_open_navigates_a_directory_in_the_clicked_panel_parity_ctx_open() {
     let mut harness = state_harness(archive_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -4260,7 +4261,7 @@ fn context_menu_open_navigates_a_directory_in_the_clicked_panel_t11_ctx_open() {
 }
 
 #[test]
-fn context_menu_open_inside_mounts_an_archive_in_the_clicked_panel_t11_ctx_open_inside() {
+fn context_menu_open_inside_mounts_an_archive_in_the_clicked_panel_parity_ctx_open_inside() {
     let mut harness = state_harness(archive_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -4280,7 +4281,7 @@ fn context_menu_open_inside_mounts_an_archive_in_the_clicked_panel_t11_ctx_open_
 }
 
 #[test]
-fn context_menu_file_operations_dispatch_for_the_right_clicked_panel_t11_ctx_copy_to_t11_ctx_move_to_t11_ctx_delete_t11_ctx_properties_t11_ctx_create_folder()
+fn context_menu_file_operations_dispatch_for_the_right_clicked_panel_parity_ctx_copy_to_parity_ctx_move_to_parity_ctx_delete_parity_ctx_properties_parity_ctx_create_folder()
  {
     for (label, expected) in [
         ("Copy To…", Command::RequestCopy { panel: 1 }),
@@ -4355,7 +4356,7 @@ fn click_menu_entry(harness: &Harness<'static, App>, label: &str) {
 }
 
 #[test]
-fn view_favorites_and_help_menus_render_only_actions_that_exist_t11_m_view_t11_m_favorites_t11_m_help()
+fn view_favorites_and_help_menus_render_only_actions_that_exist_parity_m_view_parity_m_favorites_parity_m_help()
  {
     let mut harness = state_harness(panel_app());
     harness.run();
@@ -4386,7 +4387,7 @@ fn view_favorites_and_help_menus_render_only_actions_that_exist_t11_m_view_t11_m
 }
 
 #[test]
-fn view_menu_refresh_and_ctrl_r_restart_the_panel_listing_t11_m_view_refresh() {
+fn view_menu_refresh_and_ctrl_r_restart_the_panel_listing_parity_m_view_refresh() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
     let mut app = panel_app();
@@ -4423,8 +4424,8 @@ fn view_menu_refresh_and_ctrl_r_restart_the_panel_listing_t11_m_view_refresh() {
 }
 
 #[test]
-fn folder_history_remembers_navigation_and_opens_a_visited_folder_t11_m_folders_history_t11_k_f12()
-{
+fn folder_history_remembers_navigation_and_opens_a_visited_folder_parity_m_folders_history_parity_k_f12()
+ {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -4472,7 +4473,7 @@ fn folder_history_remembers_navigation_and_opens_a_visited_folder_t11_m_folders_
 }
 
 #[test]
-fn favorites_menu_adds_the_focused_folder_and_navigates_to_a_saved_one_t11_m_add_to_favorites_t11_m_favorites_dynamic()
+fn favorites_menu_adds_the_focused_folder_and_navigates_to_a_saved_one_parity_m_add_to_favorites_parity_m_favorites_dynamic()
  {
     let mut harness = state_harness(panel_app());
     harness.run();
@@ -4509,7 +4510,7 @@ fn favorites_menu_adds_the_focused_folder_and_navigates_to_a_saved_one_t11_m_add
 }
 
 #[test]
-fn help_about_entry_opens_a_window_t11_m_about() {
+fn help_about_entry_opens_a_window_parity_m_about() {
     let mut harness = state_harness(panel_app());
     harness.run();
     open_top_menu(&mut harness, "Help");
@@ -4521,7 +4522,7 @@ fn help_about_entry_opens_a_window_t11_m_about() {
 }
 
 #[test]
-fn about_dialog_renders_upstream_captions_version_and_buttons_t11_d_aboutdialog_render() {
+fn about_dialog_renders_upstream_captions_version_and_buttons_parity_d_aboutdialog_render() {
     let mut harness = state_harness(panel_app());
     harness.run();
     harness.state_mut().dispatch(Command::ShowAbout);
@@ -4545,7 +4546,7 @@ fn about_dialog_renders_upstream_captions_version_and_buttons_t11_d_aboutdialog_
 }
 
 #[test]
-fn f2_renames_the_selected_item_through_the_file_worker_t11_m_rename_t11_k_f2() {
+fn f2_renames_the_selected_item_through_the_file_worker_parity_m_rename_parity_k_f2() {
     let records = Arc::new(Mutex::new(Vec::new()));
     let mut app = panel_app();
     app.fs_ops = recording_fs_ops(&records, 0);
@@ -4585,7 +4586,7 @@ fn f2_renames_the_selected_item_through_the_file_worker_t11_m_rename_t11_k_f2() 
 }
 
 #[test]
-fn select_and_deselect_by_mask_and_type_change_the_focused_panel_selection_t11_m_select_t11_m_deselect_t11_m_select_by_type_t11_m_deselect_by_type_t11_m_deselect_all_t11_k_add_t11_k_subtract()
+fn select_and_deselect_by_mask_and_type_change_the_focused_panel_selection_parity_m_select_parity_m_deselect_parity_m_select_by_type_parity_m_deselect_by_type_parity_m_deselect_all_parity_k_add_parity_k_subtract()
  {
     let mut harness = state_harness(panel_app());
     harness.run();
@@ -4683,7 +4684,7 @@ fn select_and_deselect_by_mask_and_type_change_the_focused_panel_selection_t11_m
 }
 
 #[test]
-fn flat_view_lists_nested_files_and_toggles_back_t11_m_view_flat_view() {
+fn flat_view_lists_nested_files_and_toggles_back_parity_m_view_flat_view() {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let recorded = calls.clone();
     let mut app = panel_app();
@@ -4730,7 +4731,8 @@ fn flat_view_lists_nested_files_and_toggles_back_t11_m_view_flat_view() {
 }
 
 #[test]
-fn list_and_details_view_modes_change_the_rendered_columns_t11_m_view_list_t11_m_view_details() {
+fn list_and_details_view_modes_change_the_rendered_columns_parity_m_view_list_parity_m_view_details()
+ {
     let mut harness = state_harness(default_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -4761,7 +4763,7 @@ fn list_and_details_view_modes_change_the_rendered_columns_t11_m_view_list_t11_m
 }
 
 #[test]
-fn arrow_keys_move_focus_and_shift_extends_the_selection_t11_k_up_t11_k_down() {
+fn arrow_keys_move_focus_and_shift_extends_the_selection_parity_k_up_parity_k_down() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -4802,7 +4804,7 @@ fn arrow_keys_move_focus_and_shift_extends_the_selection_t11_k_up_t11_k_down() {
 }
 
 #[test]
-fn open_root_folder_and_up_one_level_navigate_the_focused_panel_t11_m_open_root_folder() {
+fn open_root_folder_and_up_one_level_navigate_the_focused_panel_parity_m_open_root_folder() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -4834,7 +4836,7 @@ fn open_root_folder_and_up_one_level_navigate_the_focused_panel_t11_m_open_root_
 }
 
 #[test]
-fn tools_options_entry_opens_the_upstream_options_window_t11_m_options_t11_s_options() {
+fn tools_options_entry_opens_the_upstream_options_window_parity_m_options_parity_s_options() {
     let mut harness = cjk_harness(panel_app());
     harness.run();
     open_top_menu(&mut harness, "Tools");
@@ -4853,7 +4855,8 @@ fn tools_options_entry_opens_the_upstream_options_window_t11_m_options_t11_s_opt
 }
 
 #[test]
-fn options_folders_page_switches_pages_and_persists_the_working_folder_t11_d_folderspage_render() {
+fn options_folders_page_switches_pages_and_persists_the_working_folder_parity_d_folderspage_render()
+{
     let requests = Arc::new(Mutex::new(Vec::new()));
     let recorded = requests.clone();
     let mut app = panel_app();
@@ -4930,7 +4933,8 @@ fn options_folders_page_switches_pages_and_persists_the_working_folder_t11_d_fol
 }
 
 #[test]
-fn options_settings_page_toggles_view_options_and_changes_the_panel_t11_d_settingspage_dispatch() {
+fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_settingspage_dispatch()
+{
     let mut harness = cjk_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -5005,7 +5009,7 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_t11_d_settin
 }
 
 #[test]
-fn options_language_page_switches_the_session_locale_t11_d_langpage_dispatch() {
+fn options_language_page_switches_the_session_locale_parity_d_langpage_dispatch() {
     let mut harness = cjk_harness(panel_app());
     harness.run();
     harness.state_mut().dispatch(Command::OpenOptions);
@@ -5041,7 +5045,7 @@ fn options_language_page_switches_the_session_locale_t11_d_langpage_dispatch() {
 }
 
 #[test]
-fn messages_dialog_lists_real_operation_errors_and_closes_t11_d_messagesdialog_render() {
+fn messages_dialog_lists_real_operation_errors_and_closes_parity_d_messagesdialog_render() {
     let mut app = app();
     app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
     app.op_runner =
