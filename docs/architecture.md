@@ -37,7 +37,7 @@ Archive entry names are untrusted input and can look like options (`-aoa`), list
 
 ## Data flow
 
-archive path → `list_archive` spawns `7zz l -slt` → `parse_slt` turns the output into `Entry` values → the GUI renders them. Listing is one command today. The add-to-archive dialog from the feature inventory is served by the pure command builder (`AddOptions`, `add_command`) plus the same spawn layer (`add`, which refuses empty paths: bare `7zz a` silently adds the whole working directory).
+archive path → a background worker runs `list_archive` (`7zz l -slt`) → `parse_slt` turns the output into `Entry` values → the worker sends them through a channel, notifies the UI with a repaint, and the GUI applies them on drain. Listing is one command today. The add-to-archive dialog from the feature inventory is served by the pure command builder (`AddOptions`, `add_command`) plus the same spawn layer (`add`, which refuses empty paths: bare `7zz a` silently adds the whole working directory). Dialogs (rfd), listing, extract and add each run as one worker thread per active operation, one slot per kind: a second operation of the same kind is rejected with a visible message, and a worker that dies without reporting surfaces an error instead of silence.
 
 ## Command registry (planned)
 

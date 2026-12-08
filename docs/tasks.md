@@ -13,26 +13,6 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 
 ## Open
 
-### H4: GUI never blocks the frame
-
-Status: open. Blocks: none.
-
-Move every blocking call out of `App::render` in `crates/sevenz-fm/src/lib.rs`:
-
-- the five `rfd::FileDialog` sites (top Open, extract Browse, add-dialog archive Browse, Add files…, Add folder…) become background dialog workers that deliver results through a channel; a dialog outcome maps to a registry `Command` (add the missing variants: dialog request, set add-dialog archive path, add files to dialog, add folder to dialog)
-- `open_archive`/`reload` (currently `7zz l -slt` on the UI thread) becomes a background listing worker with a pending status; results land through a channel
-- workers call `ctx.request_repaint()` when delivering (capture the `egui::Context` once in render; keep the existing 100 ms poll as fallback, not the only mechanism)
-- concurrent-operation policy: reject (visible error message) a second op of the same kind while one is running — extract, add, listing and dialog each have one slot; results of one op must never overwrite another's state
-- injectable seams (pub fields, defaulting to the real rfd/7zz calls) so kittest can drive dialog outcomes, listing results and op results headlessly without real dialogs or process timing races
-- disconnected channels (worker died without reporting) surface an error, not silence
-
-DoD:
-
-- `App::render` contains no `rfd`, no `list_entries`, no process waiting; all five dialog sites and listing go through workers
-- kittest UI tests pin: browse buttons do not block render; dialog outcome dispatches the right command; cancelled dialog dispatches nothing; listing is async (pending status, then entries); a second listing is rejected; a second extract/add while one runs is rejected with a visible message; worker success and error delivery; worker completion after UI state changes does not clobber the newer state
-- existing tests keep passing (adjust only where the behavior legitimately changed)
-- `just check` green, one commit, roadmap updated, pushed
-
 ### H5: Parser and process robustness
 
 Status: open. Blocks: none.
@@ -83,3 +63,4 @@ DoD: doc exists, indexed as `proposal`, no backend code touched, `just check` gr
 - H1: update modes (commit 9109a7c)
 - H2: argument injection (commit a6c39d5)
 - H3: password handling (commit a22bda7)
+- H4: GUI never blocks the frame (see roadmap hardening 4 for what landed)

@@ -1,22 +1,45 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use sevenz_fm::Command;
+use sevenz_fm::{App, Command, DialogKind, Op};
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/sample.slt.txt");
 
-fn app() -> sevenz_fm::App {
+fn app() -> App {
     let entries = sevenz_fm_core::parse_slt(FIXTURE);
-    sevenz_fm::App::from_entries(Some("sample.7z".to_owned()), entries)
+    App::from_entries(Some("sample.7z".to_owned()), entries)
 }
 
-fn harness(app: &mut sevenz_fm::App) -> Harness<'_, ()> {
+fn harness(app: &mut App) -> Harness<'_, ()> {
     let builder = Harness::builder().with_size([500.0, 400.0]);
     builder.build_ui(move |ui| app.render(ui))
 }
 
-fn state_harness(app: sevenz_fm::App) -> Harness<'static, sevenz_fm::App> {
+fn state_harness(app: App) -> Harness<'static, App> {
     let builder = Harness::builder().with_size([500.0, 400.0]);
-    builder.build_ui_state(|ui, app: &mut sevenz_fm::App| app.render(ui), app)
+    builder.build_ui_state(|ui, app: &mut App| app.render(ui), app)
+}
+
+fn wait_for(harness: &mut Harness<'static, App>, predicate: impl Fn(&App) -> bool) {
+    for _ in 0..500 {
+        harness.run();
+        if predicate(harness.state()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("condition not met within 5s");
+}
+
+fn blocking_dialogs(release: mpsc::Receiver<()>) -> sevenz_fm::DialogsProvider {
+    let release = Mutex::new(release);
+    Arc::new(move |_kind| {
+        let _ = release.lock().unwrap().recv();
+        None
+    })
 }
 
 #[test]
@@ -33,7 +56,7 @@ fn renders_archive_path_and_entry_rows() {
 
 #[test]
 fn renders_error_banner_when_listing_fails() {
-    let mut app = sevenz_fm::App::from_entries(None, Vec::new());
+    let mut app = App::from_entries(None, Vec::new());
     app.error = Some("7zz exited with 2: cannot open".to_owned());
     let mut harness = harness(&mut app);
     harness.run();
@@ -160,9 +183,14 @@ fn add_dialog_summary_reflects_current_options() {
 
 #[test]
 fn valid_add_request_clears_errors_and_reports_status() {
-    let source = std::env::temp_dir().join("sevenz-fm-ui-add-source.txt");
-    std::fs::write(&source, "ui add payload").expect("write source");
-    let mut harness = state_harness(app());
+    let (_release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let mut app = app();
+    app.op_runner = Arc::new(move |_op| {
+        let _ = gate.lock().unwrap().recv();
+        Ok(())
+    });
+    let mut harness = state_harness(app);
     harness.run();
     harness.root().get_by_label("New archive…").click();
     harness.run();
@@ -170,7 +198,12 @@ fn valid_add_request_clears_errors_and_reports_status() {
         .join("sevenz-fm-ui-add-made.7z")
         .display()
         .to_string();
-    harness.state_mut().add.paths = vec![source.display().to_string()];
+    harness.state_mut().add.paths = vec![
+        std::env::temp_dir()
+            .join("sevenz-fm-ui-add-source.txt")
+            .display()
+            .to_string(),
+    ];
     harness.state_mut().add.password = "secret".to_owned();
     harness.state_mut().add.password_repeat = "secret".to_owned();
     harness.run();
@@ -202,19 +235,24 @@ fn extract_without_destination_or_selection_fails_loud() {
 }
 
 #[test]
-fn dispatch_open_archive_dispatches_and_reports_listing_failure() {
-    let mut harness = state_harness(sevenz_fm::App::from_entries(None, Vec::new()));
+fn dispatch_open_archive_reports_listing_failure_when_the_lister_fails() {
+    let mut app = App::from_entries(None, Vec::new());
+    app.lister = Arc::new(|_path| Err(io::Error::other("7zz exited with 2: cannot open")));
+    let mut harness = state_harness(app);
     harness.run();
-    let path = "sevenz-fm-ui-missing.7z".to_owned();
-    harness
-        .state_mut()
-        .dispatch(Command::OpenArchive { path: path.clone() });
-    harness.run();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "sevenz-fm-ui-missing.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| app.error.is_some());
     assert_eq!(
         harness.state().last_command(),
-        Some(&Command::OpenArchive { path })
+        Some(&Command::OpenArchive {
+            path: "sevenz-fm-ui-missing.7z".to_owned()
+        })
     );
     harness.root().get_by_label_contains("error:");
+    harness.root().get_by_label_contains("7zz exited with 2");
+    assert!(harness.state().entries.is_empty());
 }
 
 #[test]
@@ -262,7 +300,7 @@ fn dispatch_remove_file_from_add_dialog_removes_the_row() {
 
 #[test]
 fn add_dialog_debug_never_leaks_the_passwords() {
-    let mut app = sevenz_fm::App::new(None);
+    let mut app = App::new(None);
     app.add.open = true;
     app.add.password = "hunter2".to_owned();
     app.add.password_repeat = "hunter2".to_owned();
@@ -279,29 +317,499 @@ fn request_add_clears_the_password_fields_after_dispatch() {
     std::fs::write(root.join("f.txt"), "data").expect("write file");
     let archive = root.join("arc.7z").display().to_string();
 
-    let mut app = sevenz_fm::App::new(None);
+    let mut app = App::new(None);
+    app.op_runner = Arc::new(|_op| Ok(()));
     app.add.open = true;
     app.add.archive_path = archive;
     app.add.paths = vec![root.join("f.txt").display().to_string()];
     app.add.password = "secret".to_owned();
     app.add.password_repeat = "secret".to_owned();
-    app.dispatch(sevenz_fm::Command::RequestAdd);
+    app.dispatch(Command::RequestAdd);
     assert!(app.add.password.is_empty(), "password must be cleared");
     assert!(app.add.password_repeat.is_empty(), "repeat must be cleared");
 }
 
 #[test]
 fn request_add_rejects_encrypt_filenames_without_password() {
-    let mut app = sevenz_fm::App::new(None);
+    let mut app = App::new(None);
     app.add.open = true;
     app.add.archive_path = "/tmp/out.7z".to_owned();
     app.add.paths = vec!["/tmp/f.txt".to_owned()];
     app.add.encrypt_filenames = true;
-    app.dispatch(sevenz_fm::Command::RequestAdd);
+    app.dispatch(Command::RequestAdd);
     let error = app.error.expect("must reject");
     assert!(error.to_lowercase().contains("password"), "{error}");
     assert!(
         app.status.is_none(),
         "no operation may be started (no status set)"
     );
+}
+
+#[test]
+fn open_button_spawns_a_dialog_worker_without_blocking_render() {
+    let (release, gate) = mpsc::channel();
+    let mut app = app();
+    app.dialogs = blocking_dialogs(gate);
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("Open").click();
+    harness.run();
+    assert_eq!(
+        harness.state().dialog_pending,
+        Some(DialogKind::OpenArchive)
+    );
+    assert!(harness.state().error.is_none());
+    let _ = release.send(());
+}
+
+#[test]
+fn extract_browse_button_spawns_a_dialog_worker_without_blocking_render() {
+    let (release, gate) = mpsc::channel();
+    let mut app = app();
+    app.dialogs = blocking_dialogs(gate);
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("Browse").click();
+    harness.run();
+    assert_eq!(
+        harness.state().dialog_pending,
+        Some(DialogKind::ExtractDestination)
+    );
+    assert!(harness.state().error.is_none());
+    let _ = release.send(());
+}
+
+#[test]
+fn add_dialog_browse_buttons_spawn_dialog_workers_without_blocking_render() {
+    let (release, gate) = mpsc::channel();
+    let mut app = app();
+    app.dialogs = blocking_dialogs(gate);
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    let window = harness.root().get_by_label("Add to archive");
+    window.get_by_label("Browse").click();
+    harness.run();
+    assert_eq!(
+        harness.state().dialog_pending,
+        Some(DialogKind::AddArchivePath)
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.dialog_pending.is_none());
+    harness.root().get_by_label("Add files…").click();
+    harness.run();
+    assert_eq!(harness.state().dialog_pending, Some(DialogKind::AddFiles));
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.dialog_pending.is_none());
+    harness.root().get_by_label("Add folder…").click();
+    harness.run();
+    assert_eq!(harness.state().dialog_pending, Some(DialogKind::AddFolder));
+    let _ = release.send(());
+}
+
+#[test]
+fn open_dialog_outcome_starts_a_listing() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let mut app = App::from_entries(None, Vec::new());
+    app.dialogs = Arc::new(|_kind| Some(vec![PathBuf::from("chosen.7z")]));
+    app.lister = Arc::new(move |path| {
+        assert_eq!(path, "chosen.7z");
+        let _ = gate.lock().unwrap().recv();
+        Ok(Vec::new())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("Open").click();
+    wait_for(&mut harness, |app| {
+        app.last_command()
+            == Some(&Command::OpenArchive {
+                path: "chosen.7z".to_owned(),
+            })
+    });
+    harness.root().get_by_label("chosen.7z");
+    assert_eq!(harness.state().status.as_deref(), Some("listing chosen.7z"));
+    assert!(harness.state().entries.is_empty());
+    let _ = release.send(());
+}
+
+#[test]
+fn extract_browse_outcome_sets_the_destination() {
+    let mut app = app();
+    app.dialogs = Arc::new(|kind| match kind {
+        DialogKind::ExtractDestination => Some(vec![PathBuf::from("/tmp/sevenz-fm-ui-dest")]),
+        _ => None,
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("Browse").click();
+    wait_for(&mut harness, |app| {
+        app.last_command()
+            == Some(&Command::SetDestination {
+                path: "/tmp/sevenz-fm-ui-dest".to_owned(),
+            })
+    });
+    assert_eq!(harness.state().dest, "/tmp/sevenz-fm-ui-dest");
+}
+
+#[test]
+fn add_dialog_browse_outcome_sets_the_archive_path() {
+    let mut app = app();
+    app.dialogs = Arc::new(|kind| match kind {
+        DialogKind::AddArchivePath => Some(vec![PathBuf::from("/tmp/sevenz-fm-ui-made.7z")]),
+        _ => None,
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    let window = harness.root().get_by_label("Add to archive");
+    window.get_by_label("Browse").click();
+    wait_for(&mut harness, |app| {
+        app.last_command()
+            == Some(&Command::SetAddArchivePath {
+                path: "/tmp/sevenz-fm-ui-made.7z".to_owned(),
+            })
+    });
+    assert_eq!(
+        harness.state().add.archive_path,
+        "/tmp/sevenz-fm-ui-made.7z"
+    );
+}
+
+#[test]
+fn add_files_outcome_extends_the_add_dialog_paths() {
+    let mut app = app();
+    app.dialogs = Arc::new(|kind| match kind {
+        DialogKind::AddFiles => Some(vec![
+            PathBuf::from("/tmp/sevenz-fm-ui-a.txt"),
+            PathBuf::from("/tmp/sevenz-fm-ui-b.txt"),
+        ]),
+        _ => None,
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    harness.root().get_by_label("Add files…").click();
+    wait_for(&mut harness, |app| {
+        app.last_command()
+            == Some(&Command::AddFilesToAddDialog {
+                paths: vec![
+                    "/tmp/sevenz-fm-ui-a.txt".to_owned(),
+                    "/tmp/sevenz-fm-ui-b.txt".to_owned(),
+                ],
+            })
+    });
+    assert_eq!(
+        harness.state().add.paths,
+        vec!["/tmp/sevenz-fm-ui-a.txt", "/tmp/sevenz-fm-ui-b.txt"]
+    );
+    harness
+        .root()
+        .get_by_label_contains("/tmp/sevenz-fm-ui-a.txt");
+}
+
+#[test]
+fn add_folder_outcome_appends_the_folder() {
+    let mut app = app();
+    app.dialogs = Arc::new(|kind| match kind {
+        DialogKind::AddFolder => Some(vec![PathBuf::from("/tmp/sevenz-fm-ui-folder")]),
+        _ => None,
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("New archive…").click();
+    harness.run();
+    harness.root().get_by_label("Add folder…").click();
+    wait_for(&mut harness, |app| {
+        app.last_command()
+            == Some(&Command::AddFolderToAddDialog {
+                path: "/tmp/sevenz-fm-ui-folder".to_owned(),
+            })
+    });
+    assert_eq!(
+        harness.state().add.paths,
+        vec!["/tmp/sevenz-fm-ui-folder".to_owned()]
+    );
+}
+
+#[test]
+fn cancelled_dialog_dispatches_nothing_and_clears_the_pending_state() {
+    let mut app = app();
+    app.dialogs = Arc::new(|_kind| None);
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("Open").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestDialog {
+            kind: DialogKind::OpenArchive
+        })
+    );
+    wait_for(&mut harness, |app| app.dialog_pending.is_none());
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestDialog {
+            kind: DialogKind::OpenArchive
+        })
+    );
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn a_second_dialog_request_while_one_is_open_is_rejected() {
+    let (release, gate) = mpsc::channel();
+    let mut app = app();
+    app.dialogs = blocking_dialogs(gate);
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("Open").click();
+    harness.run();
+    harness.root().get_by_label("Open").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("a file dialog is already open");
+    assert_eq!(
+        harness.state().dialog_pending,
+        Some(DialogKind::OpenArchive)
+    );
+    let _ = release.send(());
+}
+
+#[test]
+fn app_new_with_a_path_does_not_block_on_listing() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let entries = sevenz_fm_core::parse_slt(FIXTURE);
+    let expected = entries.clone();
+    let mut app = App::new(Some("sample.7z".to_owned()));
+    assert_eq!(app.entries, Vec::<sevenz_fm_core::Entry>::new());
+    app.lister = Arc::new(move |path| {
+        assert_eq!(path, "sample.7z");
+        let _ = gate.lock().unwrap().recv();
+        Ok(expected.clone())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    assert_eq!(harness.state().status.as_deref(), Some("listing sample.7z"));
+    assert!(harness.state().entries.is_empty());
+    let _ = release.send(());
+    wait_for(&mut harness, |app| !app.entries.is_empty());
+    assert_eq!(harness.state().entries, entries);
+}
+
+#[test]
+fn listing_runs_in_background_and_applies_entries_when_done() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let entries = sevenz_fm_core::parse_slt(FIXTURE);
+    let expected = entries.clone();
+    let mut app = App::from_entries(None, Vec::new());
+    app.lister = Arc::new(move |path| {
+        assert_eq!(path, "sample.7z");
+        let _ = gate.lock().unwrap().recv();
+        Ok(expected.clone())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "sample.7z".to_owned(),
+    });
+    harness.run();
+    assert_eq!(harness.state().status.as_deref(), Some("listing sample.7z"));
+    assert!(harness.state().entries.is_empty());
+    let _ = release.send(());
+    wait_for(&mut harness, |app| !app.entries.is_empty());
+    assert_eq!(harness.state().status, None);
+    assert_eq!(harness.state().entries, entries);
+    harness.root().get_by_label_contains("hello.txt");
+}
+
+#[test]
+fn second_open_archive_while_listing_is_rejected_and_the_first_still_lands() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let entries = sevenz_fm_core::parse_slt(FIXTURE);
+    let expected = entries.clone();
+    let mut app = App::from_entries(None, Vec::new());
+    app.lister = Arc::new(move |path| {
+        assert_eq!(path, "first.7z");
+        let _ = gate.lock().unwrap().recv();
+        Ok(expected.clone())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "first.7z".to_owned(),
+    });
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "second.7z".to_owned(),
+    });
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("a listing is already running");
+    harness.root().get_by_label("first.7z");
+    assert_eq!(harness.state().status.as_deref(), Some("listing first.7z"));
+    let _ = release.send(());
+    wait_for(&mut harness, |app| !app.entries.is_empty());
+    assert_eq!(harness.state().entries, entries);
+}
+
+#[test]
+fn second_extract_while_one_runs_is_rejected_and_the_first_still_lands() {
+    let (release, gate) = mpsc::channel::<Result<(), String>>();
+    let gate = Mutex::new(gate);
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = Arc::new(move |op| match op {
+        Op::Extract { paths, dest, .. } => {
+            assert_eq!(paths, vec!["hello.txt".to_owned()]);
+            assert_eq!(dest, "/tmp/sevenz-fm-ui-extract");
+            match gate.lock().unwrap().recv().unwrap() {
+                Ok(()) => Ok(()),
+                Err(message) => Err(io::Error::other(message)),
+            }
+        }
+        Op::Add(_) => panic!("unexpected add"),
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("Extract 1").click();
+    harness.run();
+    assert_eq!(
+        harness.state().status.as_deref(),
+        Some("extracting 1 items")
+    );
+    harness.root().get_by_label("Extract 1").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("an extract is already running");
+    let _ = release.send(Ok(()));
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+}
+
+#[test]
+fn second_add_while_one_runs_is_rejected_and_the_first_still_lands() {
+    let (release, gate) = mpsc::channel::<Result<(), String>>();
+    let gate = Mutex::new(gate);
+    let mut app = App::new(None);
+    app.op_runner = Arc::new(move |_op| match gate.lock().unwrap().recv().unwrap() {
+        Ok(()) => Ok(()),
+        Err(message) => Err(io::Error::other(message)),
+    });
+    app.add.open = true;
+    app.add.archive_path = "/tmp/sevenz-fm-ui-second-add.7z".to_owned();
+    app.add.paths = vec!["/tmp/sevenz-fm-ui-source.txt".to_owned()];
+    app.add.password = "secret".to_owned();
+    app.add.password_repeat = "secret".to_owned();
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("Add").click();
+    harness.run();
+    assert_eq!(harness.state().status.as_deref(), Some("adding 1 items"));
+    assert!(harness.state().add.password.is_empty());
+    harness.state_mut().dispatch(Command::RequestAdd);
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("an add is already running");
+    let _ = release.send(Ok(()));
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("added"));
+}
+
+#[test]
+fn worker_error_surfaces_in_the_error_banner() {
+    let (release, gate) = mpsc::channel::<Result<(), String>>();
+    let gate = Mutex::new(gate);
+    let mut app = App::new(None);
+    app.op_runner = Arc::new(move |_op| match gate.lock().unwrap().recv().unwrap() {
+        Ok(()) => Ok(()),
+        Err(message) => Err(io::Error::other(message)),
+    });
+    app.add.open = true;
+    app.add.archive_path = "/tmp/sevenz-fm-ui-error-add.7z".to_owned();
+    app.add.paths = vec!["/tmp/sevenz-fm-ui-source.txt".to_owned()];
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("Add").click();
+    harness.run();
+    let _ = release.send(Err("7zz exited with 2: cannot open".to_owned()));
+    wait_for(&mut harness, |app| app.error.is_some());
+    assert_eq!(
+        harness.state().error.as_deref(),
+        Some("7zz exited with 2: cannot open")
+    );
+    assert_eq!(harness.state().status, None);
+    harness.root().get_by_label_contains("7zz exited with 2");
+}
+
+#[test]
+fn selection_made_while_an_extract_runs_survives_its_completion() {
+    let (release, gate) = mpsc::channel::<Result<(), String>>();
+    let gate = Mutex::new(gate);
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = Arc::new(move |_op| match gate.lock().unwrap().recv().unwrap() {
+        Ok(()) => Ok(()),
+        Err(message) => Err(io::Error::other(message)),
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("Extract 1").click();
+    harness.run();
+    assert_eq!(
+        harness.state().status.as_deref(),
+        Some("extracting 1 items")
+    );
+    harness.root().get_by_label("dir/nested.txt").click();
+    harness.run();
+    let _ = release.send(Ok(()));
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+    let selected = harness.state().selected.clone();
+    assert!(selected.contains("hello.txt"));
+    assert!(selected.contains("dir/nested.txt"));
+}
+
+#[test]
+fn a_disconnected_listing_worker_surfaces_an_error() {
+    let mut app = App::from_entries(None, Vec::new());
+    app.lister = Arc::new(|_path| panic!("listing worker died"));
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "sample.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| app.error.is_some());
+    let error = harness.state().error.clone().expect("error expected");
+    assert!(error.contains("died without reporting"), "{error}");
+}
+
+#[test]
+fn a_disconnected_extract_worker_surfaces_an_error() {
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = Arc::new(|_op| panic!("extract worker died"));
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("Extract 1").click();
+    wait_for(&mut harness, |app| app.error.is_some());
+    let error = harness.state().error.clone().expect("error expected");
+    assert!(error.contains("died without reporting"), "{error}");
 }

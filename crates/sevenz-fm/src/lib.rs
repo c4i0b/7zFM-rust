@@ -1,14 +1,64 @@
 use eframe::egui;
-use sevenz_fm_core::{AddOptions, Format, Level, Method, UpdateMode};
+use sevenz_fm_core::{AddOptions, Entry, Format, Level, Method, UpdateMode};
 use std::collections::BTreeSet;
 use std::fmt;
-use std::path::Path;
-use std::sync::mpsc;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 mod command;
 
-pub use command::Command;
+pub use command::{Command, DialogKind};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Op {
+    Extract {
+        archive: String,
+        paths: Vec<String>,
+        dest: String,
+    },
+    Add(AddOptions),
+}
+
+pub type DialogsProvider = Arc<dyn Fn(DialogKind) -> Option<Vec<PathBuf>> + Send + Sync>;
+pub type ListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<Entry>> + Send + Sync>;
+pub type OpRunnerProvider = Arc<dyn Fn(Op) -> io::Result<()> + Send + Sync>;
+
+fn real_dialogs() -> DialogsProvider {
+    Arc::new(|kind: DialogKind| match kind {
+        DialogKind::OpenArchive => rfd::FileDialog::new().pick_file().map(|p| vec![p]),
+        DialogKind::ExtractDestination | DialogKind::AddFolder => {
+            rfd::FileDialog::new().pick_folder().map(|p| vec![p])
+        }
+        DialogKind::AddArchivePath => rfd::FileDialog::new()
+            .set_file_name("archive.7z")
+            .save_file()
+            .map(|p| vec![p]),
+        DialogKind::AddFiles => rfd::FileDialog::new().pick_files(),
+    })
+}
+
+fn real_lister() -> ListerProvider {
+    Arc::new(|path: String| sevenz_fm_core::list_entries(Path::new(&path)))
+}
+
+fn real_op_runner() -> OpRunnerProvider {
+    Arc::new(|op: Op| match op {
+        Op::Extract {
+            archive,
+            paths,
+            dest,
+        } => sevenz_fm_core::extract(Path::new(&archive), &paths, Path::new(&dest)),
+        Op::Add(options) => sevenz_fm_core::add(&options),
+    })
+}
+
+fn notify(ctx: &Option<egui::Context>) {
+    if let Some(ctx) = ctx {
+        ctx.request_repaint();
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct AddDialog {
@@ -134,50 +184,60 @@ impl AddDialog {
 
 pub struct App {
     archive: Option<String>,
-    pub entries: Vec<sevenz_fm_core::Entry>,
+    pub entries: Vec<Entry>,
     pub error: Option<String>,
     pub selected: BTreeSet<String>,
     pub dest: String,
     pub status: Option<String>,
     pub add: AddDialog,
-    extract_rx: Option<mpsc::Receiver<std::io::Result<()>>>,
-    add_rx: Option<mpsc::Receiver<std::io::Result<()>>>,
+    pub dialog_pending: Option<DialogKind>,
+    pub dialogs: DialogsProvider,
+    pub lister: ListerProvider,
+    pub op_runner: OpRunnerProvider,
+    dialog_rx: Option<mpsc::Receiver<(DialogKind, Option<Vec<PathBuf>>)>>,
+    list_rx: Option<mpsc::Receiver<io::Result<Vec<Entry>>>>,
+    extract_rx: Option<mpsc::Receiver<io::Result<()>>>,
+    add_rx: Option<mpsc::Receiver<io::Result<()>>>,
     dispatched: Option<Command>,
+    ctx: Option<egui::Context>,
+    pending_open: Option<String>,
 }
 
 impl App {
-    pub fn new(archive: Option<String>) -> Self {
-        let mut app = Self {
+    fn empty() -> Self {
+        Self {
+            archive: None,
             entries: Vec::new(),
             error: None,
-            archive: None,
             selected: BTreeSet::new(),
             dest: String::new(),
             status: None,
             add: AddDialog::default(),
+            dialog_pending: None,
+            dialogs: real_dialogs(),
+            lister: real_lister(),
+            op_runner: real_op_runner(),
+            dialog_rx: None,
+            list_rx: None,
             extract_rx: None,
             add_rx: None,
             dispatched: None,
-        };
-        if let Some(path) = archive {
-            app.open_archive(&path);
+            ctx: None,
+            pending_open: None,
         }
+    }
+
+    pub fn new(archive: Option<String>) -> Self {
+        let mut app = Self::empty();
+        app.pending_open = archive;
         app
     }
 
-    pub fn from_entries(archive: Option<String>, entries: Vec<sevenz_fm_core::Entry>) -> Self {
-        Self {
-            archive,
-            entries,
-            error: None,
-            selected: BTreeSet::new(),
-            dest: String::new(),
-            status: None,
-            add: AddDialog::default(),
-            extract_rx: None,
-            add_rx: None,
-            dispatched: None,
-        }
+    pub fn from_entries(archive: Option<String>, entries: Vec<Entry>) -> Self {
+        let mut app = Self::empty();
+        app.archive = archive;
+        app.entries = entries;
+        app
     }
 
     pub fn dispatch(&mut self, command: Command) {
@@ -198,6 +258,10 @@ impl App {
                     self.add.paths.remove(index);
                 }
             }
+            Command::RequestDialog { kind } => self.request_dialog(kind),
+            Command::SetAddArchivePath { path } => self.add.archive_path = path,
+            Command::AddFilesToAddDialog { paths } => self.add.paths.extend(paths),
+            Command::AddFolderToAddDialog { path } => self.add.paths.push(path),
         }
     }
 
@@ -205,17 +269,43 @@ impl App {
         self.dispatched.as_ref()
     }
 
-    fn reload(&mut self, path: &str) {
-        match sevenz_fm_core::list_entries(Path::new(path)) {
-            Ok(entries) => {
-                self.entries = entries;
-                self.error = None;
-            }
-            Err(e) => {
-                self.entries.clear();
-                self.error = Some(e.to_string());
-            }
+    fn request_dialog(&mut self, kind: DialogKind) {
+        if self.dialog_rx.is_some() {
+            self.error = Some("a file dialog is already open".to_owned());
+            return;
         }
+        let (tx, rx) = mpsc::channel();
+        self.dialog_rx = Some(rx);
+        self.dialog_pending = Some(kind);
+        self.error = None;
+        let dialogs = self.dialogs.clone();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let outcome = dialogs(kind);
+            let _ = tx.send((kind, outcome));
+            notify(&ctx);
+        });
+    }
+
+    fn open_archive(&mut self, path: &str) {
+        if self.list_rx.is_some() {
+            self.error = Some("a listing is already running".to_owned());
+            return;
+        }
+        self.selected.clear();
+        self.entries.clear();
+        self.archive = Some(path.to_owned());
+        self.status = Some(format!("listing {path}"));
+        let (tx, rx) = mpsc::channel();
+        self.list_rx = Some(rx);
+        let lister = self.lister.clone();
+        let ctx = self.ctx.clone();
+        let path = path.to_owned();
+        std::thread::spawn(move || {
+            let result = lister(path);
+            let _ = tx.send(result);
+            notify(&ctx);
+        });
     }
 
     fn request_extract(&mut self, paths: Vec<String>) {
@@ -232,13 +322,25 @@ impl App {
             return;
         };
         let dest = self.dest.clone();
+        if self.extract_rx.is_some() {
+            self.error = Some("an extract is already running".to_owned());
+            return;
+        }
         let (tx, rx) = mpsc::channel();
         self.extract_rx = Some(rx);
         self.status = Some(format!("extracting {} items", paths.len()));
         self.error = None;
+        let op = Op::Extract {
+            archive,
+            paths,
+            dest,
+        };
+        let runner = self.op_runner.clone();
+        let ctx = self.ctx.clone();
         std::thread::spawn(move || {
-            let result = sevenz_fm_core::extract(Path::new(&archive), &paths, Path::new(&dest));
+            let result = runner(op);
             let _ = tx.send(result);
+            notify(&ctx);
         });
     }
 
@@ -259,6 +361,10 @@ impl App {
             self.error = Some("encrypting filenames requires a password".to_owned());
             return;
         }
+        if self.add_rx.is_some() {
+            self.error = Some("an add is already running".to_owned());
+            return;
+        }
         let options = self.add.options();
         self.add.password.clear();
         self.add.password_repeat.clear();
@@ -267,9 +373,13 @@ impl App {
         self.status = Some(format!("adding {} items", options.paths.len()));
         self.error = None;
         self.add.open = false;
+        let op = Op::Add(options);
+        let runner = self.op_runner.clone();
+        let ctx = self.ctx.clone();
         std::thread::spawn(move || {
-            let result = sevenz_fm_core::add(&options);
+            let result = runner(op);
             let _ = tx.send(result);
+            notify(&ctx);
         });
     }
 
@@ -282,11 +392,83 @@ impl App {
         }
     }
 
-    fn open_archive(&mut self, path: &str) {
-        self.selected.clear();
-        self.status = None;
-        self.archive = Some(path.to_owned());
-        self.reload(path);
+    fn idle_status(&mut self) {
+        if self.dialog_rx.is_none()
+            && self.list_rx.is_none()
+            && self.extract_rx.is_none()
+            && self.add_rx.is_none()
+        {
+            self.status = None;
+        }
+    }
+
+    fn drain_dialog(&mut self) {
+        let Some(rx) = &self.dialog_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok((kind, Some(paths))) => {
+                self.dialog_rx = None;
+                self.dialog_pending = None;
+                let picked: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                if picked.is_empty() {
+                    return;
+                }
+                let command = match kind {
+                    DialogKind::OpenArchive => Command::OpenArchive {
+                        path: picked[0].clone(),
+                    },
+                    DialogKind::ExtractDestination => Command::SetDestination {
+                        path: picked[0].clone(),
+                    },
+                    DialogKind::AddArchivePath => Command::SetAddArchivePath {
+                        path: picked[0].clone(),
+                    },
+                    DialogKind::AddFiles => Command::AddFilesToAddDialog { paths: picked },
+                    DialogKind::AddFolder => Command::AddFolderToAddDialog {
+                        path: picked[0].clone(),
+                    },
+                };
+                self.dispatch(command);
+            }
+            Ok((_, None)) => {
+                self.dialog_rx = None;
+                self.dialog_pending = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.dialog_rx = None;
+                self.dialog_pending = None;
+                self.error = Some("file dialog worker died without reporting".to_owned());
+            }
+        }
+    }
+
+    fn drain_listing(&mut self) {
+        let Some(rx) = &self.list_rx else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(entries)) => {
+                self.list_rx = None;
+                self.entries = entries;
+                self.error = None;
+                self.idle_status();
+            }
+            Ok(Err(e)) => {
+                self.list_rx = None;
+                self.entries.clear();
+                self.error = Some(e.to_string());
+                self.idle_status();
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.list_rx = None;
+                self.entries.clear();
+                self.error = Some("listing worker died without reporting".to_owned());
+                self.idle_status();
+            }
+        }
     }
 
     fn drain_extract_result(&mut self) {
@@ -295,17 +477,19 @@ impl App {
         };
         match rx.try_recv() {
             Ok(Ok(())) => {
-                self.status = Some("extracted".to_owned());
                 self.extract_rx = None;
+                self.status = Some("extracted".to_owned());
             }
             Ok(Err(e)) => {
-                self.error = Some(e.to_string());
-                self.status = None;
                 self.extract_rx = None;
+                self.error = Some(e.to_string());
+                self.idle_status();
             }
             Err(mpsc::TryRecvError::Empty) => {}
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.extract_rx = None;
+                self.error = Some("extract worker died without reporting".to_owned());
+                self.idle_status();
             }
         }
     }
@@ -316,17 +500,19 @@ impl App {
         };
         match rx.try_recv() {
             Ok(Ok(())) => {
-                self.status = Some("added".to_owned());
                 self.add_rx = None;
+                self.status = Some("added".to_owned());
             }
             Ok(Err(e)) => {
-                self.error = Some(e.to_string());
-                self.status = None;
                 self.add_rx = None;
+                self.error = Some(e.to_string());
+                self.idle_status();
             }
             Err(mpsc::TryRecvError::Empty) => {}
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.add_rx = None;
+                self.error = Some("add worker died without reporting".to_owned());
+                self.idle_status();
             }
         }
     }
@@ -344,17 +530,10 @@ impl App {
                             .hint_text("new archive file")
                             .desired_width(240.0),
                     );
-                    if let Some(file) = ui
-                        .button("Browse")
-                        .clicked()
-                        .then(|| {
-                            rfd::FileDialog::new()
-                                .set_file_name("archive.7z")
-                                .save_file()
-                        })
-                        .flatten()
-                    {
-                        self.add.archive_path = file.display().to_string();
+                    if ui.button("Browse").clicked() {
+                        self.dispatch(Command::RequestDialog {
+                            kind: DialogKind::AddArchivePath,
+                        });
                     }
                 });
                 ui.horizontal(|ui| {
@@ -454,23 +633,15 @@ impl App {
                 ui.separator();
                 ui.strong("Files:");
                 ui.horizontal(|ui| {
-                    if let Some(files) = ui
-                        .button("Add files…")
-                        .clicked()
-                        .then(|| rfd::FileDialog::new().pick_files())
-                        .flatten()
-                    {
-                        self.add
-                            .paths
-                            .extend(files.iter().map(|f| f.display().to_string()));
+                    if ui.button("Add files…").clicked() {
+                        self.dispatch(Command::RequestDialog {
+                            kind: DialogKind::AddFiles,
+                        });
                     }
-                    if let Some(folder) = ui
-                        .button("Add folder…")
-                        .clicked()
-                        .then(|| rfd::FileDialog::new().pick_folder())
-                        .flatten()
-                    {
-                        self.add.paths.push(folder.display().to_string());
+                    if ui.button("Add folder…").clicked() {
+                        self.dispatch(Command::RequestDialog {
+                            kind: DialogKind::AddFolder,
+                        });
                     }
                 });
                 let mut removed: Option<usize> = None;
@@ -498,10 +669,20 @@ impl App {
     }
 
     pub fn render(&mut self, ui: &mut egui::Ui) {
+        self.ctx = Some(ui.ctx().clone());
+        if let Some(path) = self.pending_open.take() {
+            self.open_archive(&path);
+        }
         self.open_dropped_archives(ui.ctx());
+        self.drain_dialog();
+        self.drain_listing();
         self.drain_extract_result();
         self.drain_add_result();
-        if self.extract_rx.is_some() || self.add_rx.is_some() {
+        if self.dialog_rx.is_some()
+            || self.list_rx.is_some()
+            || self.extract_rx.is_some()
+            || self.add_rx.is_some()
+        {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         if self.add.open {
@@ -509,14 +690,9 @@ impl App {
         }
         egui::Panel::top("top").show(ui, |ui| {
             ui.horizontal(|ui| {
-                if let Some(file) = ui
-                    .button("Open")
-                    .clicked()
-                    .then(|| rfd::FileDialog::new().pick_file())
-                    .flatten()
-                {
-                    self.dispatch(Command::OpenArchive {
-                        path: file.display().to_string(),
+                if ui.button("Open").clicked() {
+                    self.dispatch(Command::RequestDialog {
+                        kind: DialogKind::OpenArchive,
                     });
                 }
                 if ui.button("New archive…").clicked() {
@@ -541,14 +717,9 @@ impl App {
                         .hint_text("destination folder")
                         .desired_width(280.0),
                 );
-                if let Some(folder) = ui
-                    .button("Browse")
-                    .clicked()
-                    .then(|| rfd::FileDialog::new().pick_folder())
-                    .flatten()
-                {
-                    self.dispatch(Command::SetDestination {
-                        path: folder.display().to_string(),
+                if ui.button("Browse").clicked() {
+                    self.dispatch(Command::RequestDialog {
+                        kind: DialogKind::ExtractDestination,
                     });
                 }
                 let count = self.selected.len();
