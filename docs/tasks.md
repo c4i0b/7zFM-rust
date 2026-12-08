@@ -95,13 +95,15 @@ Selecting files in a panel + Add opens the existing add dialog pre-filled; Extra
 
 DoD: kittest pins pre-fill, dispatch, async run through the seams, cancel and error paths; `just check` green, one commit, docs updated, pushed.
 
-### T8: language switch TR/EN
+### T8: language switch — EN, pt-BR, es, zh-CN, ru, de, fr
 
-Status: open. Blocks: none.
+Status: open. Blocks: none. Owner decision (2026-12-08): EN (default and authoring language) plus pt-BR, es, zh-CN (Simplified Mandarin — the dominant written form), ru, de, fr; ja and zh-TW are trivial later additions once the table exists.
 
-Dialog and shell strings only (upstream 7zFM is TR/EN dual-language; read upstream resource strings). A settings entry switches the active language at runtime; all user-visible strings go through one string table.
+One string table per language, runtime switch through a settings entry; every user-visible string goes through the table (no hardcoded strings in render code by the end of the task). On startup the app detects the system locale and auto-selects it when a supported table exists (standard locale detection: LANG/LC_* env on Linux, the platform API through eframe/egui where available); the fallback and default is always EN. The settings entry still allows manual override, persisted for the session. Upstream reference for the mechanism: 7zFM embeds English and loads other languages externally from a `Lang/` directory (`CPP/7zip/UI/FileManager/LangUtils.cpp`, `CLang::Open`) — this project stays simpler: static tables compiled in, EN as the source of truth, translations authored per table.
 
-DoD: kittest pins default EN, switch to TR, a representative string pair per surface; no hardcoded user-visible strings left in render code; `just check` green, one commit, docs updated, pushed.
+Mandatory zh-CN enabler: the egui default font (Ubuntu-Light subset) has no CJK glyphs (observed in hardening 5: kittest panicked on a CJK character). The task must load a CJK-capable font (embedded or system fallback, licensing checked) when a CJK language is active, and the kittest language tests must keep the default font for non-CJK assertions (or install the CJK font in the harness) — no font panics in the suite.
+
+DoD: kittest pins default EN (no locale / unsupported locale), auto-selection of the system locale when a supported table exists (locale injection seam in tests), the manual switch to each language, and a representative string pair per surface; a missing translation fails loud (no silent EN fallback in a shipped table); CJK rendering works in-app without tofu; no hardcoded user-visible strings left; `just check` green, one commit, docs updated, pushed.
 
 ### T9: Windows port
 

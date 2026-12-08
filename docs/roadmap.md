@@ -36,7 +36,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Planned (in order, after hardening)
 
-1. language switch — TR/EN, the dialog strings only
+1. language switch — EN (default) plus pt-BR, es, zh-CN, ru, de, fr (dialog and shell strings; see tasks.md T8)
 2. Windows port — eframe already runs there, mostly packaging and path checks
 3. file manager surface — dual panels, virtual folder navigation into archives, copy/move/delete, dialogs and settings; the whole 7zFM browsing side, last because it is the biggest and the dialogs must be solid first
 
