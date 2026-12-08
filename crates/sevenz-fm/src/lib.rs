@@ -1,6 +1,7 @@
 use eframe::egui;
 use sevenz_fm_core::{AddOptions, Format, Level, Method, UpdateMode};
 use std::collections::BTreeSet;
+use std::fmt;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -9,7 +10,7 @@ mod command;
 
 pub use command::Command;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AddDialog {
     pub open: bool,
     pub archive_path: String,
@@ -25,6 +26,27 @@ pub struct AddDialog {
     pub encrypt_filenames: bool,
     pub solid: bool,
     pub split: String,
+}
+
+impl fmt::Debug for AddDialog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AddDialog")
+            .field("open", &self.open)
+            .field("archive_path", &self.archive_path)
+            .field("paths", &self.paths)
+            .field("format", &self.format)
+            .field("level", &self.level)
+            .field("method", &self.method)
+            .field("dict_mb", &self.dict_mb)
+            .field("threads", &self.threads)
+            .field("update", &self.update)
+            .field("password", &"<redacted>")
+            .field("password_repeat", &"<redacted>")
+            .field("encrypt_filenames", &self.encrypt_filenames)
+            .field("solid", &self.solid)
+            .field("split", &self.split)
+            .finish()
+    }
 }
 
 impl Default for AddDialog {
@@ -233,7 +255,13 @@ impl App {
             self.error = Some("passwords do not match".to_owned());
             return;
         }
+        if self.add.encrypt_filenames && self.add.password.is_empty() {
+            self.error = Some("encrypting filenames requires a password".to_owned());
+            return;
+        }
         let options = self.add.options();
+        self.add.password.clear();
+        self.add.password_repeat.clear();
         let (tx, rx) = mpsc::channel();
         self.add_rx = Some(rx);
         self.status = Some(format!("adding {} items", options.paths.len()));

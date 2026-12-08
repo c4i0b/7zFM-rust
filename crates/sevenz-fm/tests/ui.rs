@@ -259,3 +259,49 @@ fn dispatch_remove_file_from_add_dialog_removes_the_row() {
     );
     assert!(harness.state().add.paths.is_empty());
 }
+
+#[test]
+fn add_dialog_debug_never_leaks_the_passwords() {
+    let mut app = sevenz_fm::App::new(None);
+    app.add.open = true;
+    app.add.password = "hunter2".to_owned();
+    app.add.password_repeat = "hunter2".to_owned();
+    let debug = format!("{:?}", app.add);
+    assert!(!debug.contains("hunter2"), "{debug}");
+    assert!(debug.contains("<redacted>"), "{debug}");
+}
+
+#[test]
+fn request_add_clears_the_password_fields_after_dispatch() {
+    let root = std::env::temp_dir().join("sevenz-fm-pw-clear");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("create temp dir");
+    std::fs::write(root.join("f.txt"), "data").expect("write file");
+    let archive = root.join("arc.7z").display().to_string();
+
+    let mut app = sevenz_fm::App::new(None);
+    app.add.open = true;
+    app.add.archive_path = archive;
+    app.add.paths = vec![root.join("f.txt").display().to_string()];
+    app.add.password = "secret".to_owned();
+    app.add.password_repeat = "secret".to_owned();
+    app.dispatch(sevenz_fm::Command::RequestAdd);
+    assert!(app.add.password.is_empty(), "password must be cleared");
+    assert!(app.add.password_repeat.is_empty(), "repeat must be cleared");
+}
+
+#[test]
+fn request_add_rejects_encrypt_filenames_without_password() {
+    let mut app = sevenz_fm::App::new(None);
+    app.add.open = true;
+    app.add.archive_path = "/tmp/out.7z".to_owned();
+    app.add.paths = vec!["/tmp/f.txt".to_owned()];
+    app.add.encrypt_filenames = true;
+    app.dispatch(sevenz_fm::Command::RequestAdd);
+    let error = app.error.expect("must reject");
+    assert!(error.to_lowercase().contains("password"), "{error}");
+    assert!(
+        app.status.is_none(),
+        "no operation may be started (no status set)"
+    );
+}

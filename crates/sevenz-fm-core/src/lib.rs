@@ -1,3 +1,4 @@
+use std::fmt;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -107,7 +108,7 @@ pub enum UpdateMode {
     Synchronize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AddOptions {
     pub archive: String,
     pub paths: Vec<String>,
@@ -121,6 +122,25 @@ pub struct AddOptions {
     pub encrypt_filenames: bool,
     pub solid: bool,
     pub split: Option<String>,
+}
+
+impl fmt::Debug for AddOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AddOptions")
+            .field("archive", &self.archive)
+            .field("paths", &self.paths)
+            .field("format", &self.format)
+            .field("level", &self.level)
+            .field("method", &self.method)
+            .field("dict_mb", &self.dict_mb)
+            .field("threads", &self.threads)
+            .field("update", &self.update)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("encrypt_filenames", &self.encrypt_filenames)
+            .field("solid", &self.solid)
+            .field("split", &self.split)
+            .finish()
+    }
 }
 
 impl Default for AddOptions {
@@ -309,12 +329,34 @@ pub fn add(options: &AddOptions) -> std::io::Result<()> {
     if options.paths.is_empty() {
         return Err(std::io::Error::other("no files selected"));
     }
+    if options.password.as_deref().is_some_and(str::is_empty) {
+        return Err(std::io::Error::other(
+            "password must not be empty: 7zz -p with no value waits on a TTY prompt",
+        ));
+    }
+    if options.encrypt_filenames && options.password.is_none() {
+        return Err(std::io::Error::other(
+            "encrypting filenames requires a password: without one 7zz (26.06, null stdin) \
+             silently creates the archive unencrypted",
+        ));
+    }
     run_sevenz(&add_command(options))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn add_options_debug_never_leaks_the_password() {
+        let options = AddOptions {
+            password: Some("hunter2".to_owned()),
+            ..AddOptions::default()
+        };
+        let debug = format!("{options:?}");
+        assert!(!debug.contains("hunter2"), "{debug}");
+        assert!(debug.contains("<redacted>"), "{debug}");
+    }
 
     const FIXTURE: &str = include_str!("../../../tests/fixtures/sample.slt.txt");
 

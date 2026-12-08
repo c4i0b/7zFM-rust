@@ -16,6 +16,16 @@ Where 7zz comes from:
 - build and test: baked into the tooling image (see development.md, 7zz single source)
 - runtime: PATH lookup, overridable with `SEVENZ_FM_7ZZ`
 
+## Password handling and its limits
+
+Passwords travel to 7zz through argv (`-p<password>`), because 7zz 26.06 offers no safe non-argv channel: with a non-TTY stdin it never reads a password from a pipe (verified: `printf pw | 7zz a -mhe ...` silently created an unencrypted archive), `-p` with an empty value blocks on a TTY prompt, and `-p@file` is not a file-read syntax. Consequences, stated plainly:
+
+- the password is visible to process inspection (`ps`) for the lifetime of the 7zz child; this is a real exposure, not a theoretical one
+- `Debug` for `AddOptions` and `AddDialog` prints `<redacted>` instead of the password; secrets never reach errors, logs or status text
+- the GUI clears the dialog's password fields as soon as the options are dispatched to the worker
+- `add()` refuses `encrypt_filenames` without a password: 7zz 26.06 with null stdin silently creates an unencrypted archive in that case, which would silently defeat the user's intent
+- memory: no zeroization. Rust `String`s move and reallocate, so wiping them is not guaranteed without unsafe code or a new dependency; the password stays in memory until the owning value is dropped. If this becomes unacceptable, a dedicated secret type with an unsafe zero-on-drop implementation is the next step, as an explicit decision
+
 ## Path safety in command construction
 
 Archive entry names are untrusted input and can look like options (`-aoa`), listfiles (`@x.txt`) or wildcards (`*`, `a?b`). Every command builder in `sevenz-fm-core` centralizes the two protections, verified against real 7zz 26.06 (integration tests in `tests/path_safety.rs` assert extracted filesystem effects):
