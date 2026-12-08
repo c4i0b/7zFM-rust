@@ -13,17 +13,6 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 
 ## Open
 
-### H5: Parser and process robustness
-
-Status: open. Blocks: none.
-
-- `parse_slt` in `crates/sevenz-fm-core/src/lib.rs`: stop splitting on `"\n\n"`; parse line-by-line handling LF and CRLF, empty input, empty directories, missing/optional metadata, malformed output predictably, and entry names containing newlines (7zz `l -slt` mangles these: verify with real 7zz how a newline filename is listed before coding)
-- capture fixtures with `just fixture` from real 7zz, including a difficult filename with a newline and non-ASCII names; never hand-edit; add regression tests on the captured fixture
-- evaluate `-sccUTF-8` / `-scsUTF-8` against real 7zz with non-ASCII filenames for listing and add; adopt only with evidence (record evidence in the commit body), otherwise do not add
-- `run_sevenz` errors: distinguish "password required" (7zz exit 2 + stderr wording) and overwrite-prompt failures; surface clear specific errors; record the remaining interactive-prompt limitation in `docs/roadmap.md`
-
-DoD: real-7zz fixture-backed parser tests for LF, CRLF, newline names, Unicode, empty input, empty dirs, missing metadata, malformed input; encoding switches decided on evidence; clear password-required/overwrite errors with tests; `just check` green, one commit, roadmap updated, pushed.
-
 ### H6: Bump simplification
 
 Status: open. Blocks: none. Do not modify `Containerfile`, `compose.yml`, `rust-toolchain.toml`.
@@ -64,3 +53,4 @@ DoD: doc exists, indexed as `proposal`, no backend code touched, `just check` gr
 - H2: argument injection (commit a6c39d5)
 - H3: password handling (commit a22bda7)
 - H4: GUI never blocks the frame (see roadmap hardening 4 for what landed)
+- H5: parser and process robustness (see roadmap hardening 5 for what landed)

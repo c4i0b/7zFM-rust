@@ -23,10 +23,10 @@ impl Entry {
 
 fn field(line: &str) -> Option<(&str, &str)> {
     let (key, value) = line.split_once(" = ")?;
-    Some((key.trim(), value.trim()))
+    Some((key.trim(), value))
 }
 
-fn entry_from_block(block: &str) -> Option<Entry> {
+fn entry_from_block(block: &[&str]) -> Option<Entry> {
     let mut entry = Entry {
         path: String::new(),
         size: None,
@@ -34,14 +34,14 @@ fn entry_from_block(block: &str) -> Option<Entry> {
         attributes: None,
         modified: None,
     };
-    for line in block.lines() {
+    for line in block {
         match field(line) {
             Some(("Type", _)) => return None,
             Some(("Path", value)) => entry.path = value.to_owned(),
-            Some(("Size", value)) => entry.size = value.parse().ok(),
-            Some(("Packed Size", value)) => entry.packed_size = value.parse().ok(),
-            Some(("Attributes", value)) => entry.attributes = Some(value.to_owned()),
-            Some(("Modified", value)) => entry.modified = Some(value.to_owned()),
+            Some(("Size", value)) => entry.size = value.trim().parse().ok(),
+            Some(("Packed Size", value)) => entry.packed_size = value.trim().parse().ok(),
+            Some(("Attributes", value)) => entry.attributes = Some(value.trim().to_owned()),
+            Some(("Modified", value)) => entry.modified = Some(value.trim().to_owned()),
             _ => {}
         }
     }
@@ -53,7 +53,23 @@ fn entry_from_block(block: &str) -> Option<Entry> {
 }
 
 pub fn parse_slt(text: &str) -> Vec<Entry> {
-    text.split("\n\n").filter_map(entry_from_block).collect()
+    let mut entries = Vec::new();
+    let mut block: Vec<&str> = Vec::new();
+    let flush = |block: &mut Vec<&str>, entries: &mut Vec<Entry>| {
+        if let Some(entry) = entry_from_block(block) {
+            entries.push(entry);
+        }
+        block.clear();
+    };
+    for line in text.lines() {
+        if line.is_empty() {
+            flush(&mut block, &mut entries);
+        } else {
+            block.push(line);
+        }
+    }
+    flush(&mut block, &mut entries);
+    entries
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,14 +225,29 @@ pub fn sevenz_binary() -> String {
     std::env::var("SEVENZ_FM_7ZZ").unwrap_or_else(|_| "7zz".to_owned())
 }
 
+fn classify_failure(status: &ExitStatus, stdout: &str, stderr: &str) -> String {
+    if stdout.contains("Enter password") {
+        "password required: 7zz prompted for a password, which cannot be answered \
+          without a terminal"
+            .to_owned()
+    } else if stdout.contains("Would you like to replace the existing file") {
+        "destination file already exists: 7zz asked whether to overwrite, which cannot \
+          be answered without a terminal"
+            .to_owned()
+    } else {
+        format!("7zz exited with {status}: {}", stderr.trim())
+    }
+}
+
 fn run_sevenz(args: &[String]) -> std::io::Result<()> {
     let output = Command::new(sevenz_binary()).args(args).output()?;
     if !output.status.success() {
+        let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(std::io::Error::other(format!(
-            "7zz exited with {}: {}",
-            output.status,
-            stderr.trim()
+        return Err(std::io::Error::other(classify_failure(
+            &output.status,
+            &stdout,
+            &stderr,
         )));
     }
     Ok(())
@@ -283,11 +314,12 @@ pub fn list_archive(archive: &Path) -> std::io::Result<String> {
         .arg(archive)
         .output()?;
     if !output.status.success() {
+        let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(std::io::Error::other(format!(
-            "7zz exited with {}: {}",
-            output.status,
-            stderr.trim()
+        return Err(std::io::Error::other(classify_failure(
+            &output.status,
+            &stdout,
+            &stderr,
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -380,9 +412,83 @@ mod tests {
     #[test]
     fn skips_header_and_summary_blocks() {
         let entries = parse_slt(FIXTURE);
-        assert_eq!(entries.len(), 3);
+        assert_eq!(entries.len(), 7);
         let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
-        assert_eq!(paths, vec!["dir", "dir/nested.txt", "hello.txt"]);
+        assert_eq!(
+            paths,
+            vec![
+                "dir",
+                "empty",
+                "Türkçe-şğ.txt",
+                "dir/nested.txt",
+                "hello.txt",
+                "line1_line2.txt",
+                "ünïcödé-Ω.txt"
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_the_same_entries_from_crlf_output() {
+        let crlf = FIXTURE.replace('\n', "\r\n");
+        let entries = parse_slt(&crlf);
+        assert_eq!(entries.len(), 7);
+        assert_eq!(by_path(&entries, "hello.txt").size, Some(23));
+        assert_eq!(by_path(&entries, "ünïcödé-Ω.txt").size, Some(8));
+    }
+
+    #[test]
+    fn newline_and_unicode_names_parse_from_captured_output() {
+        let entries = parse_slt(FIXTURE);
+        assert_eq!(
+            by_path(&entries, "line1_line2.txt").size,
+            Some(8),
+            "7zz 26.06 lists a filename containing a newline with the newline replaced by _"
+        );
+        assert_eq!(by_path(&entries, "ünïcödé-Ω.txt").size, Some(8));
+        assert_eq!(by_path(&entries, "Türkçe-şğ.txt").size, Some(8));
+    }
+
+    #[test]
+    fn empty_directories_parse_as_dirs_with_zero_size() {
+        let entries = parse_slt(FIXTURE);
+        let empty = by_path(&entries, "empty");
+        assert!(empty.is_dir());
+        assert_eq!(empty.size, Some(0));
+    }
+
+    #[test]
+    fn empty_input_yields_no_entries() {
+        assert!(parse_slt("").is_empty());
+    }
+
+    #[test]
+    fn truncated_output_keeps_complete_blocks_and_drops_the_partial_one() {
+        let cut = FIXTURE
+            .split_once("Path = ünïcödé-Ω.txt")
+            .expect("fixture must contain the last entry");
+        let entries = parse_slt(&format!("{}Size = 9\nAttributes = A\n", cut.0));
+        assert_eq!(entries.len(), 6);
+        assert_eq!(by_path(&entries, "hello.txt").size, Some(23));
+        assert_eq!(
+            by_path(&entries, "Türkçe-şğ.txt").size,
+            Some(8),
+            "blocks before the cut are complete"
+        );
+    }
+
+    #[test]
+    fn header_only_output_yields_no_entries_and_optional_fields_stay_none() {
+        let cut = FIXTURE
+            .split_once("----------")
+            .expect("fixture must contain the entry separator");
+        assert!(parse_slt(cut.0).is_empty());
+        let hello = by_path(&parse_slt(FIXTURE), "hello.txt");
+        assert_eq!(
+            hello.packed_size, None,
+            "empty Packed Size value stays None"
+        );
+        assert!(hello.modified.is_some(), "Modified is optional metadata");
     }
 
     fn add_opts() -> AddOptions {

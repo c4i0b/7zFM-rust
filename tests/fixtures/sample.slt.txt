@@ -3,15 +3,15 @@
  64-bit locale=C.UTF-8 Threads:16 OPEN_MAX:1048576, ASM
 
 Scanning the drive for archives:
-1 file, 215 bytes (1 KiB)
+1 file, 323 bytes (1 KiB)
 
 Listing archive: tests/fixtures/sample.7z
 
 --
 Path = tests/fixtures/sample.7z
 Type = 7z
-Physical Size = 215
-Headers Size = 181
+Physical Size = 323
+Headers Size = 265
 Method = LZMA2:12
 Solid = +
 Blocks = 1
@@ -20,17 +20,37 @@ Blocks = 1
 Path = dir
 Size = 0
 Packed Size = 0
-Modified = 2026-12-07 21:20:07.6551931
+Modified = 2026-12-08 10:56:26.6364752
 Attributes = D drwxr-xr-x
 CRC = 
 Encrypted = -
 Method = 
 Block = 
 
+Path = empty
+Size = 0
+Packed Size = 0
+Modified = 2026-12-08 10:56:26.6364752
+Attributes = D drwxr-xr-x
+CRC = 
+Encrypted = -
+Method = 
+Block = 
+
+Path = Türkçe-şğ.txt
+Size = 8
+Packed Size = 58
+Modified = 2026-12-08 10:56:26.6374752
+Attributes = A -rw-r--r--
+CRC = 06083328
+Encrypted = -
+Method = LZMA2:12
+Block = 0
+
 Path = dir/nested.txt
 Size = 7
-Packed Size = 34
-Modified = 2026-12-07 21:20:07.6551931
+Packed Size = 
+Modified = 2026-12-08 10:56:26.6364752
 Attributes = A -rw-r--r--
 CRC = EBAB958D
 Encrypted = -
@@ -40,9 +60,29 @@ Block = 0
 Path = hello.txt
 Size = 23
 Packed Size = 
-Modified = 2026-12-07 21:20:07.6551931
+Modified = 2026-12-08 10:56:26.6364752
 Attributes = A -rw-r--r--
 CRC = DBF51FFF
+Encrypted = -
+Method = LZMA2:12
+Block = 0
+
+Path = line1_line2.txt
+Size = 8
+Packed Size = 
+Modified = 2026-12-08 10:56:26.6374752
+Attributes = A -rw-r--r--
+CRC = CF1081C8
+Encrypted = -
+Method = LZMA2:12
+Block = 0
+
+Path = ünïcödé-Ω.txt
+Size = 8
+Packed Size = 
+Modified = 2026-12-08 10:56:26.6374752
+Attributes = A -rw-r--r--
+CRC = 7FB6D67F
 Encrypted = -
 Method = LZMA2:12
 Block = 0
