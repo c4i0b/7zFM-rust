@@ -425,6 +425,16 @@ Scope: invoke `tools/test_wine_smoke.sh` with `bash` from the recipe and keep `s
 
 DoD: the pin fails on the old recipe with `justfile:26: sh tools/test_wine_smoke.sh but declares bash` and passes after the fix; the exact CI failure is green in the dash container; `just check` green; docs/tasks.md and docs/roadmap.md updated; one commit, no push.
 
+### T21: panel archive flow tests must assert platform-shaped paths
+
+Status: done (fixture fix, docs and cross-compile check landed locally; pending the orchestrator's cherry-pick and a fresh Windows CI run). Blocks: none.
+
+Evidence: CI run 48151935143, job `check (windows)`, reported `test result: FAILED. 1 passed; 8 failed; 0 ignored; 0 measured; 0 filtered out` for `crates/sevenz-fm/tests/panel_archive_flows.rs`. The assertions used POSIX fixture paths while the app joins through `std::path`, so Windows produced `left: "/fake/root\\alpha.txt"` against `right: ["/fake/root/alpha.txt"]`, `left: "/fake/root\\sample.7z"` against `right: "/fake/root/sample.7z"`, and `No nodes found matching the query: By { label_contains: "Extract : /fake/root/sample.7z" }` in the kittest dialog lookups. All eight failures are the same separator mismatch, not a behavior regression.
+
+Scope: derive every expected child path and the extract window title in that test file from one `PathBuf::from("/fake/root").join(name)` helper, so assertions follow `std::path::MAIN_SEPARATOR` on both platforms. Synthetic panel roots and the filesystem-lister fixture keys stay literal because they are inputs, not joined paths. No test is deleted or weakened, no `#[cfg(windows)]` duplicate is added, no dependency is added, and the existing task-label test name is left for T12 to rename together with the rest of the suite.
+
+DoD: no hard-coded `/fake/root/<name>` expectations remain in the file; all nine tests pass on Linux; `cargo check --target x86_64-pc-windows-gnu --test panel_archive_flows` passes; docs/tasks.md and docs/roadmap.md updated; `just check` green; one commit, no push.
+
 ### T10: as-is release
 
 Status: open. Blocks: all above.
@@ -467,3 +477,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T9b: Windows runtime smoke via wine (see roadmap Done for what landed; GUI-start limitation queued as T9c, CI artifact blocker as T9d)
 - T18: engine command and switch surface (18 effect-pinned rows, 6 cited intentional differences; see roadmap Done for what landed)
 - T20: tools-test invokes each shell test with its declared interpreter (bash for the wine smoke test, sh for the POSIX gate-freshness test; CI run 48151935143 evidence in its task block)
+- T21: panel archive flow tests assert platform-shaped paths derived from `PathBuf::join` (CI run 48151935143 Windows mismatch evidence in its task block)

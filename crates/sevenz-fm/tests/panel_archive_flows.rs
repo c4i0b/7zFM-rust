@@ -3,11 +3,20 @@ use egui_kittest::kittest::Queryable;
 use sevenz_fm::{App, Command, FsEntry, Op, OpOutcome};
 use sevenz_fm_core::{AddOptions, OverwriteMode, PathMode};
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
+
+fn panel_child(name: &str) -> String {
+    PathBuf::from("/fake/root").join(name).display().to_string()
+}
+
+fn extract_title() -> String {
+    format!("Extract : {}", panel_child("sample.7z"))
+}
 
 fn fs_entry(name: &str, is_dir: bool, size: Option<u64>) -> FsEntry {
     FsEntry {
@@ -96,9 +105,10 @@ fn open_extract_dialog(harness: &mut Harness<'static, App>) {
 }
 
 fn submit_extract_dialog(harness: &mut Harness<'static, App>) {
+    let title = extract_title();
     harness
         .root()
-        .get_by_label_contains("Extract : /fake/root/sample.7z")
+        .get_by_label_contains(&title)
         .get_by_label("OK")
         .click();
     harness.run();
@@ -142,14 +152,14 @@ fn panel_add_selection_prefills_the_add_dialog_and_dispatches_the_op() {
         Some(&Command::OpenAddDialogForPanel { panel: 0 })
     );
     assert!(harness.state().add.open);
-    assert_eq!(harness.state().add.paths, vec!["/fake/root/alpha.txt"]);
-    assert_eq!(harness.state().add.archive_path, "/fake/root/alpha.7z");
+    assert_eq!(harness.state().add.paths, vec![panel_child("alpha.txt")]);
+    assert_eq!(harness.state().add.archive_path, panel_child("alpha.7z"));
     harness.root().get_by_label("Add").click();
     wait_for(&mut harness, |app| app.status.as_deref() == Some("added"));
     let recorded = seen.lock().unwrap();
     assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].paths, vec!["/fake/root/alpha.txt"]);
-    assert_eq!(recorded[0].archive, "/fake/root/alpha.7z");
+    assert_eq!(recorded[0].paths, vec![panel_child("alpha.txt")]);
+    assert_eq!(recorded[0].archive, panel_child("alpha.7z"));
 }
 
 #[test]
@@ -169,9 +179,9 @@ fn panel_add_multi_selection_derives_the_parent_folder_archive_name() {
     harness.run();
     assert_eq!(
         harness.state().add.paths,
-        vec!["/fake/root/alpha.txt", "/fake/root/sub"]
+        vec![panel_child("alpha.txt"), panel_child("sub")]
     );
-    assert_eq!(harness.state().add.archive_path, "/fake/root/root.7z");
+    assert_eq!(harness.state().add.archive_path, panel_child("root.7z"));
 }
 
 #[test]
@@ -192,13 +202,12 @@ fn panel_extract_dialog_renders_upstream_options_and_dispatches_the_selection_t1
     select(&mut harness, "sample.7z");
     open_extract_dialog(&mut harness);
 
-    assert_eq!(harness.state().extract.archive, "/fake/root/sample.7z");
+    assert_eq!(harness.state().extract.archive, panel_child("sample.7z"));
     assert_eq!(harness.state().extract.items, vec!["sample.7z"]);
-    assert_eq!(harness.state().extract.dest, "/fake/root/sample");
+    assert_eq!(harness.state().extract.dest, panel_child("sample"));
     assert!(harness.state().extract.full_paths);
-    let window = harness
-        .root()
-        .get_by_label_contains("Extract : /fake/root/sample.7z");
+    let title = extract_title();
+    let window = harness.root().get_by_label_contains(&title);
     window.get_by_label("Extract to:");
     window.get_by_label("sample.7z");
     window.get_by_label("Store full paths");
@@ -212,9 +221,9 @@ fn panel_extract_dialog_renders_upstream_options_and_dispatches_the_selection_t1
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::Extract {
-            archive: "/fake/root/sample.7z".to_owned(),
+            archive: panel_child("sample.7z"),
             paths: Vec::new(),
-            dest: "/fake/root/sample".to_owned(),
+            dest: panel_child("sample"),
             password: None,
             overwrite: None,
         }]
@@ -281,8 +290,8 @@ fn panel_extract_password_retry_uses_the_existing_prompt() {
         else {
             panic!("unexpected op");
         };
-        assert_eq!(archive, "/fake/root/sample.7z");
-        assert_eq!(dest, "/fake/root/sample");
+        assert_eq!(archive, panel_child("sample.7z"));
+        assert_eq!(dest, panel_child("sample"));
         recorded.lock().unwrap().push(password.clone());
         if password.is_none() {
             Err(io::Error::other(
@@ -366,9 +375,10 @@ fn panel_extract_no_paths_mode_reaches_the_core_builder_options() {
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     select(&mut harness, "sample.7z");
     open_extract_dialog(&mut harness);
+    let title = extract_title();
     harness
         .root()
-        .get_by_label_contains("Extract : /fake/root/sample.7z")
+        .get_by_label_contains(&title)
         .get_by_label("Store full paths")
         .click();
     harness.run();
@@ -381,9 +391,9 @@ fn panel_extract_no_paths_mode_reaches_the_core_builder_options() {
         seen.lock().unwrap().as_slice(),
         &[(
             Op::Extract {
-                archive: "/fake/root/sample.7z".to_owned(),
+                archive: panel_child("sample.7z"),
                 paths: Vec::new(),
-                dest: "/fake/root/sample".to_owned(),
+                dest: panel_child("sample"),
                 password: None,
                 overwrite: None,
             },
