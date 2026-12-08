@@ -44,6 +44,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - Windows port — the Windows jobs install the official 26.06 `7z.exe` (version from the Containerfile ARG, digest from the release metadata) and run the Rust gate, the real-7zz suite and a release build; `sevenz_binary` tries `SEVENZ_FM_7ZZ`, then `7zz.exe`/`7z.exe` on PATH, then bare `7zz.exe`, while Linux keeps `7zz`; `-slt` entry paths and nested suffixes normalize backslashes so the virtual-folder model stays `/`-separated and the builders keep `--`/`-spd` placement with Windows-shaped paths; the release publishes verified Linux and Windows x86-64 assets with notes for both
 - one op slot + unified retry state — the GUI streams every operation through one `Option<BTreeMap<OpKind, RunningOp>>` with per-kind rejects, one drain loop, one progress dialog loop and one cancel dispatch, while `OpKind` owns the done status and reject message; the password and archive-overwrite prompts share only the retry transitions and one `ExtractJob` payload, their dialogs and the filesystem overwrite flow stay as they were, and accepted passwords are remembered per archive so two encrypted archives keep independent passwords and a wrong one forgets only its own archive
 - panel archive flows — Add and Extract from a panel's selection use the existing add dialog and a new upstream-shaped Extract dialog, pre-fill archive/destination names from the selection, and feed the same `start_extract_job`, op slot, progress, cancel and retry paths as the legacy archive view; "Store full paths" selects the centralized `x`/`e` builder with a real-7zz 26.06 effect pin, the legacy view and its flows stay unchanged, and the two models converge on one pipeline instead of duplicating it
+ - language switch — one keyed table per language (EN source of truth, pt-BR, es, zh-CN, ru, de, fr) in `sevenz-fm-core::i18n`, with a completeness test that fails on any missing/incomplete key and no EN fallback for shipped locales; startup selects `LC_ALL`/`LC_MESSAGES`/`LANG` (unsupported or absent → EN) through an injection seam, Tools > Language overrides it for the session, and all GUI labels, dialogs, statuses and own errors go through the table; a CJK-capable embedded subset covers zh-CN without tofu (provenance in stack.md), while 7zz/OS output remains verbatim
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -51,10 +52,9 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Planned (in order, after hardening)
 
-1. language switch — EN (default) plus pt-BR, es, zh-CN, ru, de, fr (dialog and shell strings; tasks.md T8)
-2. Windows runtime acceptance — headless `--smoke` under wine in an ephemeral container against the shipped `.exe` and 7z.exe (tasks.md T9b), before the release
-3. split/link/edit/messages dialogs and settings pages (upstream-only, no task queued)
-4. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
+1. Windows runtime acceptance — headless `--smoke` under wine in an ephemeral container against the shipped `.exe` and 7z.exe (tasks.md T9b), before the release
+2. split/link/edit/messages dialogs and settings pages (upstream-only, no task queued)
+3. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 
 ## Open owner decisions
 

@@ -1,5 +1,6 @@
 mod command;
 mod fsops;
+mod i18n;
 mod model;
 mod options;
 mod parse;
@@ -13,10 +14,12 @@ pub use fsops::{
     ConflictInfo, CopyRequest, FileInfo, FileOpOutcome, FileOverwrite, auto_rename_path,
     copy_items, create_folder, delete_items, file_info,
 };
+pub use i18n::{Locale, Str};
 pub use model::{
-    FsEntry, PARENT_NAME, PanelTree, Selection, SortKey, SortState, ancestor_paths, apply_sort,
-    archive_entry_to_fs, archive_info_rows, child_path, copy_info, file_info_rows, format_modified,
-    parent_path, sorted_entries, tree_node_name, validate_folder_name, virtual_display,
+    CopyInfo, FsEntry, InfoValue, PARENT_NAME, PanelTree, Selection, SortKey, SortState,
+    ancestor_paths, apply_sort, archive_entry_to_fs, archive_info_rows, child_path, copy_info,
+    file_info_rows, format_modified, parent_path, sorted_entries, tree_node_name,
+    validate_folder_name, virtual_display,
 };
 pub use options::{
     AddOptions, ExtractOptions, Format, Level, Method, OverwriteMode, PathMode, UpdateMode,

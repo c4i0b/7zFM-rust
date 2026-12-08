@@ -1,4 +1,4 @@
-use sevenz_fm_core::{FileOverwrite, OverwriteMode, SortKey};
+use sevenz_fm_core::{FileOverwrite, Locale, OverwriteMode, SortKey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
@@ -121,4 +121,7 @@ pub enum Command {
     },
     SubmitNewFolder,
     CancelNewFolder,
+    SetLocale {
+        locale: Locale,
+    },
 }

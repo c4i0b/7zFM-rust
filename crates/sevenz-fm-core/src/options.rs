@@ -1,3 +1,4 @@
+use crate::Str;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -45,6 +46,48 @@ pub enum PathMode {
     #[default]
     Full,
     NoPaths,
+}
+
+impl Format {
+    pub fn label(self) -> Str {
+        match self {
+            Self::SevenZ => Str::FormatSevenZ,
+            Self::Zip => Str::FormatZip,
+        }
+    }
+}
+
+impl Level {
+    pub fn label(self) -> Str {
+        match self {
+            Self::Store => Str::LevelStore,
+            Self::Fastest => Str::LevelFastest,
+            Self::Fast => Str::LevelFast,
+            Self::Normal => Str::LevelNormal,
+            Self::Maximum => Str::LevelMaximum,
+            Self::Ultra => Str::LevelUltra,
+        }
+    }
+}
+
+impl Method {
+    pub fn label(self) -> Str {
+        match self {
+            Self::Lzma2 => Str::MethodLzma2,
+            Self::Lzma => Str::MethodLzma,
+        }
+    }
+}
+
+impl UpdateMode {
+    pub fn label(self) -> Str {
+        match self {
+            Self::AddAndReplace => Str::UpdateAddReplace,
+            Self::UpdateAndAdd => Str::UpdateUpdateAdd,
+            Self::FreshenExisting => Str::UpdateFreshen,
+            Self::Synchronize => Str::UpdateSynchronize,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -158,6 +201,18 @@ pub fn validate_add_options(options: &AddOptions) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn option_labels_are_table_keys() {
+        use crate::Locale;
+        assert_eq!(Format::SevenZ.label(), Str::FormatSevenZ);
+        assert_eq!(Format::Zip.label(), Str::FormatZip);
+        assert_eq!(Level::Store.label(), Str::LevelStore);
+        assert_eq!(Level::Ultra.label(), Str::LevelUltra);
+        assert_eq!(Method::Lzma2.label(), Str::MethodLzma2);
+        assert_eq!(UpdateMode::Synchronize.label(), Str::UpdateSynchronize);
+        assert_eq!(Str::LevelStore.text(Locale::En), "Store");
+    }
 
     #[test]
     fn add_options_debug_never_leaks_the_password() {

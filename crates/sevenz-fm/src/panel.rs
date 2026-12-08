@@ -10,7 +10,7 @@ use std::sync::{Arc, mpsc};
 use std::time::UNIX_EPOCH;
 
 use crate::command::Command;
-use crate::{MountOutcome, MountRequest};
+use crate::{Locale, MountOutcome, MountRequest, Str};
 
 pub type FsListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 
@@ -150,6 +150,7 @@ pub fn show(
     index: usize,
     focused: bool,
     commands: &mut Vec<Command>,
+    locale: Locale,
 ) {
     ui.scope_builder(
         egui::UiBuilder::new().scope_id(egui::Id::unique(format!("panel-{index}"))),
@@ -166,12 +167,12 @@ pub fn show(
                 ui.horizontal(|ui| {
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut panel.address_input)
-                            .hint_text("path")
+                            .hint_text(Str::PathHint.text(locale))
                             .desired_width(200.0),
                     );
                     let enter_pressed =
                         response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if ui.button("Go").clicked() || enter_pressed {
+                    if ui.button(Str::Go.text(locale)).clicked() || enter_pressed {
                         commands.push(Command::NavigatePanel {
                             panel: index,
                             path: panel.address_input.clone(),
@@ -180,7 +181,7 @@ pub fn show(
                 });
                 if panel.list_rx.is_some() {
                     let pending = panel.pending_path.as_deref().unwrap_or(&panel.path);
-                    ui.label(format!("listing {pending}"));
+                    ui.label(Str::Listing.fmt(locale, &[("{path}", pending)]));
                 }
                 ui.separator();
                 ui.horizontal_top(|ui| {
@@ -188,7 +189,7 @@ pub fn show(
                         let tree_width = (ui.available_width() * 0.35).clamp(80.0, 200.0);
                         ui.vertical(|ui| {
                             ui.set_width(tree_width);
-                            show_tree(ui, panel, index, commands);
+                            show_tree(ui, panel, index, commands, locale);
                         });
                         ui.separator();
                     }
@@ -201,7 +202,7 @@ pub fn show(
                                 .num_columns(3)
                                 .show(ui, |ui| {
                                     for key in [SortKey::Name, SortKey::Size, SortKey::Modified] {
-                                        if ui.button(key.header()).clicked() {
+                                        if ui.button(key.header().text(locale)).clicked() {
                                             commands.push(Command::FocusPanel { panel: index });
                                             commands.push(Command::SortPanel { panel: index, key });
                                         }
@@ -267,7 +268,13 @@ pub fn show(
     );
 }
 
-fn show_tree(ui: &mut egui::Ui, panel: &Panel, index: usize, commands: &mut Vec<Command>) {
+fn show_tree(
+    ui: &mut egui::Ui,
+    panel: &Panel,
+    index: usize,
+    commands: &mut Vec<Command>,
+    locale: Locale,
+) {
     let Some(root) = ancestor_paths(&panel.path).into_iter().next() else {
         return;
     };
@@ -275,7 +282,7 @@ fn show_tree(ui: &mut egui::Ui, panel: &Panel, index: usize, commands: &mut Vec<
         .id_salt(format!("panel-tree-{index}"))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            show_tree_node(ui, panel, index, &root, 0, commands);
+            show_tree_node(ui, panel, index, &root, 0, commands, locale);
         });
 }
 
@@ -286,6 +293,7 @@ fn show_tree_node(
     path: &str,
     depth: usize,
     commands: &mut Vec<Command>,
+    locale: Locale,
 ) {
     let expanded = panel.tree.expanded.contains(path);
     let pending = panel.tree.pending.contains(path);
@@ -294,7 +302,11 @@ fn show_tree_node(
         if pending {
             let response = ui.add_enabled(false, egui::Button::new("…").small().frame(false));
             response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, false, format!("loading {path}"))
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    false,
+                    Str::Loading.fmt(locale, &[("{path}", path)]),
+                )
             });
         } else {
             let response = ui.add(
@@ -302,7 +314,11 @@ fn show_tree_node(
                     .small()
                     .frame(false),
             );
-            let action = if expanded { "collapse" } else { "expand" };
+            let action = if expanded {
+                Str::Collapse.text(locale)
+            } else {
+                Str::Expand.text(locale)
+            };
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{action} {path}"))
             });
@@ -317,7 +333,12 @@ fn show_tree_node(
         let current = path == panel.path;
         let response = ui.selectable_label(current, tree_node_name(path));
         response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, true, current, format!("tree {path}"))
+            egui::WidgetInfo::selected(
+                egui::Role::Button,
+                true,
+                current,
+                Str::TreeLabel.fmt(locale, &[("{path}", path)]),
+            )
         });
         if response.clicked() {
             commands.push(Command::FocusPanel { panel: index });
@@ -331,7 +352,7 @@ fn show_tree_node(
     });
     if expanded && let Some(children) = panel.tree.loaded.get(path) {
         for child in children {
-            show_tree_node(ui, panel, index, child, depth + 1, commands);
+            show_tree_node(ui, panel, index, child, depth + 1, commands, locale);
         }
     }
 }

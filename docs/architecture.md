@@ -12,8 +12,9 @@ Two crates, one boundary rule:
   - `paths.rs`: archive extension/candidate detection, `mount_join`, `split_archive_target`, and the pure Add/Extract name derivation (`add_archive_name`, `extract_destination_name`)
   - `fsops.rs`: native filesystem operations — copy, move, delete, create folder, file info, conflict resolution
   - `model.rs`: pure panel/domain model — `FsEntry`, `SortKey`/`SortState` and `sorted_entries`/`apply_sort`, `Selection` (row selection, operated names, info target), `PanelTree`, path helpers, `format_modified`, `archive_entry_to_fs`, `copy_info`, folder-name validation and info-row mapping
+  - `i18n.rs`: the compiled `Str` key enum, `Locale` detection and the seven static language tables; pure data and unit tests, with the GUI holding the selected locale and the rendering snapshot
   - `lib.rs`: re-exports only; every public core path keeps working through it
-- `crates/sevenz-fm`: the egui GUI, binary `7zfm-rust`. Rendering, dispatch and state glue only: `command.rs` holds the `Command` enum, `lib.rs` holds commands, workers, dialogs and app state, `panel.rs` holds widgets and the panel shell, `main.rs` is the binary entry; any pure logic that grows here moves down to `sevenz-fm-core::model`
+- `crates/sevenz-fm`: the egui GUI, binary `7zfm-rust`. Rendering, dispatch and state glue only: `command.rs` holds the `Command` enum, `lib.rs` holds commands, workers, dialogs, app state and the CJK font installer, `panel.rs` holds widgets and the panel shell, `main.rs` is the binary entry; any pure logic that grows here moves down to `sevenz-fm-core::model` or `::i18n`
 
 ## Structural rules
 

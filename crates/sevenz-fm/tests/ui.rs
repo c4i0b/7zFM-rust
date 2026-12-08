@@ -1218,7 +1218,8 @@ fn menu_bar_renders_the_file_menu_and_omits_menus_without_actions() {
     let root = harness.root();
     root.get_by_label("File");
     root.get_by_label("Edit");
-    for dead in ["View", "Favorites", "Tools", "Help"] {
+    root.get_by_label("Tools");
+    for dead in ["View", "Favorites", "Help"] {
         assert!(
             root.query_by_label(dead).is_none(),
             "{dead} has no dispatchable command and must not be rendered"

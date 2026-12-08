@@ -60,6 +60,10 @@ Not a crate: the 7zz driver deliberately uses only std.
 - cancel is `Child::kill`
 - the bridge into egui is `std::sync::mpsc` plus `Context::request_repaint_from` (see the egui notes above): worker thread sends, GUI drains the channel each frame
 
+## Embedded CJK fallback font
+
+egui's bundled Ubuntu-Light subset has no CJK glyphs, so zh-CN needs an extra font. This build embeds a development-time subset of Android's `DroidSansFallbackFull.ttf` (Apache License 2.0; notice in `crates/sevenz-fm/src/assets/DroidSansFallback-LICENSE.txt`) at `crates/sevenz-fm/src/assets/droid-sans-fallback-cjk-subset.ttf`. The subset covers the shipped zh-CN strings plus the 3,500 common Simplified Chinese characters of the PRC 通用规范汉字表一级字表 (gist `jjgod/1432945`), generated with fontTools; no font-related runtime dependency was added. `sevenz_fm::install_cjk_font` installs it as the lowest-priority fallback for both egui families only for CJK locales, and the harness calls the same function in its context setup.
+
 ## Deliberate absences
 
 No archive-format crate (the official 7zz does all archive work, see architecture.md). No async runtime (no tokio): one process and one channel do not justify it. Each absence is a policy, not an oversight.

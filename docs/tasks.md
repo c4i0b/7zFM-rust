@@ -219,7 +219,7 @@ DoD: kittest pins pre-fill, dispatch, async run through the seams, cancel and er
 
 ### T8: language switch — EN, pt-BR, es, zh-CN, ru, de, fr
 
-Status: open. Blocks: none. Owner decision (2026-12-08): EN (default and authoring language) plus pt-BR, es, zh-CN (Simplified Mandarin — the dominant written form), ru, de, fr; ja and zh-TW are trivial later additions once the table exists.
+Status: done (language tables, locale seam, settings switch and CJK font landed; see roadmap Done). Blocks: none. Owner decision (2026-12-08): EN (default and authoring language) plus pt-BR, es, zh-CN (Simplified Mandarin — the dominant written form), ru, de, fr; ja and zh-TW are trivial later additions once the table exists.
 
 One string table per language, runtime switch through a settings entry; every user-visible string goes through the table (no hardcoded strings in render code by the end of the task). On startup the app detects the system locale and auto-selects it when a supported table exists (standard locale detection: LANG/LC_* env on Linux, the platform API through eframe/egui where available); the fallback and default is always EN. The settings entry still allows manual override, persisted for the session. Upstream reference for the mechanism: 7zFM embeds English and loads other languages externally from a `Lang/` directory (`CPP/7zip/UI/FileManager/LangUtils.cpp`, `CLang::Open`) — this project stays simpler: static tables compiled in, EN as the source of truth, translations authored per table.
 
@@ -290,3 +290,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - R8: one op slot + unified retry state (see roadmap Done for what landed)
 - R9: encode the anti-recurrence rules in the docs (testing.md guardrails 9-14, architecture.md structural rules, corrected features/roadmap/index; `just check` green)
 - T7: archive flows through the panels — Add/Extract with dialogs (see roadmap Done for what landed)
+- T8: language switch — EN, pt-BR, es, zh-CN, ru, de, fr (see roadmap Done for what landed)

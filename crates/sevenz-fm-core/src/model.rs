@@ -1,4 +1,4 @@
-use crate::{Entry, FileInfo, slt_timestamp};
+use crate::{Entry, FileInfo, Str, slt_timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -18,11 +18,11 @@ pub enum SortKey {
 }
 
 impl SortKey {
-    pub fn header(self) -> &'static str {
+    pub fn header(self) -> Str {
         match self {
-            SortKey::Name => "Name",
-            SortKey::Size => "Size",
-            SortKey::Modified => "Modified",
+            SortKey::Name => Str::ColumnName,
+            SortKey::Size => Str::ColumnSize,
+            SortKey::Modified => Str::ColumnModified,
         }
     }
 }
@@ -281,95 +281,108 @@ impl PanelTree {
     }
 }
 
-pub fn copy_info(entries: &[FsEntry], path: &str, sources: &[String]) -> String {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopyInfo {
+    pub folders: usize,
+    pub files: usize,
+    pub size: Option<u64>,
+    pub path: String,
+    pub names: Vec<String>,
+}
+
+pub fn copy_info(entries: &[FsEntry], path: &str, sources: &[String]) -> CopyInfo {
     let mut folders = 0usize;
     let mut files = 0usize;
     let mut size = 0u64;
     let mut size_known = true;
+    let mut names = Vec::new();
     for name in sources {
-        let Some(entry) = entries.iter().find(|entry| &entry.name == name) else {
-            continue;
-        };
-        if entry.is_dir {
-            folders += 1;
-        } else {
-            files += 1;
-            match entry.size {
-                Some(entry_size) => size += entry_size,
-                None => size_known = false,
+        let mut displayed = name.clone();
+        if let Some(entry) = entries.iter().find(|entry| &entry.name == name) {
+            if entry.is_dir {
+                folders += 1;
+                displayed.push('/');
+            } else {
+                files += 1;
+                match entry.size {
+                    Some(entry_size) => size += entry_size,
+                    None => size_known = false,
+                }
             }
         }
+        names.push(displayed);
     }
-    let mut info = format!("Folders: {folders}\nFiles: {files}");
-    if files > 0 && size_known {
-        info.push_str(&format!("\nSize: {size}"));
+    CopyInfo {
+        folders,
+        files,
+        size: (files > 0 && size_known).then_some(size),
+        path: path.to_owned(),
+        names,
     }
-    info.push_str(&format!("\n\n{path}"));
-    for name in sources {
-        info.push_str("\n  ");
-        info.push_str(name);
-        if entries
-            .iter()
-            .any(|entry| &entry.name == name && entry.is_dir)
-        {
-            info.push('/');
-        }
-    }
-    info
 }
 
-pub fn validate_folder_name(name: &str) -> Result<(), &'static str> {
+pub fn validate_folder_name(name: &str) -> Result<(), Str> {
     if name.is_empty() {
-        return Err("enter a folder name");
+        return Err(Str::EnterFolderName);
     }
     if name == "." || name == ".." || name.contains('/') || name.contains('\\') {
-        return Err("invalid folder name");
+        return Err(Str::InvalidFolderName);
     }
     Ok(())
 }
 
-pub fn archive_info_rows(full_path: &str, name: &str, entry: &Entry) -> Vec<(String, String)> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InfoValue {
+    Key(Str),
+    Text(String),
+}
+
+pub fn archive_info_rows(full_path: &str, name: &str, entry: &Entry) -> Vec<(Str, InfoValue)> {
     let mut rows = vec![
-        ("Name".to_owned(), name.to_owned()),
-        ("Path".to_owned(), full_path.to_owned()),
+        (Str::RowName, InfoValue::Text(name.to_owned())),
+        (Str::RowPath, InfoValue::Text(full_path.to_owned())),
     ];
     if let Some(size) = entry.size {
-        rows.push(("Size".to_owned(), size.to_string()));
+        rows.push((Str::RowSize, InfoValue::Text(size.to_string())));
     }
     if let Some(packed_size) = entry.packed_size {
-        rows.push(("Packed Size".to_owned(), packed_size.to_string()));
+        rows.push((Str::RowPackedSize, InfoValue::Text(packed_size.to_string())));
     }
     if let Some(attributes) = &entry.attributes {
-        rows.push(("Attributes".to_owned(), attributes.clone()));
+        rows.push((Str::RowAttributes, InfoValue::Text(attributes.clone())));
     }
     if let Some(modified) = &entry.modified {
-        rows.push(("Modified".to_owned(), modified.clone()));
+        rows.push((Str::RowModified, InfoValue::Text(modified.clone())));
     }
     rows
 }
 
-pub fn file_info_rows(info: &FileInfo) -> Vec<(String, String)> {
+pub fn file_info_rows(info: &FileInfo) -> Vec<(Str, InfoValue)> {
     let mut rows = vec![
-        ("Name".to_owned(), info.name.clone()),
-        ("Path".to_owned(), info.path.clone()),
+        (Str::RowName, InfoValue::Text(info.name.clone())),
+        (Str::RowPath, InfoValue::Text(info.path.clone())),
         (
-            "Type".to_owned(),
-            if info.is_dir { "Folder" } else { "File" }.to_owned(),
+            Str::RowType,
+            InfoValue::Key(if info.is_dir {
+                Str::TypeFolder
+            } else {
+                Str::TypeFile
+            }),
         ),
     ];
     if let Some(size) = info.size {
-        rows.push(("Size".to_owned(), size.to_string()));
+        rows.push((Str::RowSize, InfoValue::Text(size.to_string())));
     }
     if let Some(modified) = info.modified {
-        rows.push(("Modified".to_owned(), format_modified(modified)));
+        rows.push((Str::RowModified, InfoValue::Text(format_modified(modified))));
     }
     if let Some(created) = info.created {
-        rows.push(("Created".to_owned(), format_modified(created)));
+        rows.push((Str::RowCreated, InfoValue::Text(format_modified(created))));
     }
     if let Some(accessed) = info.accessed {
-        rows.push(("Accessed".to_owned(), format_modified(accessed)));
+        rows.push((Str::RowAccessed, InfoValue::Text(format_modified(accessed))));
     }
-    rows.push(("Attributes".to_owned(), info.attributes.clone()));
+    rows.push((Str::RowAttributes, InfoValue::Text(info.attributes.clone())));
     rows
 }
 
@@ -799,7 +812,13 @@ mod tests {
                 "/fake/root",
                 &["sub".to_owned(), "a.txt".to_owned()]
             ),
-            "Folders: 1\nFiles: 1\nSize: 10\n\n/fake/root\n  sub/\n  a.txt"
+            CopyInfo {
+                folders: 1,
+                files: 1,
+                size: Some(10),
+                path: "/fake/root".to_owned(),
+                names: vec!["sub/".to_owned(), "a.txt".to_owned()],
+            }
         );
     }
 
@@ -815,18 +834,24 @@ mod tests {
                 "/fake/root",
                 &["sub".to_owned(), "a.txt".to_owned(), "missing".to_owned()]
             ),
-            "Folders: 1\nFiles: 1\n\n/fake/root\n  sub/\n  a.txt\n  missing"
+            CopyInfo {
+                folders: 1,
+                files: 1,
+                size: None,
+                path: "/fake/root".to_owned(),
+                names: vec!["sub/".to_owned(), "a.txt".to_owned(), "missing".to_owned()],
+            }
         );
     }
 
     #[test]
     fn validate_folder_name_accepts_a_plain_name_and_rejects_separators() {
         assert_eq!(validate_folder_name("New Folder"), Ok(()));
-        assert_eq!(validate_folder_name(""), Err("enter a folder name"));
-        assert_eq!(validate_folder_name("."), Err("invalid folder name"));
-        assert_eq!(validate_folder_name(".."), Err("invalid folder name"));
-        assert_eq!(validate_folder_name("a/b"), Err("invalid folder name"));
-        assert_eq!(validate_folder_name("a\\b"), Err("invalid folder name"));
+        assert_eq!(validate_folder_name(""), Err(Str::EnterFolderName));
+        assert_eq!(validate_folder_name("."), Err(Str::InvalidFolderName));
+        assert_eq!(validate_folder_name(".."), Err(Str::InvalidFolderName));
+        assert_eq!(validate_folder_name("a/b"), Err(Str::InvalidFolderName));
+        assert_eq!(validate_folder_name("a\\b"), Err(Str::InvalidFolderName));
     }
 
     #[test]
@@ -841,12 +866,18 @@ mod tests {
         assert_eq!(
             archive_info_rows("/fake/a.7z/sub/a.txt", "a.txt", &entry),
             vec![
-                ("Name".to_owned(), "a.txt".to_owned()),
-                ("Path".to_owned(), "/fake/a.7z/sub/a.txt".to_owned()),
-                ("Size".to_owned(), "23".to_owned()),
-                ("Packed Size".to_owned(), "12".to_owned()),
-                ("Attributes".to_owned(), "A".to_owned()),
-                ("Modified".to_owned(), "2026-12-08 10:56:26".to_owned()),
+                (Str::RowName, InfoValue::Text("a.txt".to_owned())),
+                (
+                    Str::RowPath,
+                    InfoValue::Text("/fake/a.7z/sub/a.txt".to_owned()),
+                ),
+                (Str::RowSize, InfoValue::Text("23".to_owned())),
+                (Str::RowPackedSize, InfoValue::Text("12".to_owned())),
+                (Str::RowAttributes, InfoValue::Text("A".to_owned())),
+                (
+                    Str::RowModified,
+                    InfoValue::Text("2026-12-08 10:56:26".to_owned()),
+                ),
             ]
         );
     }
@@ -866,22 +897,28 @@ mod tests {
         assert_eq!(
             file_info_rows(&info),
             vec![
-                ("Name".to_owned(), "a.txt".to_owned()),
-                ("Path".to_owned(), "/fake/root/a.txt".to_owned()),
-                ("Type".to_owned(), "File".to_owned()),
-                ("Size".to_owned(), "23".to_owned()),
-                ("Modified".to_owned(), "2026-12-08 10:56:26".to_owned()),
-                ("Accessed".to_owned(), "2026-12-08 10:57:26".to_owned()),
-                ("Attributes".to_owned(), "A".to_owned()),
+                (Str::RowName, InfoValue::Text("a.txt".to_owned())),
+                (Str::RowPath, InfoValue::Text("/fake/root/a.txt".to_owned()),),
+                (Str::RowType, InfoValue::Key(Str::TypeFile)),
+                (Str::RowSize, InfoValue::Text("23".to_owned())),
+                (
+                    Str::RowModified,
+                    InfoValue::Text("2026-12-08 10:56:26".to_owned()),
+                ),
+                (
+                    Str::RowAccessed,
+                    InfoValue::Text("2026-12-08 10:57:26".to_owned()),
+                ),
+                (Str::RowAttributes, InfoValue::Text("A".to_owned())),
             ]
         );
     }
 
     #[test]
     fn sort_key_headers_name_the_visible_columns() {
-        assert_eq!(SortKey::Name.header(), "Name");
-        assert_eq!(SortKey::Size.header(), "Size");
-        assert_eq!(SortKey::Modified.header(), "Modified");
+        assert_eq!(SortKey::Name.header(), Str::ColumnName);
+        assert_eq!(SortKey::Size.header(), Str::ColumnSize);
+        assert_eq!(SortKey::Modified.header(), Str::ColumnModified);
     }
 
     #[test]
