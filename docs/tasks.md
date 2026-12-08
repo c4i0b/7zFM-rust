@@ -155,6 +155,46 @@ Status: open. Blocks: none (docs only; can land last).
 
 DoD: testing.md gains the enforceable layer rules that the audits needed (one behavior one layer with the duplicate examples named as reds; pure logic and validation never pinned through kittest; UI layer asserts dispatch/render/state, not file contents, except the single smoke per family; fixtures must agree with each other), plus the async-seam rule (fakes must not leave blocked workers); architecture.md gains the structural rules (builders are the only argv producers and every user-originated path goes after `--`; module responsibility table; a file over ~600 lines must be split along a named seam; pure logic lives in core, never in the GUI); AGENTS.md gains at most one line per rule pointing there, keeping it lean; features.md/roadmap.md corrected for anything the audits found stale (file ops no longer planned, split presets, render-only claims); `just check` green; one commit; pushed.
 
+## Audit backlog (both read-only audits at 3cdffb3)
+
+Specific findings that do not fit a single task block above. The task that owns the area closes its entries; anything left after R4-R9 must be promoted to its own task, never dropped silently. Coverage rule for every deletion: the same given/when/then stays pinned at the cheaper layer.
+
+### Promised behaviors with no pin (owner: the task that owns the surface)
+- drag-and-drop extraction and drop-in archive open: only the drop-zone label is tested
+- address bar **Enter** navigation (only Go is covered)
+- sort ties reversing under the descending flag (all fixtures use distinct values)
+- tree hidden inside virtual folders; current tree node no-op beyond focus
+- nested mount temp-directory removal on leave (fakes return `temp_dir: None`)
+- typed path into a nested archive stopping at the first real archive prefix
+- **add** cancel in the progress dialog (only extract/test are pinned)
+- per-archive password memory: the implementation stores one `Option<(archive, password)>` slot, so two encrypted archives are not remembered independently — likely a bug; R6/R8 must pin the two-archive case and fix if it fails
+- invalid `-md`/`-mmt` text is silently ignored (`parse().ok()`), no validation or test
+- split presets: features claims KB/MB/GB presets, the dialog only offers a raw text field — correct whichever is true
+- Del and other unbound keys dispatch nothing (the test omits Del, now bound in panels)
+- copy/delete/new-folder rejected inside an archive (refusal is implemented, unpinned)
+- Yes-to-All / No-to-All UI mapping; panel refresh after copy/delete (destination shows the copy, source row disappears)
+
+### Error paths with no pin (owner: R6 for core, R8 for GUI)
+- generic `7zz exited with N` text (only non-emptiness asserted); non-password list failure; non-password extract failure
+- `file_info` on a missing/unreadable path; `copy_items` with one source missing mid-run; `create_folder` with a missing parent
+- tree-listing failure state; real nested-mount failure cleanup; `split_archive_target` malformed input
+
+### Adapters that must gain a cheap pin (owner: R6)
+`mount_join` (`..` cannot escape the base), `split_archive_target` (prefix/suffix/malformed), `format_modified` (round-trip on fixture timestamps), `real_lister` mapping, `real_mount`, and the streaming `real_op_runner` password/classification path (replaces the deleted `process_errors.rs` duplicates).
+
+### Fixture discipline (owner: R5)
+No test asserts `parse_slt(list_archive(sample.7z))` equals `sample.slt.txt`, so the two committed fixtures can drift silently. UI mount entries and the CRLF input are synthetic by design; keep them labeled as such.
+
+### Owner decision required: the dual browsing model (F2)
+`App` still carries the legacy archive view (`archive`, `entries`, `selected`, `dest`) beside the panel model, and panels have no extract/test path; extract/test/add still run against the legacy view. This is a product decision, not a mechanical refactor: either panels become the only browsing surface (legacy view retired, panel extract/test/add implemented once) or the archive view stays as the archive-work surface and panels stay filesystem-only. Record the decision in decisions.md, then do the mechanical first step (extract `ArchiveView` into its own struct) regardless of the outcome.
+
+### Explicit non-goals (the audits say leave alone; do not churn)
+- the flat `Command` enum with `panel: usize` variants
+- the `fsops` callback API and the `real_*` provider closures (they are the test seams)
+- string-prefix error routing (`is_password_error`, `is_overwrite_error`)
+- the `justfile` recipes and the pre-commit hook layout
+- memory zeroization for passwords (documented limitation, needs an explicit decision)
+
 ### T7: archive flows through the panels — Add/Extract with dialogs
 
 Status: open. Blocks: none.
