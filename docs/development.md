@@ -2,7 +2,7 @@
 
 ## Host contract
 
-The host provides only `just`, `podman`, and `gh`. Everything the work needs (Rust toolchain, clippy, rustfmt, git, the official 7zz binary) is baked into the tooling image built from the Containerfile. GitHub operations (PRs, releases, workflow dispatch) run through the host `gh`.
+The host provides only `just`, `podman`, and `gh`. Everything the work needs (Rust toolchain, clippy, rustfmt, git, the official 7zz binary) is baked into the tooling image built from the Containerfile. GitHub operations (PRs, releases, workflow dispatch) run through the host `gh`. Windows CI jobs skip the container: the toolchain comes from the pinned action and the engine from the official release installer.
 
 Every recipe runs through the runner prefix (`podman compose run --rm tooling`). CI and other direct environments set `PROJECT_DIRECT=1` to run recipes host-side.
 
@@ -58,6 +58,6 @@ Two surfaces, one flow:
 
 ## CI
 
-`.github/workflows/ci.yml` is the change gate: direct mode (`PROJECT_DIRECT=1`) plus `tools/ci-setup.sh` (just and 7zz from the Containerfile ARGs). Actions are pinned by commit SHA.
+`.github/workflows/ci.yml` is the change gate: both jobs use direct mode (`PROJECT_DIRECT=1`). On `ubuntu-latest` it runs the full `just check` gate with `tools/ci-setup.sh` (just and 7zz from the Containerfile ARGs); on `windows-latest` it runs the Rust part of the gate (fmt, clippy, tests) and a release build with the official 26.06 `7z.exe` installed by `tools/install-7zz-windows.ps1`. The POSIX-only tool tests stay on Linux; the Windows job runs the real-7zz integration suite against the installed engine. Actions are pinned by commit SHA.
 
-`.github/workflows/release.yml` is the on-demand release: the build job runs the full gate then packages the stripped binary and the generated notes as an artifact; the release job publishes it through `tools/publish-release.sh` (create or update, then verify the shipped bytes). The notes come from `tools/release-notes.sh`, unit-tested in `tools/test_release_notes.py`.
+`.github/workflows/release.yml` is the on-demand release with two build jobs: Linux runs the full gate and packages the stripped `7zfm-rust-<tag>-linux-x86-64`, Windows runs the Rust gate and packages `7zfm-rust-<tag>-windows-x86-64.exe`, each into its own artifact. The release job composes the notes from both artifacts and publishes both through `tools/publish-release.sh` (create or update, then verify every shipped byte). The notes come from `tools/release-notes.sh`, unit-tested in `tools/test_release_notes.py`. The Windows engine version comes from the Containerfile ARG; its digest is read from the release asset metadata, so no digest is transcribed.

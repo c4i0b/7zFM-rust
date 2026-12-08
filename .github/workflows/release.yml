@@ -1,17 +1,19 @@
 name: release
 
 # On-demand release: build + gate + PUBLISHED release with generated
-# notes (tools/release-notes.sh) and a verified asset
+# notes (tools/release-notes.sh) and verified assets
 # (tools/publish-release.sh).
 #
-# MODULAR BY DESIGN: two jobs.
-#   build   — the expensive part: the full `just check` gate, then the
-#             release binary. Publishes its outputs as a run artifact.
-#             Never depends on GitHub release state.
-#   release — cheap: turns the artifact into a PUBLISHED release and
-#             re-verifies the shipped bytes. `gh run rerun --failed`
-#             then recovers in minutes WITHOUT rebuilding. Idempotent:
-#             a rerun updates the single release in place.
+# MODULAR BY DESIGN: three jobs.
+#   build         — the expensive part on Linux: the full `just check` gate,
+#                   then the Linux release binary. Publishes its outputs as
+#                   a run artifact. Never depends on GitHub release state.
+#   build-windows — the same binary on windows-latest with the Rust gate;
+#                   publishes the Windows binary as a second artifact.
+#   release       — cheap: turns both artifacts into a PUBLISHED release and
+#                   re-verifies the shipped bytes. `gh run rerun --failed`
+#                   then recovers in minutes WITHOUT rebuilding. Idempotent:
+#                   a rerun updates the single release in place.
 
 on:
   workflow_dispatch:
@@ -38,7 +40,7 @@ concurrency:
 
 jobs:
   build:
-    name: "gate + release binary (artifact)"
+    name: "gate + linux binary (artifact)"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -47,6 +49,7 @@ jobs:
       tag: ${{ steps.resolve.outputs.tag }}
       asset: ${{ steps.resolve.outputs.asset }}
       artifact: ${{ steps.resolve.outputs.artifact }}
+      rustc: ${{ steps.rustc.outputs.version }}
     env:
       PROJECT_DIRECT: "1"
     steps:
@@ -83,6 +86,10 @@ jobs:
           echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
           echo "version: $version  tag: $TAG"
 
+      - name: "record the toolchain"
+        id: rustc
+        run: echo "version=$(rustc -V)" >> "$GITHUB_OUTPUT"
+
       - name: "build, strip and checksum the binary"
         run: |
           set -euo pipefail
@@ -94,22 +101,6 @@ jobs:
           ( cd "$OUT" && sha256sum "${{ steps.resolve.outputs.asset }}" \
               | tee sha256.txt )
 
-      - name: "compose the release notes"
-        env:
-          IN_EXTRA_NOTES: ${{ inputs.extra_notes }}
-        run: |
-          set -euo pipefail
-          OUT="$RUNNER_TEMP/release"
-          SUM="$(cut -d' ' -f1 "$OUT/sha256.txt")"
-          GITHUB_RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-          EXTRA_NOTES="$IN_EXTRA_NOTES" \
-          RUSTC_VERSION="$(rustc -V)" \
-          bash tools/release-notes.sh \
-              "${{ steps.resolve.outputs.tag }}" "$SUM" \
-              "${{ steps.resolve.outputs.asset }}" \
-              > "$OUT/notes.md"
-          cat "$OUT/notes.md"
-
       - name: "upload the build outputs as run artifact"
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -118,9 +109,78 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  build-windows:
+    name: "gate + windows binary (artifact)"
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      asset: ${{ steps.resolve.outputs.asset }}
+    env:
+      PROJECT_DIRECT: "1"
+    steps:
+      - name: "checkout repo"
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: "rust toolchain"
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          components: clippy, rustfmt
+
+      - name: "setup 7zz for Windows"
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./tools/install-7zz-windows.ps1
+
+      - name: "format, lint and tests"
+        shell: bash
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: "resolve tag and asset name"
+        id: resolve
+        shell: bash
+        env:
+          IN_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="$(awk '/^version = / {
+              gsub(/"/, "", $3); print $3; exit
+          }' Cargo.toml)"
+          TAG="${IN_TAG:-v$version}"
+          ASSET="7zfm-rust-${TAG}-windows-x86-64.exe"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+          echo "version: $version  tag: $TAG"
+
+      - name: "build and checksum the binary"
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release
+          OUT="$RUNNER_TEMP/release"
+          mkdir -p "$OUT"
+          cp target/release/7zfm-rust.exe "$OUT/${{ steps.resolve.outputs.asset }}"
+          ( cd "$OUT" && sha256sum "${{ steps.resolve.outputs.asset }}" \
+              | tee sha256.txt )
+
+      - name: "upload the windows binary as run artifact"
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-windows-${{ steps.resolve.outputs.tag }}
+          path: ${{ runner.temp }}/release/
+          retention-days: 14
+          if-no-files-found: error
+
   release:
-    name: "publish release from the artifact"
-    needs: build
+    name: "publish release from the artifacts"
+    needs: [build, build-windows]
     if: ${{ inputs.dry_run != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -128,20 +188,47 @@ jobs:
       contents: write
     env:
       TAG: ${{ needs.build.outputs.tag }}
-      ASSET: ${{ needs.build.outputs.asset }}
-      ARTIFACT: ${{ needs.build.outputs.artifact }}
+      ASSET_LINUX: ${{ needs.build.outputs.asset }}
+      ASSET_WINDOWS: ${{ needs.build-windows.outputs.asset }}
+      ARTIFACT_LINUX: ${{ needs.build.outputs.artifact }}
+      ARTIFACT_WINDOWS: release-windows-${{ needs.build.outputs.tag }}
+      RUSTC_VERSION: ${{ needs.build.outputs.rustc }}
     steps:
       - name: "checkout repo (publisher)"
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          sparse-checkout: tools
+          sparse-checkout: |
+            tools
+            Cargo.toml
 
-      - name: "download the build artifact"
+      - name: "download the linux artifact"
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ${{ env.ARTIFACT }}
-          path: ${{ runner.temp }}/release
+          name: ${{ env.ARTIFACT_LINUX }}
+          path: ${{ runner.temp }}/release-linux
+
+      - name: "download the windows artifact"
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ env.ARTIFACT_WINDOWS }}
+          path: ${{ runner.temp }}/release-windows
+
+      - name: "compose the release notes"
+        env:
+          IN_EXTRA_NOTES: ${{ inputs.extra_notes }}
+        run: |
+          set -euo pipefail
+          LINUX="$RUNNER_TEMP/release-linux"
+          WINDOWS="$RUNNER_TEMP/release-windows"
+          SUM_L="$(cut -d' ' -f1 "$LINUX/sha256.txt")"
+          SUM_W="$(cut -d' ' -f1 "$WINDOWS/sha256.txt")"
+          GITHUB_RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+          EXTRA_NOTES="$IN_EXTRA_NOTES" \
+          bash tools/release-notes.sh \
+              "$TAG" "$SUM_L" "$ASSET_LINUX" "$SUM_W" "$ASSET_WINDOWS" \
+              > "$LINUX/notes.md"
+          cat "$LINUX/notes.md"
 
       - name: "publish the release (create or update, then verify)"
         env:
@@ -150,7 +237,10 @@ jobs:
           TARGET: ${{ github.sha }}
         run: |
           set -euo pipefail
-          OUT="$RUNNER_TEMP/release"
+          LINUX="$RUNNER_TEMP/release-linux"
+          WINDOWS="$RUNNER_TEMP/release-windows"
           bash "$GITHUB_WORKSPACE/tools/publish-release.sh" \
               "$TAG" "7zFM-rust $TAG" \
-              "$OUT/notes.md" "$OUT/${{ env.ASSET }}"
+              "$LINUX/notes.md" \
+              "$LINUX/$ASSET_LINUX" \
+              "$WINDOWS/$ASSET_WINDOWS"

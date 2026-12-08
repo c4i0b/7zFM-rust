@@ -40,6 +40,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - test pyramid cleanup — each behavior has one pin at the cheapest layer: pure predicates and validation (`validate_add_options`, `child_entries` filtering) at unit, 7zz effects (including the streaming none/wrong/right password mapping and explicit directory entries) at integration, rendering/dispatch/status at UI; the committed `-slt` fixture is checked against a real 7zz listing, and `process_errors.rs` now pins the streaming password mapping instead of duplicating the password/overwrite effect suites
 - core modularity — `sevenz-fm-core` split into `parse`, `options`, `command`, `run`, `paths` and `fsops` with `lib.rs` re-exports preserving every public path; `core::command` is the sole argv producer; one redacted `ExtractOptions` and three functions replace the eight extract entry points; `mount_join`/`split_archive_target` move from the GUI into `core::paths` with `..`-escape and nested-prefix unit pins; `validate_add_options` is the production gate for `add` and the GUI's streaming add path
 - domain model move — the pure panel model (`FsEntry`, sort/comparator, selection and operated names, `PanelTree`, path helpers, timestamp formatting, archive/filesystem row mapping, copy-info text, folder-name validation) lives in `sevenz-fm-core::model` with unit pins; `panel.rs` keeps only widgets and state glue, the UI suite keeps dispatch/render/pending/reject pins, the op-runner fake splits into completing and cancelable capabilities, and core integration tests use unique RAII temp dirs
+- Windows port — the Windows jobs install the official 26.06 `7z.exe` (version from the Containerfile ARG, digest from the release metadata) and run the Rust gate, the real-7zz suite and a release build; `sevenz_binary` tries `SEVENZ_FM_7ZZ`, then `7zz.exe`/`7z.exe` on PATH, then bare `7zz.exe`, while Linux keeps `7zz`; `-slt` entry paths and nested suffixes normalize backslashes so the virtual-folder model stays `/`-separated and the builders keep `--`/`-spd` placement with Windows-shaped paths; the release publishes verified Linux and Windows x86-64 assets with notes for both
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -48,8 +49,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 ## Planned (in order, after hardening)
 
 1. language switch — EN (default) plus pt-BR, es, zh-CN, ru, de, fr (dialog and shell strings; see tasks.md T8)
-2. Windows port — eframe already runs there, mostly packaging and path checks
-3. file manager surface — the panel browser (dual panels, filesystem browsing, selection, sort and navigation) landed with T4, virtual folder navigation into archives landed with T5, and copy/move/delete/properties/create-folder landed with T6; remaining: the archive Add/Extract flows through the panels (T7), the split/link/edit/messages dialogs and the settings pages
+2. file manager surface — the panel browser (dual panels, filesystem browsing, selection, sort and navigation) landed with T4, virtual folder navigation into archives landed with T5, and copy/move/delete/properties/create-folder landed with T6; remaining: the archive Add/Extract flows through the panels (T7), the split/link/edit/messages dialogs and the settings pages
 
 ## Out of scope
 

@@ -4,7 +4,7 @@
 # Live values (version, commit) are read from their source, never
 # transcribed; the drift is pinned by tools/test_release_notes.py.
 #
-# usage: release-notes.sh <tag> <sha256> <asset>
+# usage: release-notes.sh <tag> <sha256> <asset> [sha256 asset]
 # env (all optional):
 #   GITHUB_RUN_URL   provenance link (CI)
 #   EXTRA_NOTES      raw markdown appended at the end
@@ -15,6 +15,12 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 tag="${1:?usage: release-notes.sh <tag> <sha256> <asset>}"
 sha="${2:?missing sha256}"
 asset="${3:?missing asset name}"
+sha2="${4:-}"
+asset2="${5:-}"
+if [ -n "$sha2" ] || [ -n "$asset2" ]; then
+    [ -n "$sha2" ] && [ -n "$asset2" ] \
+        || { echo "release-notes.sh: second asset needs both sha256 and name" >&2; exit 1; }
+fi
 
 version="$(awk '/^version = / {
     gsub(/"/, "", $3); print $3; exit
@@ -42,14 +48,22 @@ over its CLI and expects it on PATH at runtime (override:
 | sha256 | \`$sha\` |
 | Commit | [$short]($commit_link) |
 | Rust | $rust |
+EOF
+
+if [ -n "$asset2" ]; then
+    cat <<EOF
+| Asset (second platform) | \`$asset2\` |
+| sha256 (second platform) | \`$sha2\` |
+EOF
+fi
+
+cat <<EOF
 
 ## Install
 
-1. Download \`$asset\`
-2. Check the sha256 against the value above
-3. Make it executable and put it on PATH with the 7zz engine beside it
-
-Linux x86-64 only for now; the Windows port is planned.
+1. Download the asset for your platform
+2. Check its sha256 against the value above
+3. Put the engine on PATH: \`7zz\` on Linux, \`7zz.exe\` or \`7z.exe\` on Windows
 EOF
 
 if [ -n "${GITHUB_RUN_URL:-}" ]; then

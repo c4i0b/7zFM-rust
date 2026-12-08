@@ -33,3 +33,31 @@ jobs:
         run: bash tools/ci-setup.sh
       - name: Full gate
         run: just check
+
+  check-windows:
+    name: "check (windows)"
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PROJECT_DIRECT: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          components: clippy, rustfmt
+      - name: Setup 7zz
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./tools/install-7zz-windows.ps1
+      - name: Format and lint
+        shell: bash
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+      - name: Test with the Windows engine on PATH
+        shell: bash
+        run: cargo test
+      - name: Build the Windows binary
+        shell: bash
+        run: cargo build --release

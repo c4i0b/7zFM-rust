@@ -261,6 +261,55 @@ mod tests {
     }
 
     #[test]
+    fn builders_keep_windows_shaped_paths_behind_the_separator_and_preserve_backslashes() {
+        let archive = "C:\\out\\arc.7z";
+        let paths = vec!["C:\\src\\a.txt".to_owned()];
+        let add = add_command(&AddOptions {
+            archive: archive.to_owned(),
+            paths: paths.clone(),
+            ..add_opts()
+        });
+        assert_eq!(
+            add,
+            vec![
+                "a".to_owned(),
+                "-spd".to_owned(),
+                "-t7z".to_owned(),
+                "-mx5".to_owned(),
+                "--".to_owned(),
+                archive.to_owned(),
+                "C:\\src\\a.txt".to_owned()
+            ]
+        );
+        let extract = extract_command(&ExtractOptions {
+            archive: PathBuf::from(archive),
+            paths,
+            dest: PathBuf::from("C:\\out"),
+            ..ExtractOptions::default()
+        });
+        assert_eq!(
+            extract,
+            vec![
+                "x".to_owned(),
+                "-spd".to_owned(),
+                "-oC:\\out".to_owned(),
+                "--".to_owned(),
+                archive.to_owned(),
+                "C:\\src\\a.txt".to_owned()
+            ]
+        );
+        assert_eq!(
+            list_command(Path::new(archive), None),
+            vec![
+                "l".to_owned(),
+                "-slt".to_owned(),
+                "--".to_owned(),
+                archive.to_owned()
+            ]
+        );
+    }
+
+    #[test]
     fn test_command_places_test_before_archive() {
         let args = test_command(Path::new("/tmp/a.7z"));
         assert_eq!(

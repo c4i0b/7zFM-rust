@@ -23,6 +23,15 @@ pub fn mount_join(base: &Path, entry: &str) -> PathBuf {
     path
 }
 
+fn normalize_inner(inner: &Path) -> String {
+    inner
+        .display()
+        .to_string()
+        .replace('\\', "/")
+        .trim_start_matches('/')
+        .to_owned()
+}
+
 pub fn split_archive_target(path: &str) -> Option<(String, String)> {
     let target = Path::new(path);
     for ancestor in target.ancestors() {
@@ -36,14 +45,7 @@ pub fn split_archive_target(path: &str) -> Option<(String, String)> {
         if !is_archive_candidate(&archive) {
             continue;
         }
-        let inner = target
-            .strip_prefix(ancestor)
-            .ok()?
-            .display()
-            .to_string()
-            .replace('\\', "/")
-            .trim_start_matches('/')
-            .to_owned();
+        let inner = normalize_inner(target.strip_prefix(ancestor).ok()?);
         return Some((archive, inner));
     }
     None
@@ -98,6 +100,23 @@ mod tests {
         assert_eq!(
             mount_join(base, "/etc/passwd"),
             PathBuf::from("/tmp/mount/etc/passwd")
+        );
+    }
+
+    #[test]
+    fn split_archive_target_normalizes_windows_separators_in_the_inner_suffix() {
+        assert_eq!(normalize_inner(Path::new("sub\\inner.7z")), "sub/inner.7z");
+        assert_eq!(normalize_inner(Path::new("/sub/file.txt")), "sub/file.txt");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn mount_join_splits_backslash_components_windows_only_where_backslash_is_separator() {
+        let base = Path::new(r"C:\mount");
+        assert_eq!(mount_join(base, r"a\..\b"), PathBuf::from(r"C:\mount\a\b"));
+        assert_eq!(
+            mount_join(base, r"\etc\passwd"),
+            PathBuf::from(r"C:\mount\etc\passwd")
         );
     }
 

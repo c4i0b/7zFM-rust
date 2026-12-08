@@ -223,7 +223,7 @@ DoD: kittest pins default EN (no locale / unsupported locale), auto-selection of
 
 ### T9: Windows port
 
-Status: open. Blocks: none.
+Status: done (see roadmap Done for what landed). Blocks: none.
 
 eframe runs on Windows: packaging (GitHub Actions windows runner producing the asset alongside linux), path checks (path separators, `--`/`-spd` unchanged), CI matrix. 7zz on Windows is 7z.exe/7zz.exe — resolve the binary portably (PATH first, documented fallback), no behavior change on Linux.
 
@@ -261,3 +261,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - R5: test pyramid cleanup — remove duplicate pins, move pure checks down (see roadmap Done for what landed)
 - R7: core modularity — split lib.rs, ExtractOptions, move path helpers (see roadmap Done for what landed)
 - R6: move the pure panel/domain model into core, unit-pin it, harden the seams (see roadmap Done for what landed)
+- T9: Windows port (see roadmap Done for what landed)

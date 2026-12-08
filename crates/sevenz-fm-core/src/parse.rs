@@ -20,6 +20,14 @@ fn field(line: &str) -> Option<(&str, &str)> {
     Some((key.trim(), value))
 }
 
+fn normalized_entry_path(value: &str, windows: bool) -> String {
+    if windows {
+        value.replace('\\', "/")
+    } else {
+        value.to_owned()
+    }
+}
+
 fn entry_from_block(block: &[&str]) -> Option<Entry> {
     let mut entry = Entry {
         path: String::new(),
@@ -31,7 +39,7 @@ fn entry_from_block(block: &[&str]) -> Option<Entry> {
     for line in block {
         match field(line) {
             Some(("Type", _)) => return None,
-            Some(("Path", value)) => entry.path = value.to_owned(),
+            Some(("Path", value)) => entry.path = normalized_entry_path(value, cfg!(windows)),
             Some(("Size", value)) => entry.size = value.trim().parse().ok(),
             Some(("Packed Size", value)) => entry.packed_size = value.trim().parse().ok(),
             Some(("Attributes", value)) => entry.attributes = Some(value.trim().to_owned()),
@@ -153,6 +161,18 @@ mod tests {
             .find(|e| e.path == path)
             .cloned()
             .expect(path)
+    }
+
+    #[test]
+    fn entry_paths_normalize_backslashes_only_windows_reports_them_as_separators() {
+        assert_eq!(
+            normalized_entry_path("dir\\nested.txt", true),
+            "dir/nested.txt"
+        );
+        assert_eq!(
+            normalized_entry_path("dir\\nested.txt", false),
+            "dir\\nested.txt"
+        );
     }
 
     #[test]

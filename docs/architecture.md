@@ -22,7 +22,7 @@ All archive work is done by the official 7zz binary from the 7-Zip upstream. The
 Where 7zz comes from:
 
 - build and test: baked into the tooling image (see development.md, 7zz single source)
-- runtime: PATH lookup, overridable with `SEVENZ_FM_7ZZ`
+- runtime: PATH lookup, overridable with `SEVENZ_FM_7ZZ`. Linux returns bare `7zz` exactly as before. Windows checks the override first, then PATH for `7zz.exe`, then `7z.exe` (the console binary in the official Windows installer), then falls back to the bare name `7zz.exe`
 
 ## Password handling and its limits
 

@@ -1,5 +1,5 @@
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
@@ -10,8 +10,45 @@ use crate::command::{add_command, extract_command, list_command, test_command_wi
 use crate::options::{AddOptions, ExtractOptions, validate_add_options};
 use crate::parse::parse_slt;
 
+fn find_binary_name<'a>(path_entries: &[PathBuf], candidates: &'a [&'a str]) -> Option<&'a str> {
+    candidates
+        .iter()
+        .copied()
+        .find(|candidate| path_entries.iter().any(|dir| dir.join(candidate).is_file()))
+}
+
+fn resolve_binary(
+    override_value: Option<String>,
+    path_entries: &[PathBuf],
+    candidates: &[&str],
+    fallback: &str,
+) -> String {
+    if let Some(value) = override_value {
+        return value;
+    }
+    find_binary_name(path_entries, candidates)
+        .unwrap_or(fallback)
+        .to_owned()
+}
+
 pub fn sevenz_binary() -> String {
-    std::env::var("SEVENZ_FM_7ZZ").unwrap_or_else(|_| "7zz".to_owned())
+    let path_entries: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|value| std::env::split_paths(&value).collect())
+        .unwrap_or_default();
+    #[cfg(windows)]
+    let candidates: &[&str] = &["7zz.exe", "7z.exe"];
+    #[cfg(not(windows))]
+    let candidates: &[&str] = &["7zz"];
+    #[cfg(windows)]
+    let fallback = "7zz.exe";
+    #[cfg(not(windows))]
+    let fallback = "7zz";
+    resolve_binary(
+        std::env::var("SEVENZ_FM_7ZZ").ok(),
+        &path_entries,
+        candidates,
+        fallback,
+    )
 }
 
 pub fn is_password_error(message: &str) -> bool {
@@ -198,6 +235,53 @@ pub fn add(options: &AddOptions) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binary_resolution_honors_the_override_before_any_path_probe() {
+        assert_eq!(
+            resolve_binary(
+                Some("/custom/7zz".to_owned()),
+                &[],
+                &["7zz.exe", "7z.exe"],
+                "7zz.exe"
+            ),
+            "/custom/7zz"
+        );
+    }
+
+    #[test]
+    fn binary_resolution_prefers_the_first_candidate_even_when_it_is_later_on_path() {
+        let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let workspace_dir = crate_dir.join("../..");
+        assert_eq!(
+            resolve_binary(
+                None,
+                &[crate_dir.clone(), workspace_dir.clone()],
+                &["README.md", "Cargo.toml"],
+                "fallback"
+            ),
+            "README.md"
+        );
+        assert_eq!(
+            resolve_binary(
+                None,
+                &[crate_dir, workspace_dir],
+                &["Cargo.toml", "README.md"],
+                "fallback"
+            ),
+            "Cargo.toml"
+        );
+    }
+
+    #[test]
+    fn binary_resolution_without_override_or_match_returns_the_platform_fallback() {
+        let missing = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("no-such-dir");
+        assert_eq!(
+            resolve_binary(None, &[missing], &["7zz.exe", "7z.exe"], "7zz.exe"),
+            "7zz.exe"
+        );
+        assert_eq!(resolve_binary(None, &[], &["7zz"], "7zz"), "7zz");
+    }
 
     #[test]
     fn password_error_detection_routes_only_password_failures() {
