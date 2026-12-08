@@ -14,13 +14,15 @@ shell:
 
 # Full quality gate: fmt check + clippy + tests
 check: fmt-check clippy test tools-test
+    @.githooks/pre-commit --record
 
 # Cheap lint gate
 lint: fmt-check clippy
 
-# Run the python tooling tests (bump.py)
+# Run the tooling tests (bump.py, gate freshness)
 tools-test:
     {{ runner }} python3 -m unittest discover -s tools -p 'test_*.py'
+    sh tools/test_gate_freshness.sh
 
 # Run the offline test suite
 test:

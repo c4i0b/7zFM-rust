@@ -1,2 +1,42 @@
 #!/bin/sh
-just check
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+gitdir=$(git rev-parse --absolute-git-dir)
+marker="$gitdir/sevenz-fm-gate-fresh"
+gate=${SEVENZ_FM_GATE_CMD:-just check}
+cd "$root"
+
+digest() {
+    index_file=${GIT_INDEX_FILE:-$gitdir/index}
+    staged=$(git ls-files -s -z | sha256sum | cut -d' ' -f1)
+    scratch=$(mktemp)
+    cp "$index_file" "$scratch"
+    if ! GIT_INDEX_FILE="$scratch" git add -A -- . >/dev/null 2>&1; then
+        rm -f "$scratch"
+        return 1
+    fi
+    worktree=$(GIT_INDEX_FILE="$scratch" git ls-files -s -z | sha256sum | cut -d' ' -f1)
+    rm -f "$scratch"
+    printf 'sevenz-fm-gate-v1\nstaged %s\nworktree %s\n' \
+        "$staged" "$worktree" | sha256sum | cut -d' ' -f1
+}
+
+record() {
+    pending="$marker.$$"
+    digest > "$pending"
+    mv -f "$pending" "$marker"
+}
+
+if [ "${1:-}" = "--record" ]; then
+    record
+    exit 0
+fi
+
+if [ -f "$marker" ] && [ "$(cat "$marker" 2>/dev/null || true)" = "$(digest || true)" ]; then
+    echo "gate fresh for this exact tree; skipping"
+    exit 0
+fi
+
+env -u GIT_INDEX_FILE sh -c "$gate"
+record

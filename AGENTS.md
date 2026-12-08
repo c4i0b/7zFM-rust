@@ -7,7 +7,7 @@ Prefer extending a linked doc over growing this file. Only behavioral rules an a
 ## Rules
 
 - Test-first, always: the test is written or adjusted before or with the implementation
-- `just --list` is the command reference. `just check` before every commit (the pre-commit hook enforces it)
+- `just --list` is the command reference. `just check` before every commit; the pre-commit hook skips it only when its freshness marker proves this exact staged tree already passed
 - English for code, commits and messages
 - No comments in source
 - Fixtures are captured from real 7zz output with `just fixture`, never invented or hand-edited

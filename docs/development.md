@@ -12,6 +12,19 @@ Every recipe runs through the runner prefix (`podman compose run --rm tooling`).
 
 The repo carries `rust-toolchain.toml`. The Containerfile installs the toolchain from the repo directory so rustup reads that file, then adds the components. Without this order the image looks complete but the first clippy run downloads a toolchain at runtime.
 
+## Gate freshness marker
+
+A green `just check` writes a digest marker to `$(git rev-parse --absolute-git-dir)/sevenz-fm-gate-fresh`. The git directory cannot be committed and never shows in `git status`, and a linked worktree gets its own marker, so the marker can never be part of the digest it records.
+
+The digest is a SHA-256 over a format version and two content listings:
+
+- the index listing (`git ls-files -s -z`): the exact staged content a commit would record now
+- the same listing from a throwaway copy of the index after `git add -A`: the working tree, including untracked non-ignored files with their contents and modes
+
+On commit the hook recomputes the digest. Identical means the full gate already passed on exactly this staged tree and working tree, so the hook prints one line and skips it. Any difference re-runs the full gate, including a commit whose staged content differs from the tree the gate ran on; only a passing gate writes the marker. A first commit, a missing or unreadable marker and any tracked or untracked change always run the gate, and a failing gate still refuses the commit.
+
+`SEVENZ_FM_GATE_CMD` overrides the gate command (default `just check`). `tools/test_gate_freshness.sh` uses it to inject a fake gate into throwaway repositories; it is a test seam, not part of the normal workflow.
+
 ## 7zz single source
 
 The 7zz version and digest live only in the Containerfile ARGs (`SEVENZ_VERSION`, `SEVENZ_SHA256`). `tools/install-7zz.sh` parses them, so CI installs the exact same binary the image bakes. Never transcribe the version or digest into another file: a second copy is drift scheduled.

@@ -19,7 +19,7 @@ Every file-manager task MUST read the upstream source first (clone into /tmp as 
 
 ### O1: pre-commit gate freshness marker
 
-Status: open. Blocks: none. Delegate when no other agent is working (touches .githooks and AGENTS.md, disjoint from GUI work but shares the commit gate).
+Status: done (see roadmap Done for what landed). Blocks: none. Delegate when no other agent is working (touches .githooks and AGENTS.md, disjoint from GUI work but shares the commit gate).
 
 The pre-commit hook re-runs the full `just check` even when the gate already ran green on the exact same tree state minutes earlier — the single largest avoidable latency per commit (measured: the gate is minutes, the container overhead is ~0.35s per run). Add a freshness marker: when the gate passes, record a digest of the tree state (tracked diff + untracked file list + relevant env, the marker file itself excluded) next to the hook; on commit, the hook recomputes the digest and skips the gate only when it is identical — any difference re-runs the full gate. Semantics preserved: a commit is still guaranteed green for exactly the state being committed.
 
@@ -152,3 +152,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T3: shell layout — menu bar, icon toolbar, status bar (see roadmap Done for what landed)
 - T4: panel component — dual panels, filesystem browsing (see roadmap Done for what landed)
 - R1: effect-verify the add-dialog switches (see roadmap Done for what landed)
+- O1: pre-commit gate freshness marker (see roadmap Done for what landed)
