@@ -158,6 +158,12 @@ pub enum Command {
     },
     SubmitNewFolder,
     CancelNewFolder,
+    OpenCreateFile {
+        panel: usize,
+    },
+    SubmitCreateFile,
+    CancelCreateFile,
+    ShowHelp,
     SetLocale {
         locale: Locale,
     },
@@ -199,6 +205,13 @@ pub enum Command {
         panel: usize,
         delta: isize,
         shift: bool,
+    },
+    ToggleFocusedPanelRow {
+        panel: usize,
+    },
+    NavigateOtherPanel {
+        panel: usize,
+        path: String,
     },
     OpenOptions,
     CloseOptions,

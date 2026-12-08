@@ -29,6 +29,7 @@ pub const ICON_MOVE: &[u8] = include_bytes!("assets/move2.rgba");
 pub const ICON_DELETE: &[u8] = include_bytes!("assets/delete2.rgba");
 pub const ICON_INFO: &[u8] = include_bytes!("assets/info2.rgba");
 pub const CJK_FONT: &[u8] = include_bytes!("assets/droid-sans-fallback-cjk-subset.ttf");
+pub const HELP_URL: &str = "https://github.com/c4i0b/7zFM-rust#readme";
 const ICON_SIZE: [usize; 2] = [24, 24];
 
 pub fn install_cjk_font(ctx: &egui::Context) {
@@ -156,6 +157,26 @@ impl fmt::Debug for Op {
 pub type DialogsProvider = Arc<dyn Fn(DialogKind) -> Option<Vec<PathBuf>> + Send + Sync>;
 pub type ListerProvider =
     Arc<dyn Fn(String, Option<String>) -> io::Result<Vec<Entry>> + Send + Sync>;
+pub type HelpProvider = Arc<dyn Fn() -> io::Result<()> + Send + Sync>;
+
+fn real_help() -> HelpProvider {
+    Arc::new(|| {
+        #[cfg(windows)]
+        {
+            std::process::Command::new("cmd")
+                .args(["/C", "start", "", HELP_URL])
+                .spawn()
+                .map(|_| ())
+        }
+        #[cfg(not(windows))]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(HELP_URL)
+                .spawn()
+                .map(|_| ())
+        }
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FsOp {
@@ -168,6 +189,9 @@ pub enum FsOp {
         paths: Vec<String>,
     },
     CreateFolder {
+        path: String,
+    },
+    CreateFile {
         path: String,
     },
     Rename {
@@ -263,6 +287,23 @@ impl Default for NewFolderDialog {
             open: false,
             panel: 0,
             name: Str::NewFolder.text(Locale::En).to_owned(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct CreateFileDialog {
+    pub open: bool,
+    pub panel: usize,
+    pub name: String,
+}
+
+impl Default for CreateFileDialog {
+    fn default() -> Self {
+        Self {
+            open: false,
+            panel: 0,
+            name: Str::NewFile.text(Locale::En).to_owned(),
         }
     }
 }
@@ -535,6 +576,10 @@ fn real_fs_ops() -> FsOpsProvider {
         }
         FsOp::CreateFolder { path } => {
             sevenz_fm_core::create_folder(Path::new(&path))?;
+            Ok(OpOutcome::Completed)
+        }
+        FsOp::CreateFile { path } => {
+            sevenz_fm_core::create_file(Path::new(&path))?;
             Ok(OpOutcome::Completed)
         }
         FsOp::Rename { path, new_name } => {
@@ -819,6 +864,7 @@ struct RunningFsOp {
     answer_tx: mpsc::Sender<FileOverwrite>,
     done_status: String,
     create_path: Option<String>,
+    error_caption: Option<Str>,
 }
 
 enum FsPump {
@@ -1065,6 +1111,7 @@ pub struct App {
     pub delete_prompt: DeletePrompt,
     pub info_dialog: InfoDialog,
     pub new_folder: NewFolderDialog,
+    pub create_file: CreateFileDialog,
     pub rename: RenameDialog,
     pub selection_dialog: SelectionDialog,
     pub folder_history: Vec<String>,
@@ -1082,6 +1129,7 @@ pub struct App {
     pub fs_lister: FsListerProvider,
     pub flat_lister: FlatListerProvider,
     pub fs_ops: FsOpsProvider,
+    pub help: HelpProvider,
     pub mount: MountProvider,
     pub op_runner: OpRunnerProvider,
     dialog_rx: Option<mpsc::Receiver<(DialogKind, Option<Vec<PathBuf>>)>>,
@@ -1129,6 +1177,7 @@ impl App {
             delete_prompt: DeletePrompt::default(),
             info_dialog: InfoDialog::default(),
             new_folder: NewFolderDialog::default(),
+            create_file: CreateFileDialog::default(),
             rename: RenameDialog::default(),
             selection_dialog: SelectionDialog::default(),
             folder_history: Vec::new(),
@@ -1146,6 +1195,7 @@ impl App {
             fs_lister: panel::real_fs_lister(),
             flat_lister: panel::real_flat_fs_lister(),
             fs_ops: real_fs_ops(),
+            help: real_help(),
             mount: real_mount(),
             op_runner: real_op_runner(),
             dialog_rx: None,
@@ -1326,6 +1376,19 @@ impl App {
                 self.new_folder.open = false;
                 self.error = None;
             }
+            Command::OpenCreateFile { panel } => self.request_create_file(panel),
+            Command::SubmitCreateFile => self.submit_create_file(),
+            Command::CancelCreateFile => {
+                self.create_file = CreateFileDialog::default();
+                self.error = None;
+            }
+            Command::ShowHelp => {
+                if let Err(error) = (self.help)() {
+                    let message = error.to_string();
+                    self.error =
+                        Some(Str::ErrorPrefix.fmt(self.locale, &[("{error}", message.as_str())]));
+                }
+            }
             Command::SetLocale { locale } => self.set_locale(locale),
             Command::RefreshPanels => self.refresh_panels(),
             Command::ToggleFlatView { panel } => self.toggle_flat_view(panel),
@@ -1396,6 +1459,19 @@ impl App {
                     },
                 );
                 sevenz_fm_core::move_focus(&rows, delta, shift, &mut self.panels[panel].selection);
+            }
+            Command::ToggleFocusedPanelRow { panel } => {
+                self.focused_panel = panel;
+                let rows = self.panels[panel].rows();
+                if let Some(name) = self.panels[panel].selection.focused_row.clone() {
+                    self.panels[panel]
+                        .selection
+                        .select_row(&rows, &name, true, false);
+                }
+                sevenz_fm_core::move_focus(&rows, 1, false, &mut self.panels[panel].selection);
+            }
+            Command::NavigateOtherPanel { panel, path } => {
+                self.navigate_panel(panel, &path);
             }
         }
     }
@@ -2280,6 +2356,51 @@ impl App {
         ));
     }
 
+    fn request_create_file(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some(Str::CreateFileInsideArchive.text(self.locale).to_owned());
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some(Str::FileOpAlready.text(self.locale).to_owned());
+            return;
+        }
+        self.error = None;
+        self.create_file = CreateFileDialog {
+            open: true,
+            panel,
+            name: Str::NewFile.text(self.locale).to_owned(),
+        };
+    }
+
+    fn submit_create_file(&mut self) {
+        let name = self.create_file.name.trim().to_owned();
+        if let Err(error) = sevenz_fm_core::validate_folder_name(&name) {
+            self.error = Some(error.text(self.locale).to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some(Str::FileOpAlready.text(self.locale).to_owned());
+            return;
+        }
+        let path = sevenz_fm_core::child_path(&self.panels[self.create_file.panel].path, &name);
+        self.create_file.open = false;
+        self.error = None;
+        self.status = Some(Str::CreatingFile.text(self.locale).to_owned());
+        let op = FsOp::CreateFile { path };
+        self.fs_op = Some(self.spawn_fs_op(
+            op,
+            Str::CreatingFile.text(self.locale).to_owned(),
+            Str::CreatedFileStatus.text(self.locale).to_owned(),
+            Str::FileWorkerDied.text(self.locale),
+        ));
+    }
+
     fn spawn_fs_op(
         &mut self,
         op: FsOp,
@@ -2292,6 +2413,10 @@ impl App {
         let (answer_tx, answer_rx) = mpsc::channel();
         let create_path = match &op {
             FsOp::CreateFolder { path } => Some(path.clone()),
+            _ => None,
+        };
+        let error_caption = match &op {
+            FsOp::CreateFile { .. } => Some(Str::ErrorCreatingFile),
             _ => None,
         };
         let ops = self.fs_ops.clone();
@@ -2316,6 +2441,7 @@ impl App {
             answer_tx,
             done_status,
             create_path,
+            error_caption,
         }
     }
 
@@ -2496,13 +2622,19 @@ impl App {
                     }
                     Err(error) => {
                         self.status = None;
-                        self.error = Some(match &op.create_path {
+                        let detail = match &op.create_path {
                             Some(path) => format!(
                                 "{}\n{}",
                                 Str::CannotCreateFolder.fmt(self.locale, &[("{path}", path)]),
                                 error
                             ),
                             None => error.to_string(),
+                        };
+                        self.error = Some(match op.error_caption {
+                            Some(caption) => {
+                                format!("{}\n{detail}", caption.text(self.locale))
+                            }
+                            None => detail,
                         });
                     }
                 }
@@ -2910,6 +3042,13 @@ impl App {
                 && !i.modifiers.shift
         }) {
             Some(Command::TogglePanels)
+        } else if ctx.input(|i| {
+            i.key_pressed(egui::Key::F1)
+                && !i.modifiers.ctrl
+                && !i.modifiers.alt
+                && !i.modifiers.shift
+        }) {
+            Some(Command::ShowHelp)
         } else if self.archive.is_some() {
             None
         } else {
@@ -2981,6 +3120,20 @@ impl App {
                 i.key_pressed(egui::Key::Delete) && !i.modifiers.ctrl && !i.modifiers.alt
             }) {
                 Some(Command::RequestDelete { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::N)
+                    && i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::OpenCreateFile { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::Insert)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::ToggleFocusedPanelRow { panel: index })
             } else if ctx.input(|i| {
                 i.key_pressed(egui::Key::Enter)
                     && i.modifiers.alt
@@ -3058,6 +3211,66 @@ impl App {
                     panel: index,
                     delta,
                     shift,
+                })
+            } else if ctx.input(|i| {
+                (i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowRight))
+                    && i.modifiers.alt
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.shift
+            }) && self.panel_count == 2
+            {
+                panel
+                    .selection
+                    .focused_row
+                    .as_deref()
+                    .and_then(|name| {
+                        if name == sevenz_fm_core::PARENT_NAME {
+                            sevenz_fm_core::parent_path(&panel.path)
+                        } else if panel
+                            .entries
+                            .iter()
+                            .find(|entry| entry.name == name)
+                            .is_some_and(|entry| entry.is_dir)
+                        {
+                            Some(sevenz_fm_core::child_path(&panel.path, name))
+                        } else {
+                            None
+                        }
+                    })
+                    .map(|path| Command::NavigateOtherPanel {
+                        panel: 1 - index,
+                        path,
+                    })
+            } else if let Some(delta) = ctx.input(|i| {
+                if (i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowRight))
+                    && i.modifiers.shift
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                {
+                    Some(if i.key_pressed(egui::Key::ArrowRight) {
+                        1
+                    } else {
+                        -1
+                    })
+                } else {
+                    None
+                }
+            }) {
+                Some(Command::MovePanelFocus {
+                    panel: index,
+                    delta,
+                    shift: true,
+                })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::PageDown)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::MovePanelFocus {
+                    panel: index,
+                    delta: 10,
+                    shift: false,
                 })
             } else {
                 None
@@ -3431,6 +3644,40 @@ impl App {
         }
         if cancel {
             self.dispatch(Command::CancelNewFolder);
+        }
+    }
+
+    fn render_create_file_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.create_file.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        egui::Window::new(Str::MenuCreateFile.text(locale))
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(Str::FileName.text(locale));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.create_file.name)
+                            .hint_text(Str::FileNameHint.text(locale))
+                            .desired_width(200.0),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Ok.text(locale)).clicked() {
+                        submit = true;
+                    }
+                    if ui.button(Str::Cancel.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if submit {
+            self.dispatch(Command::SubmitCreateFile);
+        }
+        if cancel {
+            self.dispatch(Command::CancelCreateFile);
         }
     }
 
@@ -4037,6 +4284,7 @@ impl App {
             self.render_add_dialog(ui.ctx(), locale);
         }
         self.render_extract_dialog(ui.ctx(), locale);
+        self.render_create_file_dialog(ui.ctx(), locale);
         self.render_copy_prompt(ui.ctx(), locale);
         self.render_file_overwrite_prompt(ui.ctx(), locale);
         self.render_delete_prompt(ui.ctx(), locale);
@@ -4096,6 +4344,11 @@ impl App {
                     }
                     if ui.button(Str::MenuProperties.text(locale)).clicked() {
                         command = Some(Command::ShowInfo {
+                            panel: self.focused_panel,
+                        });
+                    }
+                    if ui.button(Str::MenuCreateFile.text(locale)).clicked() {
+                        command = Some(Command::OpenCreateFile {
                             panel: self.focused_panel,
                         });
                     }
@@ -4272,6 +4525,9 @@ impl App {
                     }
                 });
                 egui::menu::MenuButton::new(Str::MenuHelp.text(locale)).ui(ui, |ui| {
+                    if ui.button(Str::MenuHelpContents.text(locale)).clicked() {
+                        command = Some(Command::ShowHelp);
+                    }
                     if ui.button(Str::MenuAbout.text(locale)).clicked() {
                         command = Some(Command::ShowAbout);
                     }

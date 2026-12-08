@@ -265,10 +265,15 @@ define_strings! {
     DeleteFolderQuestion => "Are you sure you want to delete the folder '{name}/' and all its contents?",
     DeleteFileQuestion => "Are you sure you want to delete '{name}'?",
     DeleteMultipleQuestion => "Are you sure you want to delete these {n} items?",
+    MenuCreateFile => "Create File",
+    MenuHelpContents => "Contents...",
     CreateFolder => "Create Folder",
     FolderName => "Folder name:",
     FolderNameHint => "folder name",
     NewFolder => "New Folder",
+    FileName => "File Name:",
+    FileNameHint => "file name",
+    NewFile => "New File",
     Properties => "Properties",
     Close => "Close",
     RowName => "Name",
@@ -295,8 +300,10 @@ define_strings! {
     Moved => "moved",
     Deleted => "deleted",
     CreatedFolderStatus => "created folder",
+    CreatedFileStatus => "created file",
     Cancelled => "cancelled",
     CreatingFolder => "creating folder",
+    CreatingFile => "creating file",
     ExtractingN => "extracting {n} items",
     AddingN => "adding {n} items",
     Testing => "testing {archive}",
@@ -315,6 +322,8 @@ define_strings! {
     CopyIntoArchive => "copying into an archive is not supported",
     DeleteInsideArchive => "delete is not supported inside an archive",
     CreateFolderInsideArchive => "creating a folder is not supported inside an archive",
+    CreateFileInsideArchive => "creating a file is not supported inside an archive",
+    ErrorCreatingFile => "Error Creating File",
     SelectOneItem => "select one item",
     ListingAlready => "a listing is already running",
     DialogAlready => "a file dialog is already open",
@@ -723,6 +732,18 @@ static PT_BR: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: Mensagens de diagnóstico"),
     (Str::MessageColumn, "Mensagem"),
     (Str::MessagesButton, "Mensagens de diagnóstico"),
+    (Str::MenuCreateFile, "Criar arquivo"),
+    (Str::MenuHelpContents, "Conteúdo..."),
+    (
+        Str::CreateFileInsideArchive,
+        "não é possível criar um arquivo dentro do arquivo",
+    ),
+    (Str::FileName, "Nome do arquivo:"),
+    (Str::FileNameHint, "nome do arquivo"),
+    (Str::NewFile, "Novo arquivo"),
+    (Str::CreatedFileStatus, "arquivo criado"),
+    (Str::CreatingFile, "criando arquivo"),
+    (Str::ErrorCreatingFile, "Erro ao criar arquivo"),
 ]);
 
 static ES: [&str; Str::COUNT] = table(&[
@@ -1070,6 +1091,18 @@ static ES: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: Mensajes de diagnóstico"),
     (Str::MessageColumn, "Mensaje"),
     (Str::MessagesButton, "Mensajes de diagnóstico"),
+    (Str::MenuCreateFile, "Crear archivo"),
+    (Str::MenuHelpContents, "Contenido..."),
+    (
+        Str::CreateFileInsideArchive,
+        "no se admite crear un archivo dentro del archivo",
+    ),
+    (Str::FileName, "Nombre del archivo:"),
+    (Str::FileNameHint, "nombre del archivo"),
+    (Str::NewFile, "Nuevo archivo"),
+    (Str::CreatedFileStatus, "archivo creado"),
+    (Str::CreatingFile, "creando archivo"),
+    (Str::ErrorCreatingFile, "Error al crear el archivo"),
 ]);
 
 static ZH_CN: [&str; Str::COUNT] = table(&[
@@ -1339,6 +1372,15 @@ static ZH_CN: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: 诊断消息"),
     (Str::MessageColumn, "消息"),
     (Str::MessagesButton, "诊断消息"),
+    (Str::MenuCreateFile, "创建文件"),
+    (Str::MenuHelpContents, "内容..."),
+    (Str::CreateFileInsideArchive, "不支持在存档内创建文件"),
+    (Str::FileName, "文件名："),
+    (Str::FileNameHint, "文件名"),
+    (Str::NewFile, "新建文件"),
+    (Str::CreatedFileStatus, "已创建文件"),
+    (Str::CreatingFile, "正在创建文件"),
+    (Str::ErrorCreatingFile, "创建文件错误"),
 ]);
 
 static RU: [&str; Str::COUNT] = table(&[
@@ -1653,6 +1695,18 @@ static RU: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: Диагностические сообщения"),
     (Str::MessageColumn, "Сообщение"),
     (Str::MessagesButton, "Диагностические сообщения"),
+    (Str::MenuCreateFile, "Создать файл"),
+    (Str::MenuHelpContents, "Содержание..."),
+    (
+        Str::CreateFileInsideArchive,
+        "создание файла внутри архива не поддерживается",
+    ),
+    (Str::FileName, "Имя файла:"),
+    (Str::FileNameHint, "имя файла"),
+    (Str::NewFile, "Новый файл"),
+    (Str::CreatedFileStatus, "файл создан"),
+    (Str::CreatingFile, "создание файла"),
+    (Str::ErrorCreatingFile, "Ошибка создания файла"),
 ]);
 
 static DE: [&str; Str::COUNT] = table(&[
@@ -1988,6 +2042,18 @@ static DE: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip: Diagnosemeldungen"),
     (Str::MessageColumn, "Meldung"),
     (Str::MessagesButton, "Diagnosemeldungen"),
+    (Str::MenuCreateFile, "Datei erstellen"),
+    (Str::MenuHelpContents, "Inhalt..."),
+    (
+        Str::CreateFileInsideArchive,
+        "Datei im Archiv kann nicht erstellt werden",
+    ),
+    (Str::FileName, "Dateiname:"),
+    (Str::FileNameHint, "Dateiname"),
+    (Str::NewFile, "Neue Datei"),
+    (Str::CreatedFileStatus, "Datei erstellt"),
+    (Str::CreatingFile, "Datei wird erstellt"),
+    (Str::ErrorCreatingFile, "Fehler beim Erstellen der Datei"),
 ]);
 
 static FR: [&str; Str::COUNT] = table(&[
@@ -2350,4 +2416,19 @@ static FR: [&str; Str::COUNT] = table(&[
     (Str::MessagesTitle, "7-Zip : Messages de diagnostic"),
     (Str::MessageColumn, "Message"),
     (Str::MessagesButton, "Messages de diagnostic"),
+    (Str::MenuCreateFile, "Créer un fichier"),
+    (Str::MenuHelpContents, "Contenu..."),
+    (
+        Str::CreateFileInsideArchive,
+        "impossible de créer un fichier dans l'archive",
+    ),
+    (Str::FileName, "Nom du fichier :"),
+    (Str::FileNameHint, "nom du fichier"),
+    (Str::NewFile, "Nouveau fichier"),
+    (Str::CreatedFileStatus, "fichier créé"),
+    (Str::CreatingFile, "création du fichier"),
+    (
+        Str::ErrorCreatingFile,
+        "Erreur lors de la création du fichier",
+    ),
 ]);

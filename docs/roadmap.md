@@ -60,6 +60,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - settings and Messages pages (T17) — Tools > Options opens the upstream window and its Folders, Settings and Language child pages with upstream captions and button order (`OptionsDialog.cpp:31-64`, `FoldersPage2.rc:1-10`, `SettingsPage2.rc:8-15`, `LangPage.rc:9-15`); the working folder feeds nested-mount temp paths, the view toggles change panel rows and the Language page switches the locale for the session; the Messages dialog shows numbered real operation errors with the upstream caption and Close button (`MessagesDialog.rc:7-13`, `MessagesDialog.cpp:17-24,40-52`); System, Menu and Edit pages stay cited gaps for Windows registry/shell and external-tool state
 - test-name cleanup (T12) — the 70 task-labelled test names now state their behavior before a neutral `parity_<row id>` evidence tag; the catalog cites the renamed tests and the validator rejects task labels, with no behavior, assertion, status or evidence change
 - view modes, toolbar toggles and column visibility (T23) — View > Large Icons/Small Icons switch the panel to 80px/44px icon rows, View > Type/Unsorted use the core comparator, the Toolbars popup hides/restores the archive and standard groups independently and changes button size/text with numeric `Rect` pins, and a right-click on a column header opens the upstream visibility popup with Name grayed (`resource.rc:97-122`, `MyLoadMenu.cpp:861-907`, `PanelMenu.cpp:1083-1089`, `PanelItems.cpp:1396-1443`); all ten rows are `wired` with tagged kittest pins and upstream captions translated through the seven locale tables, moving the measured picture to 148 wired / 38 gaps over the same 236-item denominator
+- keyboard navigation and selection bindings (T24) — Shift+Left/Right extend the selection, Alt+Left/Right point the other panel at the focused folder, Insert toggles the focused row and advances, PageDown moves a 10-row page, F1/Help > Contents open documentation through a host-browser seam, and File > Create File/Ctrl+N creates an empty file through the fsops worker with a real-filesystem effect pin (`PanelKey.cpp:172,208,216,224,304`, `PanelSelect.cpp:43-107`, `App.cpp:867-908`, `resource.rc:10,73,156,228-234`, `MyLoadMenu.cpp:921`, `HelpUtils.cpp:40-43`); `K-SHIFT`, `K-DELETE-2`, `K-MULTIPLY` and `K-DIVIDE` stay cited gaps. Counts 148→154 wired, 37→38 effect-pinned, 38→31 gaps over the same 236-item denominator
 - as-is release (T10) — version 0.2.0, tag `v0.2.0`, one verified Linux x86-64 asset (`7zfm-rust-v0.2.0-linux-x86-64`, SHA-256 `5265afbe67b3c534bc9d389caeb27a5b527f93ec4e5b202c85eb4134ddfb6eff`) built inside the pinned Containerfile image so it runs on Debian trixie; the notes name 7zz 26.06 and the measured parity picture (37 effect-pinned, 138 wired, 13 intentional differences, 48 gaps over 236 applicable rows) and state the Windows gap; the asset passes `--smoke` in CI and in the `7zfm-rust` distrobox, with the GUI launch command in development.md; Windows stays second plan (T28)
 
 ## Hardening pass (blocking, before the planned items below)
@@ -68,9 +69,13 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Planned (in order, after hardening)
 
-1. T18b: GUI call sites for the new engine commands
-2. T22: Windows UI path-neutral assertions (bookkeeping, owner follow-up; CI run 48155913504 failed 27 UI tests in `crates/sevenz-fm/tests/ui.rs`; Linux stays first plan but the Windows gate must be green)
-3. Windows second plan (T28, post-pause): publish the Windows asset only after the Windows gate and wine smoke pass; the Linux as-is release (T10) is already done
+1. T29: drag-and-drop semantics and Wayland/XWayland (P1, released-user-visible: dropped files must create an archive rather than be opened as archives; OS-level drag-out stays a documented limitation)
+2. T35: Test-operation parity (P1, released-user-visible: selected/multi archive files, focused fallback and virtual-folder entries; upstream error and captions)
+3. T18b: GUI call sites for the new engine commands
+4. T22: Windows UI path-neutral assertions (bookkeeping, owner follow-up; CI run 48155913504 failed 27 UI tests in `crates/sevenz-fm/tests/ui.rs`; Linux stays first plan but the Windows gate must be green)
+5. T36: progress-dialog parity (P2, derivable fields only, cited decisions for the rest)
+6. T37: development workflow speed (P2, docs-only; no CI/build change)
+7. Windows second plan (T28, post-pause): publish the Windows asset only after the Windows gate and wine smoke pass; the Linux as-is release (T10) is already done
 
 ## Owner decisions revisited by T11
 

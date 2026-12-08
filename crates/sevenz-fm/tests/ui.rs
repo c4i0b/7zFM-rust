@@ -1,8 +1,8 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{
-    App, Column, Command, DialogKind, FileOverwrite, FsEntry, FsOp, Locale, Op, OpOutcome,
-    OptionsPage, SortKey, ViewMode, ViewOption, WorkFolderMode,
+    App, Column, Command, DialogKind, FileOverwrite, FsEntry, FsOp, HELP_URL, Locale, Op,
+    OpOutcome, OptionsPage, SortKey, ViewMode, ViewOption, WorkFolderMode,
 };
 use sevenz_fm_core::OverwriteMode;
 use std::io;
@@ -1454,7 +1454,6 @@ fn no_dead_fkey_bindings_dispatch_any_command() {
     let mut harness = state_harness(app());
     harness.run();
     for key in [
-        egui::Key::F1,
         egui::Key::F2,
         egui::Key::F5,
         egui::Key::F6,
@@ -3390,13 +3389,15 @@ fn recording_fs_ops(
                     existing_modified: None,
                     new_size: None,
                 },
-                FsOp::CreateFolder { path } => sevenz_fm::ConflictInfo {
-                    source: path.clone(),
-                    destination: path.clone(),
-                    existing_size: None,
-                    existing_modified: None,
-                    new_size: None,
-                },
+                FsOp::CreateFolder { path } | FsOp::CreateFile { path } => {
+                    sevenz_fm::ConflictInfo {
+                        source: path.clone(),
+                        destination: path.clone(),
+                        existing_size: None,
+                        existing_modified: None,
+                        new_size: None,
+                    }
+                }
                 FsOp::Rename { path, .. } => sevenz_fm::ConflictInfo {
                     source: path.clone(),
                     destination: path.clone(),
@@ -3812,6 +3813,90 @@ fn new_folder_key_dispatches_a_create_folder_for_the_named_path_parity_d_combodi
         }]
     );
     assert!(!harness.state().new_folder.open);
+}
+
+#[test]
+fn create_file_dialog_uses_upstream_captions_and_dispatches_a_file_worker_parity_m_create_file_parity_s_create_file_parity_s_create_file_name_parity_s_create_file_default_name()
+ {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = panel_app();
+    app.fs_ops = recording_fs_ops(&records, 0);
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    open_top_menu(&mut harness, "File");
+    click_menu_entry(&harness, "Create File");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenCreateFile { panel: 0 })
+    );
+    let window = harness.root().get_by_label("Create File");
+    window.get_by_label_contains("File Name:");
+    assert_eq!(harness.state().create_file.name, "New File");
+    harness.state_mut().create_file.name = "made.txt".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("created file")
+    });
+    assert_eq!(
+        records.lock().unwrap().clone(),
+        vec![RecordedFsOp {
+            op: FsOp::CreateFile {
+                path: "/fake/root/made.txt".to_owned(),
+            },
+            choices: Vec::new(),
+        }]
+    );
+    assert!(!harness.state().create_file.open);
+}
+
+#[test]
+fn create_file_accelerator_opens_the_same_dialog_parity_m_create_file() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.key_down_modifiers(egui::Modifiers::CTRL, egui::Key::N);
+    harness.key_up(egui::Key::N);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenCreateFile { panel: 0 })
+    );
+    harness.root().get_by_label("Create File");
+}
+
+#[test]
+fn create_file_failure_reports_the_upstream_error_caption_parity_s_create_file_error() {
+    let mut app = panel_app();
+    app.fs_ops = Arc::new(|op, _control| match op {
+        FsOp::CreateFile { path } => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("denied for {path}"),
+        )),
+        _ => Ok(OpOutcome::Completed),
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness
+        .state_mut()
+        .dispatch(Command::OpenCreateFile { panel: 0 });
+    harness.run();
+    harness.state_mut().create_file.name = "blocked.txt".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| app.error.is_some());
+    assert!(
+        harness
+            .state()
+            .error
+            .as_deref()
+            .is_some_and(|error| error.starts_with("Error Creating File")),
+        "unexpected error: {:?}",
+        harness.state().error
+    );
 }
 
 #[test]
@@ -4510,6 +4595,37 @@ fn favorites_menu_adds_the_focused_folder_and_navigates_to_a_saved_one_parity_m_
 }
 
 #[test]
+fn f1_and_help_contents_open_the_host_documentation_parity_a_vk_f1_parity_m_help_contents() {
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let recorder = opened.clone();
+    let mut app = app();
+    app.help = Arc::new(move || {
+        recorder.lock().unwrap().push(HELP_URL.to_owned());
+        Ok(())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    press_key(&mut harness, egui::Key::F1);
+    assert_eq!(harness.state().last_command(), Some(&Command::ShowHelp));
+    assert_eq!(opened.lock().unwrap().as_slice(), [HELP_URL]);
+    open_top_menu(&mut harness, "Help");
+    click_menu_entry(&harness, "Contents...");
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::ShowHelp));
+    assert_eq!(opened.lock().unwrap().as_slice(), [HELP_URL, HELP_URL]);
+}
+
+#[test]
+fn help_failure_surfaces_in_the_error_banner_parity_a_vk_f1() {
+    let mut app = app();
+    app.help = Arc::new(|| Err(io::Error::other("no host browser")));
+    let mut harness = state_harness(app);
+    harness.run();
+    press_key(&mut harness, egui::Key::F1);
+    harness.root().get_by_label_contains("no host browser");
+}
+
+#[test]
 fn help_about_entry_opens_a_window_parity_m_about() {
     let mut harness = state_harness(panel_app());
     harness.run();
@@ -4800,6 +4916,173 @@ fn arrow_keys_move_focus_and_shift_extends_the_selection_parity_k_up_parity_k_do
             .selection
             .selected
             .contains("alpha.txt")
+    );
+}
+
+#[test]
+fn insert_toggles_the_focused_row_and_advances_focus_parity_k_insert() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::Insert);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::ToggleFocusedPanelRow { panel: 0 })
+    );
+    let selection = &harness.state().panels[0].selection;
+    assert!(!selection.selected.contains("alpha.txt"));
+    assert_eq!(selection.focused_row.as_deref(), Some("beta.txt"));
+    press_key(&mut harness, egui::Key::Insert);
+    assert!(
+        harness.state().panels[0]
+            .selection
+            .selected
+            .contains("beta.txt")
+    );
+    assert_eq!(
+        harness.state().panels[0].selection.focused_row.as_deref(),
+        Some("middle.txt")
+    );
+}
+
+#[test]
+fn shift_arrows_extend_the_selection_to_the_left_and_right_parity_k_left_parity_k_right() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness.key_down_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowRight);
+    harness.key_up(egui::Key::ArrowRight);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::MovePanelFocus {
+            panel: 0,
+            delta: 1,
+            shift: true,
+        })
+    );
+    assert_eq!(
+        harness.state().panels[0].selection.focused_row.as_deref(),
+        Some("beta.txt")
+    );
+    assert!(
+        harness.state().panels[0]
+            .selection
+            .selected
+            .contains("beta.txt")
+    );
+    harness.key_down_modifiers(egui::Modifiers::SHIFT, egui::Key::ArrowLeft);
+    harness.key_up(egui::Key::ArrowLeft);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::MovePanelFocus {
+            panel: 0,
+            delta: -1,
+            shift: true,
+        })
+    );
+    assert_eq!(
+        harness.state().panels[0].selection.focused_row.as_deref(),
+        Some("alpha.txt")
+    );
+}
+
+#[test]
+fn alt_arrows_point_the_other_panel_at_the_focused_folder_parity_k_left_parity_k_right() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "sub".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness.key_down_modifiers(egui::Modifiers::ALT, egui::Key::ArrowRight);
+    harness.key_up(egui::Key::ArrowRight);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigateOtherPanel {
+            panel: 1,
+            path: "/fake/root/sub".to_owned(),
+        })
+    );
+    wait_for(&mut harness, |app| app.panels[1].path == "/fake/root/sub");
+    assert_eq!(harness.state().focused_panel, 0);
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "sub".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness.key_down_modifiers(egui::Modifiers::ALT, egui::Key::ArrowLeft);
+    harness.key_up(egui::Key::ArrowLeft);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigateOtherPanel {
+            panel: 1,
+            path: "/fake/root/sub".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn page_down_moves_the_focus_to_the_last_row_parity_k_next() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::PageDown);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::MovePanelFocus {
+            panel: 0,
+            delta: 10,
+            shift: false,
+        })
+    );
+    assert_eq!(
+        harness.state().panels[0].selection.focused_row.as_deref(),
+        Some("middle.txt")
+    );
+}
+
+#[test]
+fn unbound_divide_keys_dispatch_nothing_parity_k_divide() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    for key in [egui::Key::Slash, egui::Key::Backslash] {
+        press_key(&mut harness, key);
+    }
+    assert!(
+        harness.state().last_command().is_none(),
+        "VK_DIVIDE and VK_OEM_5 are commented out upstream and must stay unbound"
     );
 }
 

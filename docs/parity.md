@@ -1,6 +1,6 @@
 # Upstream parity assessment (live)
 
-<!-- parity-counts: applicable=236; catalogued=0; wired=148; effect-pinned=37; intentional-diff=13; gap=38; total=502 -->
+<!-- parity-counts: applicable=236; catalogued=0; wired=154; effect-pinned=38; intentional-diff=13; gap=31; total=502 -->
 
 This is the authoritative assessment of how closely this build matches the original 7zFM. It is derived from the pinned upstream source, not from resemblance or memory. Upstream: ip7z/7zip commit `d3296e39e1f1f92c7b41c0c3848e65640428d42d` (tag 26.06). Engine: 7zz 26.06, the version in the Containerfile ARG. The source of truth for each item is `parity/catalog.toml`; `docs/parity-checklist.md` is generated from it and checked in CI.
 
@@ -9,14 +9,14 @@ This is the authoritative assessment of how closely this build matches the origi
 The catalog has **502 rows**, one per upstream item extracted from `resource.rc`, `resource.h`, the included dialog `.rc` files, `CPP/7zip/UI/FileManager` C++ sources, the toolbar/bitmap resources and `7zz -h`, plus the statically enumerable panel-context-menu entries curated from those same sources. **236 rows are applicable** to this build's Linux/CLI scope; this is the denominator for every percentage below. A row is `wired` when a command or widget exists, `effect-pinned` when a real integration test asserts the effect, `intentional-diff` when the deviation is decided and cited, and `gap` when no implementation exists. `wired` is an upper bound, never a pass: it says the surface exists, not that it behaves like upstream.
 
 | Measure | Count | Denominator | Percentage |
-| Wired | 148 | 236 | 62.7% |
-| Effect-pinned | 37 | 236 | 15.7% |
-| Wired or effect-pinned (upper bound) | 185 | 236 | 78.4% |
+| Wired | 154 | 236 | 65.3% |
+| Effect-pinned | 38 | 236 | 16.1% |
+| Wired or effect-pinned (upper bound) | 192 | 236 | 81.4% |
 | Intentional difference | 13 | 236 | 5.5% |
-| Gap | 38 | 236 | 16.1% |
+| Gap | 31 | 236 | 13.1% |
 | Catalogued but untriaged | 0 | 236 | 0.0% |
 | Not applicable (excluded from denominator) | 266 | 502 | — |
-The 37 effect-pinned rows are split across dialogs (2), CLI commands (10), CLI switches (12) and file-manager menus (13): the add/extract/list/test pipeline and the switch map, including password, overwrite, split, solid, level, method, threads, dictionary, `-spd` and `--`, plus benchmark, delete/rename in an archive, hash algorithms and format info from T18. They are effect-tested against 7zz 26.06 in the core integration suite; each cited test name carries the catalog row ID and CI checks the name against `cargo test -- --list`. The T18 commands are core builders and runners only; their GUI call sites stay a documented follow-up (tasks.md T18b).
+The 38 effect-pinned rows are split across dialogs (2), CLI commands (10), CLI switches (12) and file-manager menus (14): the add/extract/list/test pipeline and the switch map, including password, overwrite, split, solid, level, method, threads, dictionary, `-spd` and `--`, plus benchmark, delete/rename in an archive, hash algorithms and format info from T18. They are effect-tested against 7zz 26.06 in the core integration suite; each cited test name carries the catalog row ID and CI checks the name against `cargo test -- --list`. The T18 commands are core builders and runners only; their GUI call sites stay a documented follow-up (tasks.md T18b).
 
 ## Dimensions
 
@@ -24,19 +24,23 @@ Weights are judgments about what matters for an exact replica of the file manage
 
 | Dimension | Weight | Was (estimate) | Measured now | Ceiling if wired rows are pinned | Evidence |
 |---|---:|---|---|---|---|
-| File-manager menus, keys, panel behavior and context menu | 35% | "~most browsing behavior replicated" | 64 wired + 13 effect-pinned of 111 applicable (69.4%); 27 gap, 7 intentional-diff | 69.4% | `resource.rc` menu tree, `PanelKey.cpp`, `MyLoadMenu.cpp`, `FM.cpp:129`, `PanelMenu.cpp:1083-1160`; rows `M-*`, `K-*`, `CFG-*`, `CTX-*`; UI dispatch tests |
-| File-manager menus, keys and panel behavior | 35% | "~most browsing behavior replicated" | 57 wired + 13 effect-pinned of 101 applicable (69.3%); 25 gap, 6 intentional-diff (keyboard area: 10 wired, 11 gap, 3 intentional-diff of 24) | 69.3% | `resource.rc` menu tree, `PanelKey.cpp`, `MyLoadMenu.cpp`; rows `M-*`, `K-*`, `CFG-*`; UI dispatch tests and the core hash/benchmark effects |
+| File-manager menus, keys, panel behavior and context menu | 35% | "~most browsing behavior replicated" | 71 wired + 14 effect-pinned of 113 applicable (75.2%); 21 gap, 7 intentional-diff | 75.2% | `resource.rc` menu tree, `PanelKey.cpp`, `MyLoadMenu.cpp`, `FM.cpp:129`, `PanelMenu.cpp:1083-1160`; rows `M-*`, `K-*`, `CFG-*`, `CTX-*`; UI dispatch tests |
+| File-manager menus, keys and panel behavior | 35% | "~most browsing behavior replicated" | 63 wired + 14 effect-pinned of 103 applicable (74.8%); 20 gap, 6 intentional-diff (keyboard area: 15 wired, 8 gap, 3 intentional-diff of 26) | 74.8% | `resource.rc` menu tree, `PanelKey.cpp`, `MyLoadMenu.cpp`; rows `M-*`, `K-*`, `CFG-*`; UI dispatch tests and the core hash/benchmark effects |
 | Dialogs and their exact strings/order | 20% | "upstream-shaped dialogs replicated" | 11 wired + 2 effect-pinned of 21 (61.9%); 5 gap, 3 intentional-diff | 61.9% | dialog `.rc` includes in `resource.rc`, `PasswordDialog.cpp`, `OverwriteDialog.cpp`, `CopyDialog.cpp`; rows `D-*` |
 | Toolbar, bitmaps and spacing | 10% | "icons and order match" | 14 wired of 14 (100%); 0 gap, `CFG-TOOLBAR-SPACING` wired with numeric gaps | 100% | `App.cpp:185-197` button tables, `resource.rc` bitmaps; rows `TB-*`, `BM-*`, `CFG-TOOLBAR-SPACING` |
 | Strings and exact captions | 10% | "all labels translated through the table" | 58 wired of 65 (89.2%); 5 gap, 2 intentional-diff | 89.2% | `STRINGTABLE` in upstream `.rc` files, `sevenz-fm-core::i18n`; rows `S-*` |
 | Engine commands and switches | 20% | "add/extract/list/test switch map effect-tested" | 22 effect-pinned of 23 (95.7%); 0 gap, 1 intentional-diff | 95.7% | `7zz -h` 26.06, core integration suites; rows `CLI-*` |
 | Visual layout and icon metrics | 5% | "24x24 icons and order match" | numeric icon dimensions/order and `Rect` gaps pass for both toolbar groups; no image baseline and no Windows frame comparison | numeric only | `toolbar_renders_upstream_icons_for_add_extract_and_test_in_order_parity_bm_add2_parity_bm_extract2_parity_bm_test2`, `standard_toolbar_renders_upstream_bitmap_icons_in_copy_move_delete_info_order_parity_bm_copy2_parity_bm_move2_parity_bm_delete2_parity_bm_info2`, `standard_toolbar_button_rect_gaps_are_numeric_parity_cfg_toolbar_spacing` |
 
-Weighted exact-replica estimate, using the measured column and treating `wired` as half credit because it lacks effect evidence (and the visual dimension as half credit because only numeric assertions exist): about **50%** of the intended target. Counting wiring as full credit raises that to about **72%**; both numbers use the same 236-item denominator. Neither is a claim of replication: the honest claim is 37 effect-pinned rows (15.7% of applicable), 148 wired rows (62.7%), 38 gaps (16.1%) and 13 intentional differences (5.5%).
+Weighted exact-replica estimate, using the measured column and treating `wired` as half credit because it lacks effect evidence (and the visual dimension as half credit because only numeric assertions exist): about **54%** of the intended target. Counting wiring as full credit raises that to about **79%**; both numbers use the same 236-item denominator. Neither is a claim of replication: the honest claim is 38 effect-pinned rows (16.1% of applicable), 154 wired rows (65.3%), 31 gaps (13.1%) and 13 intentional differences (5.5%).
 
 ## T23: view modes, toolbar toggles and column visibility (2026-12-08)
 
 View > Large Icons/Small Icons now switches the panel list to 80px/44px icon rows with numeric `Rect` pins; View > Type/Unsorted dispatch the core `SortKey::Type`/`SortKey::Unsorted` comparator (`MyLoadMenu.cpp:880,883`, `PanelSort.cpp:256-275`); View > Toolbars offers the four upstream toggles (`resource.rc:116-122`, `MyLoadMenu.cpp:903-907`) and hides/restores the archive and standard groups independently or changes button metrics; right-clicking a column header opens the upstream visibility popup (`PanelMenu.cpp:1083-1089`, `PanelItems.cpp:1396-1443`) with Name grayed and Size/Modified toggled per panel. All ten rows carry `gap → wired` history and kittest pins tagged with their row IDs. Counts 138→148 wired, 48→38 gaps, same 236-item denominator.
+
+## T24: keyboard navigation and selection bindings (2026-12-08)
+
+Shift+Left/Right extend the panel selection through the existing `MovePanelFocus` command (`PanelKey.cpp:208,216`, `PanelSelect.cpp:43-75`); Alt+Left/Right point the other panel at the focused folder (or its parent for `..`) via a new `NavigateOtherPanel` command (`PanelKey.cpp:208,216`, `App.cpp:867-908`); Insert toggles the focused row and advances focus (`PanelKey.cpp:172,186-190`, `PanelSelect.cpp:77-107`); PageDown moves focus one adapted 10-row page (`PanelKey.cpp:224` falls through to native list-view page-down); F1 and Help > Contents open documentation through a host-browser seam because no `7-zip.chm` ships here (`resource.rc:10,156`, `MyLoadMenu.cpp:921`, `HelpUtils.cpp:40-43`); File > Create File and Ctrl+N open an upstream-captioned dialog (`resource.rc:73,228-234`, `PanelOperations.cpp:426-464`) whose worker creates the empty file through `core::create_file` (`FSFolder.cpp:1053` uses `Create_NEW`). Four rows stay decided gaps: `K-SHIFT` (native marker only), `K-DELETE-2` (commented duplicate of the wired `VK_DELETE`), `K-MULTIPLY` (egui 0.38 cannot express numpad `*`), `K-DIVIDE` (commented `OpenDrivesFolder` upstream). Counts 148→154 wired, 37→38 effect-pinned, 38→31 gaps, same 236-item denominator.
 
 ## Owner-observed divergences, resolved
 
@@ -62,6 +66,7 @@ The two previously open owner decisions were revisited with this comparison:
 
 ## Revision history
 
+- 2026-12-08 (T24): wired seven keyboard/menu rows and the four upstream Create File strings: Shift/Alt Left and Right, Insert, PageDown, F1/Help > Contents and the Create File dialog with a real-filesystem effect pin. `K-SHIFT`, `K-DELETE-2`, `K-MULTIPLY` and `K-DIVIDE` keep cited gap decisions. Counts 148→154 wired, 37→38 effect-pinned, 38→31 gaps, same 236-item denominator.
 - 2026-12-08 (T23): wired ten view/toolbar/column rows: icon view modes, View > Type/Unsorted through the core comparator, the four Toolbars toggles with independent archive/standard group visibility and numeric button metrics, and the column-header visibility popup with Name grayed (`resource.rc:97-122`, `MyLoadMenu.cpp:861-907`, `PanelMenu.cpp:1083-1089`, `PanelItems.cpp:1396-1443`, `App.cpp:221-272`, `PanelSort.cpp:256-275`). Upstream captions are translated through all seven keyed tables, and each row carries a kittest pin tagged with its row ID. Counts 138→148 wired, 48→38 gaps, same 236-item denominator.
 - 2026-12-08 (T12): evidence-tag prefixes changed from `t11_<id>` to `parity_<id>` across all 70 tagged tests, the catalog and its citations; the validator now rejects task labels. Counts, statuses, assertions and behavior are unchanged.
 - 2026-12-08 (T17): Tools > Options opens the upstream property-sheet-style window (`OptionsDialog.cpp:31-64`, `resource.rc:144`, `IDS_OPTIONS` at `resource.rc:190`) with the Folders, Settings and Language child pages (`FoldersPage2.rc:1-10`, `SettingsPage2.rc:8-15`, `LangPage.rc:9-15`); the working folder persists for the session and feeds nested-mount temp paths, view toggles change panel rows and single-click opening, and the Language page switches the compiled locale tables. The Messages dialog shows numbered real operation errors (`MessagesDialog.rc:7-13`, `MessagesDialog.cpp:17-24,40-52`), opened from Tools as a documented extension of upstream's drag-and-drop message collection (`PanelDrag.cpp:1786-1790`). System and Menu pages stay decided gaps (Windows registry/shell state), Edit stays decided from T16. Counts 132→138 wired, 54→48 gaps, same 236-item denominator.

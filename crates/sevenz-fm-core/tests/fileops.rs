@@ -1,8 +1,8 @@
 mod common;
 
 use sevenz_fm_core::{
-    ConflictInfo, CopyRequest, FileOpOutcome, FileOverwrite, copy_items, create_folder,
-    delete_items, file_info, rename_item,
+    ConflictInfo, CopyRequest, FileOpOutcome, FileOverwrite, copy_items, create_file,
+    create_folder, delete_items, file_info, rename_item,
 };
 use std::fs;
 use std::path::Path;
@@ -395,6 +395,18 @@ fn create_folder_makes_a_single_directory_and_reports_existing_ones() {
     assert!(folder.is_dir());
     let error = create_folder(&folder).expect_err("existing folder");
     assert!(error.to_string().contains("New Folder"), "{error}");
+}
+
+#[test]
+fn create_file_makes_an_empty_file_and_refuses_to_replace_one_parity_m_create_file() {
+    let root = tmp("create-file");
+    let file = root.join("New File");
+    create_file(&file).expect("create file");
+    let metadata = fs::metadata(&file).expect("file metadata");
+    assert!(metadata.is_file());
+    assert_eq!(metadata.len(), 0);
+    let error = create_file(&file).expect_err("upstream Create_NEW refuses an existing file");
+    assert!(error.to_string().contains("New File"), "{error}");
 }
 
 #[test]

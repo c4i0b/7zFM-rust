@@ -13,7 +13,7 @@ pub use command::{
 };
 pub use fsops::{
     ConflictInfo, CopyRequest, FileInfo, FileOpOutcome, FileOverwrite, auto_rename_path,
-    copy_items, create_folder, delete_items, file_info, rename_item,
+    copy_items, create_file, create_folder, delete_items, file_info, rename_item,
 };
 pub use i18n::{Locale, Str};
 pub use model::{

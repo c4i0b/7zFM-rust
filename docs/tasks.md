@@ -467,7 +467,7 @@ DoD: release tag published with verified Linux asset and accurate notes, docs tr
 
 ## Post-pause parity tasks (DO NOT START until the owner resumes)
 
-Queued from the parity catalog after T12; these stay parked until the owner resumes work. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
+Queued from the parity catalog after T12; T23 and T24 have landed, T25 onward stay parked until the owner schedules them. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
 
 ### T23: View modes, toolbar toggles and column visibility (P1)
 
@@ -481,7 +481,7 @@ DoD: each listed row moves `gap → wired` with a kittest pin tagged `parity_<ro
 
 ### T24: Keyboard navigation and selection bindings (P1, after T23)
 
-Status: open. Blocks: T23. Do not start before the owner resumes.
+Status: done (seven rows wired or effect-pinned with tagged kittest/core pins; four rows stay decided gaps with citations; see roadmap Done). Blocks: none. T29 follows it.
 
 Rows: `K-LEFT`, `K-RIGHT`, `K-INSERT`, `K-MULTIPLY`, `K-DIVIDE`, `K-NEXT`, `K-SHIFT`, `K-DELETE-2`, `A-VK-F1`, `M-HELP-CONTENTS`, `M-CREATE-FILE`.
 
@@ -523,15 +523,17 @@ Scope: bundle T22 (Windows UI path-neutral assertions, CI run 48155913504), remo
 
 DoD: both platform gates pass with cited CI runs; the multi-asset create/verify flow has an automated pin that fails when either asset or digest is missing; docs updated; `just check` green per sub-item; one commit per sub-item; pushed.
 
-### T29: Wayland drag-and-drop (P2, after T28)
+### T29: drag-and-drop semantics and Wayland/XWayland (P1, after T24)
 
-Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+Status: open, P1 — moved ahead of T25–T28 because both bugs are user-visible in the released v0.2.0. Blocks: none. Recorded but not started.
 
-Decision: XWayland is the main Linux plan. Cargo.lock pins winit 0.30.13 through eframe 0.38.0; winit 0.30's Wayland backend emits no `DroppedFile`/`HoveredFile` events, while its X11 backend does (storytold/photocraft issue #386, emilk/egui issue #8805). WordCraft's README documents XWayland as its DnD path, a native-Wayland opt-in setting/env var and required X11 libraries (for example `libxkbcommon-x11-0`). Local proof: `distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust` produced the real window `0x01400002 ... 7zFM-rust` in `wmctrl -l`; a native Wayland launch exited immediately with only `libEGL warning: failed to create dri2 screen`. Do not claim native Wayland DnD works.
+Part A (drop-in fix): upstream routes `WM_DROPFILES` to `CPanel::CompressDropFiles` (`CPP/7zip/UI/FileManager/FM.cpp:1154-1156`, `Panel.cpp:153-154`), which creates a NEW archive from the dropped files (derived via `CreateArchiveName`) or copies them into a folder (`PanelDrag.cpp:2817+`); it does NOT open them as archives. `App::open_dropped_archives` (`crates/sevenz-fm/src/lib.rs` ~2677) unconditionally dispatches `OpenArchive` for the first dropped file, which is why dropping `/home/caio/Desktop/todos_apps.txt` produced `7zz exited with exit status: 2: ERROR: ... Cannot open the file as archive`. Route dropped files through the upstream-shaped Add flow (prefilled paths plus a derived archive name via the `sevenz_fm_core::paths` helper, reusing the T7 panel Add dialog), not `OpenArchive`. Kittest pins with fake `dropped_files` cover both a plain `.txt` and an archive candidate; no "Cannot open the file as archive" error is produced.
 
-Scope: default to X11/XWayland when `DISPLAY` is available (or document the launch command that unsets `WAYLAND_DISPLAY`), keep an opt-in env var for native Wayland (for example `SEVENZ_FM_WAYLAND=1`) without changing current behavior, and show a short in-app notice when native Wayland is detected so the user knows DnD needs XWayland. A winit 0.30.13 backport patch (egui #8805) and a storytold/winit fork pin are evaluated and deferred: both are dependency-fork/upgrade decisions, not justified for this small stdlib-only project now.
+Part B (XWayland main plan): Decision: XWayland is the main Linux plan. Cargo.lock pins winit 0.30.13 through eframe 0.38.0; winit 0.30's Wayland backend emits no `DroppedFile`/`HoveredFile` events, while its X11 backend does (storytold/photocraft issue #386, emilk/egui issue #8805). WordCraft's README documents XWayland as its DnD path, a native-Wayland opt-in setting/env var and required X11 libraries (for example `libxkbcommon-x11-0`). Local proof: `distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust` produced the real window `0x01400002 ... 7zFM-rust` in `wmctrl -l`; a native Wayland launch exited immediately with only `libEGL warning: failed to create dri2 screen`. Do not claim native Wayland DnD works. Scope: default to X11/XWayland when `DISPLAY` is available (or document the launch command that unsets `WAYLAND_DISPLAY`), keep an opt-in env var for native Wayland (for example `SEVENZ_FM_WAYLAND=1`) without changing current behavior, and show a short in-app notice when native Wayland is detected so the user knows DnD needs XWayland. A winit 0.30.13 backport patch (egui #8805) and a storytold/winit fork pin are evaluated and deferred: both are dependency-fork/upgrade decisions, not justified for this small stdlib-only project now.
 
-DoD: manual evidence of both DnD paths (drop an archive into the window and drag a selected row out to a folder) under XWayland; kittest pin of the native-Wayland notice; the launch command in docs/development.md; deferred alternatives with citations; no core behavior change; docs updated; one commit; `just check` green.
+Part C (drag-out): dragging a row out of the app to the desktop is not possible here. Upstream implements OLE drag-out in `CPP/7zip/UI/FileManager/PanelDrag.cpp:1438+`; winit 0.30.13 has no OS-level `start_drag` API and egui's `dnd_set_drag_payload` is in-app only, so this needs the same backport/fork/upgrade already deferred in Part B. Document the limitation explicitly in features.md/gaps.md with the upstream citation and the in-app drag-to-extract alternative; do NOT claim OS-level drag-out works; keep the winit backport/fork as a deferred decision.
+
+DoD: kittest pins for Part A (plain `.txt` and archive candidate), manual XWayland evidence for Part B, cited limitation for Part C, the launch command in docs/development.md, no new deps, `just check` green, one commit, docs/tasks.md/gaps.md/features.md updated.
 
 ### T30: Dialog resizability parity (P2, after T28)
 
@@ -573,7 +575,37 @@ Scope: docs-only — record the working XWayland launch command in docs/developm
 
 DoD: exact launch command and observed evidence in the docs, cited decision for native Wayland; one commit if docs/tools change; `just check` green.
 
-T29–T34 are recorded but not started. They follow the already-queued T23–T28 in priority (owner direction: "siga sua prioridade"); none is implemented in T23.
+### T35: Test-operation parity (P1, released-user-visible)
+
+Status: open. Blocks: none. Moved ahead of T25–T28 with T29 because the released Test action only tests the open archive.
+
+Evidence: upstream `CPP/7zip/UI/FileManager/Panel.cpp:1103-1179` `CPanel::TestArchives` resolves targets with `Get_ItemIndices_OperSmart` (selected items, else the focused item). Inside an archive folder it tests selected ARCHIVE ENTRIES through `CopyTo` with `testMode=true`/`streamMode=true`; in a filesystem folder it calls `::TestArchives(paths)` on ALL selected archive files (multi-selection). With nothing selected or focused it shows `IDS_SELECT_FILES "You must select one or more files"` (`resource.rc:201`). The toolbar entry is `App.cpp:197`, `FM.cpp:891`, caption `IDS_TEST "Test"` (`resource.rc:252`) and the progress title is `IDS_PROGRESS_TESTING "Testing"` (`resourceGui.rc:7`). Our T2 op tests only the open archive, so selected/multi/virtual-entry testing is missing. Verify from upstream whether Test belongs in the context menu before adding it there; T13 did not include it.
+
+Scope: fix target resolution to upstream — selected archive files (multi), focused item when no selection, and archive entries inside a mounted virtual folder; no target gives the upstream `IDS_SELECT_FILES` error; toolbar/caption and progress title are upstream-exact through all seven i18n tables; add a context-menu entry only if upstream has it. Kittest pins for each target mode plus one real-7zz effect at the core layer, with no duplicate pin.
+
+DoD: cited target modes and captions, kittest pins tagged `parity_<row id>`, one core effect test, `just parity`, docs/tasks/gaps/features/parity updated, `just check` green, one commit, pushed.
+
+### T36: Progress dialog parity (P2)
+
+Status: open. Blocks: none. Recorded but not started; follows T29/T35.
+
+Evidence: upstream `ProgressDialog2a.rc` has Background, Pause and Cancel buttons plus Elapsed, Remaining, Files, Errors, Total size, Speed, Processed, Compressed size and Ratio fields, a status line, the current filename and a progress bar, and `IDS_PROGRESS_ASK_CANCEL "Are you sure you want to cancel?"`. Our dialog streams lines and has Cancel only.
+
+Scope: compare our render with the upstream `.rc` and implement the derivable subset (current file/status line, files count, errors count, cancel confirmation) with kittest pins; document which fields are not derivable from 7zz's text output and why; do NOT fake values or add dependencies; evaluate Pause/Background and record a cited decision (process suspension is not portable). Cite the exact upstream `.rc` lines in docs/tasks.md, docs/gaps.md and docs/features.md.
+
+DoD: kittest pins for each implemented field and the cancel confirmation, cited decisions for the rest, `just parity`, docs updated, `just check` green, one commit, pushed.
+
+### T37: Development workflow speed (P2, docs-only, no CI/build change)
+
+Status: open. Blocks: none. Recorded but not started; follows T29/T35/T36. This is about how we work, not the shipped build: CI and build stay exactly as they are.
+
+Evidence from this session: worktrees used for "parallel" tasks always edit `docs/tasks.md`/`roadmap.md`/`gaps.md`, so every cherry-pick needed manual doc conflict resolution (T9c/T9d/T18/T20/T21/T19 integrations); cold target dirs in new worktrees cost minutes; agents re-ran the full gate multiple times per task; the orchestrator re-verified every commit.
+
+Scope: add a short "Development workflow" section in `docs/development.md` with enforceable rules — (1) use worktrees ONLY for tasks with genuinely disjoint file scopes (core-only, tooling-only) and expect doc-hunk resolution at cherry-pick; default to sequential main-tree work for GUI/doc tasks; (2) focused tests during iteration, ONE full `just check` immediately before commit — the freshness marker already prevents a duplicate hook run; (3) orchestrator verification is `git status`/`git log`/artifact greps, and re-runs the gate only when a report is suspicious, never by default; (4) fold small bookkeeping (new task blocks, decision notes) into the owning task's commit instead of separate docs commits; (5) keep the build/CI unchanged — no new recipes, no workflow edits, no cache tricks.
+
+DoD: `docs/development.md` and `docs/tasks.md` updated, no code/CI changes, `just check` green, one commit, pushed.
+
+T29–T37 are recorded but not started. T29 and T35 are P1 (released-user-visible bugs) and precede T25–T28; T36/T37 are P2. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
 
 ## Done
 
@@ -612,3 +644,4 @@ T29–T34 are recorded but not started. They follow the already-queued T23–T28
 - T21: panel archive flow tests assert platform-shaped paths derived from `PathBuf::join` (CI run 48151935143 Windows mismatch evidence in its task block)
 - T10: as-is release (Linux v0.2.0 asset published and smoke-verified in CI and in the 7zfm-rust distrobox; Windows asset deferred to T28)
 - T23: view modes, toolbar toggles and column visibility (ten `gap → wired` rows with tagged kittest pins; see roadmap Done)
+- T24: keyboard navigation and selection bindings (seven rows wired/effect-pinned with tagged kittest and core pins; four unbindable keys stay decided gaps; see roadmap Done)

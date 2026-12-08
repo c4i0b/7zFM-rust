@@ -308,6 +308,15 @@ pub fn create_folder(path: &Path) -> io::Result<()> {
     fs::create_dir(path).map_err(|error| failure("create folder", path, error))
 }
 
+pub fn create_file(path: &Path) -> io::Result<()> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map(|_| ())
+        .map_err(|error| failure("create file", path, error))
+}
+
 pub fn file_info(path: &Path) -> io::Result<FileInfo> {
     let metadata = fs::metadata(path).map_err(|error| failure("read", path, error))?;
     let mut attributes = String::new();
