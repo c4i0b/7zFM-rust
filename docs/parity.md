@@ -1,22 +1,22 @@
 # Upstream parity assessment (live)
 
-<!-- parity-counts: applicable=229; catalogued=0; wired=93; effect-pinned=19; intentional-diff=7; gap=110; total=495 -->
+<!-- parity-counts: applicable=236; catalogued=0; wired=100; effect-pinned=19; intentional-diff=7; gap=110; total=502 -->
 
 This is the authoritative assessment of how closely this build matches the original 7zFM. It is derived from the pinned upstream source, not from resemblance or memory. Upstream: ip7z/7zip commit `d3296e39e1f1f92c7b41c0c3848e65640428d42d` (tag 26.06). Engine: 7zz 26.06, the version in the Containerfile ARG. The source of truth for each item is `parity/catalog.toml`; `docs/parity-checklist.md` is generated from it and checked in CI.
 
 ## Denominator and reading the numbers
 
-The catalog has **495 rows**, one per upstream item extracted from `resource.rc`, `resource.h`, the included dialog `.rc` files, `CPP/7zip/UI/FileManager` C++ sources, the toolbar/bitmap resources and `7zz -h`. **229 rows are applicable** to this build's Linux/CLI scope; this is the denominator for every percentage below. A row is `wired` when a command or widget exists, `effect-pinned` when a real integration test asserts the effect, `intentional-diff` when the deviation is decided and cited, and `gap` when no implementation exists. `wired` is an upper bound, never a pass: it says the surface exists, not that it behaves like upstream.
+The catalog has **502 rows**, one per upstream item extracted from `resource.rc`, `resource.h`, the included dialog `.rc` files, `CPP/7zip/UI/FileManager` C++ sources, the toolbar/bitmap resources and `7zz -h`, plus the statically enumerable panel-context-menu entries curated from those same sources. **236 rows are applicable** to this build's Linux/CLI scope; this is the denominator for every percentage below. A row is `wired` when a command or widget exists, `effect-pinned` when a real integration test asserts the effect, `intentional-diff` when the deviation is decided and cited, and `gap` when no implementation exists. `wired` is an upper bound, never a pass: it says the surface exists, not that it behaves like upstream.
 
 | Measure | Count | Denominator | Percentage |
 |---|---:|---:|---:|
-| Wired | 93 | 229 | 40.6% |
-| Effect-pinned | 19 | 229 | 8.3% |
-| Wired or effect-pinned (upper bound) | 112 | 229 | 48.9% |
-| Intentional difference | 7 | 229 | 3.1% |
-| Gap | 110 | 229 | 48.0% |
-| Catalogued but untriaged | 0 | 229 | 0.0% |
-| Not applicable (excluded from denominator) | 266 | 495 | — |
+| Wired | 100 | 236 | 42.4% |
+| Effect-pinned | 19 | 236 | 8.1% |
+| Wired or effect-pinned (upper bound) | 119 | 236 | 50.4% |
+| Intentional difference | 7 | 236 | 3.0% |
+| Gap | 110 | 236 | 46.6% |
+| Catalogued but untriaged | 0 | 236 | 0.0% |
+| Not applicable (excluded from denominator) | 266 | 502 | — |
 
 The 19 effect-pinned rows are split across dialogs (2), CLI commands (5) and CLI switches (12): the add/extract/list/test pipeline and the switch map, including password, overwrite, split, solid, level, method, threads, dictionary, `-spd` and `--`. They are effect-tested against 7zz 26.06 in the core integration suite; each cited test name carries the catalog row ID and CI checks the name against `cargo test -- --list`.
 
@@ -26,19 +26,19 @@ Weights are judgments about what matters for an exact replica of the file manage
 
 | Dimension | Weight | Was (estimate) | Measured now | Ceiling if wired rows are pinned | Evidence |
 |---|---:|---|---|---|---|
-| File-manager menus, keys and panel behavior | 35% | "~most browsing behavior replicated" | 18 wired of 77 applicable (23.4%); 58 gap, 1 intentional-diff | 23.4% | `resource.rc` menu tree, `PanelKey.cpp`, `MyLoadMenu.cpp`, `FM.cpp:129`; rows `M-*`, `K-*`, `CFG-*`; UI dispatch tests |
+| File-manager menus, keys, panel behavior and context menu | 35% | "~most browsing behavior replicated" | 25 wired of 87 applicable (28.7%); 60 gap, 2 intentional-diff | 28.7% | `resource.rc` menu tree, `PanelKey.cpp`, `MyLoadMenu.cpp`, `FM.cpp:129`, `PanelMenu.cpp:1083-1160`; rows `M-*`, `K-*`, `CFG-*`, `CTX-*`; UI dispatch tests |
 | Dialogs and their exact strings/order | 20% | "upstream-shaped dialogs replicated" | 5 wired + 2 effect-pinned of 21 (33.3%); 11 gap, 3 intentional-diff | 33.3% | dialog `.rc` includes in `resource.rc`, `PasswordDialog.cpp`, `OverwriteDialog.cpp`, `CopyDialog.cpp`; rows `D-*` |
 | Toolbar, bitmaps and spacing | 10% | "icons and order match" | 10 wired of 14 (71.4%); 4 gap | 71.4% | `App.cpp:185-197` button tables, `resource.rc` bitmaps; rows `TB-*`, `BM-*`, `CFG-TOOLBAR-SPACING` |
 | Strings and exact captions | 10% | "all labels translated through the table" | 56 wired of 65 (86.2%); 9 gap | 86.2% | `STRINGTABLE` in upstream `.rc` files, `sevenz-fm-core::i18n`; rows `S-*` |
 | Engine commands and switches | 20% | "add/extract/list/test switch map effect-tested" | 17 effect-pinned of 23 (73.9%); 5 gap, 1 intentional-diff | 73.9% | `7zz -h` 26.06, core integration suites; rows `CLI-*` |
 | Visual layout and icon metrics | 5% | "24x24 icons and order match" | numeric icon and `Rect` assertions pass; no image baseline and no Windows frame comparison | numeric only | `toolbar_renders_upstream_icons_for_add_extract_and_test_in_order_t11_bm_add2_t11_bm_extract2_t11_bm_test2`, `toolbar_button_rect_gaps_are_numeric_t11_tb_add_t11_tb_extract_t11_tb_test_t11_cfg_toolbar_spacing` |
 
-Weighted exact-replica estimate, using the measured column and treating `wired` as half credit because it lacks effect evidence (and the visual dimension as half credit because only numeric assertions exist): about **33%** of the intended target. Counting wiring as full credit raises that to about **47%**; both numbers use the same 229-item denominator. Neither is a claim of replication: the honest claim is 19 effect-pinned rows (8.3% of applicable), 93 wired rows (40.6%) and 110 gaps (48.0%).
+Weighted exact-replica estimate, using the measured column and treating `wired` as half credit because it lacks effect evidence (and the visual dimension as half credit because only numeric assertions exist): about **34%** of the intended target. Counting wiring as full credit raises that to about **52%**; both numbers use the same 236-item denominator. Neither is a claim of replication: the honest claim is 19 effect-pinned rows (8.1% of applicable), 100 wired rows (42.4%) and 110 gaps (46.6%).
 
 ## Owner-observed divergences, resolved
 
 - **Default panel count — now a match, not a divergence.** Upstream opens with **one** panel (`CPP/7zip/UI/FileManager/FM.cpp:129` sets `kNumDefaultPanels = 1`; `FM.cpp:315-326` applies the default when no saved window info exists and clamps an invalid saved count). T15 changed `App::empty` in `crates/sevenz-fm/src/lib.rs` to start one panel and pinned it with `fresh_app_starts_with_one_panel_t11_cfg_panel_default`; F9 still toggles to dual and back (`f9_toggles_between_dual_and_single_panel_t11_m_view_two_panels`). Row `CFG-PANEL-DEFAULT` moved from `gap` to `wired` with the owner decision in docs/decisions.md.
-- **Right-click context menu.** Upstream builds a panel popup in `PanelMenu.cpp:1083-1160` from the File menu via `MyLoadMenu.cpp::CFileMenu::Load` (588-739), plus 7-Zip verbs (`PanelMenu.cpp:824`) and Windows Shell verbs (`PanelMenu.cpp:743`). This build has no context menu. The statically enumerable part is the File menu; dynamic verbs depend on the Windows shell. Recorded as rows `CTX-*`, gaps and task T13.
+- **Right-click context menu — File subset now wired.** Upstream builds a panel popup in `PanelMenu.cpp:1083-1160` from the File menu via `MyLoadMenu.cpp::CFileMenu::Load` (588-739), plus 7-Zip verbs (`PanelMenu.cpp:824`) and Windows Shell verbs (`PanelMenu.cpp:743`). T13 wired Open, Open Inside, Copy To, Move To, Delete, Properties and Create Folder to their existing registry commands with kittest dispatch pins; upstream-only entries with no command here (View/Edit, Rename, CRC, Split/Combine, Comment, Create File, Link) are absent rather than disabled. 7-Zip verbs (`CTX-7Z`) and the column-header menu (`CTX-COLUMNS`) stay gaps: the former needs shell/registry state, the latter needs column-visibility state this build does not have. Shell verbs (`CTX-SHELL`) stay `intentional-diff`. The limitation is recorded in features.md.
 - **Toolbar icons and spacing.** Upstream bitmaps `Add2.bmp`, `Extract2.bmp`, `Test2.bmp` are 24x24 (BMP header) and the embedded RGBA assets here are 24x24 with a numeric pin. The difference is not bitmap size but metrics: upstream `App.cpp:226-249` loads bitmaps into a native image list with a magenta mask and lets the Windows toolbar size itself; this build uses `egui::Button::image_and_text` with egui's default spacing. Measured in the pinned container: 8 logical px between the Add/Extract and Extract/Test label rects, equal within 0.5 px. Recorded as `CFG-TOOLBAR-SPACING` and task T16.
 - **Missing menu items.** The upstream `IDM_MENU` tree has 83 menu rows; this build renders File/Edit/Tools only and the test `menu_bar_renders_the_file_menu_and_omits_menus_without_actions_t11_m_file_t11_m_edit_t11_m_tools` asserts View, Favorites and Help are absent. F2 rename, File > Split/Combine/Link/Comment/CRC/Diff, the View-mode and sort submenus, Options/Benchmark and Help are enumerated as rows with tasks T14/T17/T18.
 
@@ -61,3 +61,4 @@ The two previously open owner decisions were revisited with this comparison:
 
 - 2026-12-08 (commit 7df315b): first source-derived catalog, 495 rows / 229 applicable. Measured 19 effect-pinned (8.3%), 92 wired (40.2%), 111 gaps (48.5%), 7 intentional differences (3.1%). Replaced the pre-T11 prose estimates recorded in the "Was" column.
 - 2026-12-08 (T15): closed `CFG-PANEL-DEFAULT` by matching upstream's one-panel startup; 92→93 wired, 111→110 gaps, same 229-item denominator. The kittest pin names the upstream source line in the catalog decision.
+- 2026-12-08 (T13): wired seven statically enumerable panel-context-menu entries; seven new `CTX-*` rows carry `gap → wired` history with kittest dispatch pins and upstream source citations. Denominator 229→236, wired 93→100; the two dynamic rows stay gaps with the limitation cited.

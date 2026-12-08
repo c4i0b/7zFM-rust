@@ -356,11 +356,13 @@ DoD: a grep over all test names finds no task-label names that do not describe b
 
 ### T13: upstream panel context menu
 
-Status: open. Blocks: none. Gap cluster ranked 2 in docs/gaps.md (2 catalog rows).
+Status: done (File-menu subset wired, dynamic-verb limitation recorded; see roadmap Done). Blocks: none. Gap cluster ranked 1 in docs/gaps.md; seven new `CTX-*` rows moved `gap → wired`, the two dynamic rows remain gaps with citations.
 
 Wire a right-click menu on the panel list shaped on upstream `CPP/7zip/UI/FileManager/PanelMenu.cpp::CPanel::OnContextMenu` (1083-1160) and `MyLoadMenu.cpp::CFileMenu::Load` (588-739): the statically enumerable part is the File-menu subset (Open, Open Inside, View/Edit, Rename, Copy To, Move To, Delete, Properties, Create Folder, CRC entries where their commands exist), plus a columns submenu (`ShowColumnsContextMenu`). Dynamic Shell/7-Zip verbs are not statically enumerable and must stay an explicit limitation, not an invented menu.
 
 DoD: kittest pins that a right-click opens the menu, that every offered entry dispatches its existing registry command and that unsupported upstream-only entries are absent rather than dead; the dynamic-verb limitation is cited in features.md; no blocking work in render; real-7zz effects stay at their existing layer; `just check` green; one commit; roadmap/tasks/gaps updated; pushed.
+
+Landing note: the popup uses egui's `Popup::context_menu` on each panel row (no render-side state or blocking), and dispatches Open/Open Inside/Copy To/Move To/Delete/Properties/Create Folder for the clicked panel through the existing registry. Upstream-only items and the column-header menu are absent; `CTX-7Z` and `CTX-COLUMNS` stay `gap` with their dynamic limitations cited. The kittest suite pins rendering, every dispatch, absent entries, unchanged focus/selection on Escape, and that no file-dialog worker starts on right-click.
 
 ### T14: menu and accelerator parity
 

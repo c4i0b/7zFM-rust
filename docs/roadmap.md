@@ -49,6 +49,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - Windows runtime acceptance — the same `--smoke` runs the shipped `.exe` under a pinned dedicated wine container against the official 7z.exe from the Containerfile-pinned release, with `WINEPATH` exercising PATH-based binary resolution, bounded timeouts and an exact stdout/exit assertion; `ci.yml` is wired to run it on every PR/push against the uploaded Windows binary and `release.yml` gates publication on the packaged asset; the PowerShell parse error in the Windows engine setup is fixed with a static regression pin (T9d), remote confirmation that the artifact uploads and the CI smoke runs is pending the pushed run. GUI start under wine fails in winit's drag-drop registration before egui/wgpu renders; T9c decided GUI-under-wine out of scope for the as-is release (docs/decisions.md), so headless smoke stays the acceptance floor and is not a GUI parity claim
 - upstream parity audit — a source-derived catalog of 495 upstream items (229 applicable) pins 19 effects, 92 wired surfaces, 7 intentional differences and 111 gaps against ip7z/7zip 26.06; the generated checklist, stdlib generator/validator, blocking CI parity job, report-only monthly freshness job and the parity/gaps/attribution reports landed without feature work (docs/tasks.md T11)
 - default panel count (T15) — startup opens one panel as upstream (`CPP/7zip/UI/FileManager/FM.cpp:129`, applied at `FM.cpp:315-326`), F9 still toggles dual and back, kittest pins the default and the round trip, and `CFG-PANEL-DEFAULT` is `wired` with the owner decision cited
+- panel context menu (T13) — right-click on a panel row opens the upstream File-menu subset (Open, Open Inside, Copy To, Move To, Delete, Properties, Create Folder) built from `CPP/7zip/UI/FileManager/PanelMenu.cpp::OnContextMenu` (1083-1160) and `MyLoadMenu.cpp::CFileMenu::Load` (588-739); every entry dispatches its existing registry command for the clicked panel, upstream-only actions are absent rather than disabled, dismissal leaves focus/selection untouched and starts no worker in render, and the dynamic 7-Zip verbs plus column-header menu stay documented gaps (`CTX-7Z`, `CTX-COLUMNS`) with kittest dispatch pins in `crates/sevenz-fm/tests/ui.rs`
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -57,7 +58,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 ## Planned (in order, after hardening)
 
 1. T12: test-name cleanup (bookkeeping, owner follow-up)
-2. T13: upstream panel context menu; T14: menu and accelerator parity
+2. T14: menu and accelerator parity
 3. T16: dialog and toolbar detail parity; T18: engine command and switch surface; T17: settings and Messages pages
 4. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 

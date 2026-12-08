@@ -4024,3 +4024,176 @@ fn toolbar_and_file_menu_file_operations_dispatch_for_the_focused_panel_t11_tb_c
         Some(&Command::RequestCopy { panel: 0 })
     );
 }
+
+fn right_click_row(harness: &mut Harness<'static, App>, label: &str) {
+    harness.root().get_by_label(label).click_secondary();
+    harness.run();
+}
+
+fn click_context_entry(harness: &Harness<'static, App>, label: &str) {
+    harness
+        .root()
+        .query_all_by_label(label)
+        .last()
+        .unwrap_or_else(|| panic!("{label} is not in the context menu"))
+        .click();
+}
+
+fn context_menu_app() -> App {
+    let mut app = archive_panel_app();
+    app.panel_count = 1;
+    app
+}
+
+#[test]
+fn right_clicking_a_panel_row_opens_the_upstream_file_entries_t11_ctx_open_inside_t11_ctx_copy_to_t11_ctx_move_to_t11_ctx_delete_t11_ctx_properties_t11_ctx_create_folder()
+ {
+    let mut harness = state_harness(context_menu_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+
+    let labels = [
+        "Open",
+        "Open Inside",
+        "Copy To…",
+        "Move To…",
+        "Delete",
+        "Properties",
+        "Create Folder",
+    ];
+    let before: Vec<usize> = labels
+        .iter()
+        .map(|label| harness.root().query_all_by_label(label).count())
+        .collect();
+
+    right_click_row(&mut harness, "arc.7z");
+
+    let root = harness.root();
+    for (label, count) in labels.iter().zip(before) {
+        assert_eq!(
+            root.query_all_by_label(label).count(),
+            count + 1,
+            "{label} must be offered exactly once in the context menu"
+        );
+    }
+    for label in [
+        "View",
+        "Rename",
+        "CRC-32",
+        "Split file...",
+        "Create File",
+        "Columns",
+        "System",
+    ] {
+        assert!(
+            root.query_by_label(label).is_none(),
+            "{label} has no command here and must not be offered"
+        );
+    }
+}
+
+#[test]
+fn context_menu_open_navigates_a_directory_in_the_clicked_panel_t11_ctx_open() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+
+    right_click_row(&mut harness, "sub");
+    click_context_entry(&harness, "Open");
+    harness.run();
+
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root/sub".to_owned(),
+        })
+    );
+    assert_eq!(harness.state().focused_panel, 0);
+}
+
+#[test]
+fn context_menu_open_inside_mounts_an_archive_in_the_clicked_panel_t11_ctx_open_inside() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+
+    right_click_row(&mut harness, "arc.7z");
+    click_context_entry(&harness, "Open Inside");
+    harness.run();
+
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenPanelEntry {
+            panel: 0,
+            name: "arc.7z".to_owned(),
+        })
+    );
+    assert_eq!(harness.state().focused_panel, 0);
+}
+
+#[test]
+fn context_menu_file_operations_dispatch_for_the_right_clicked_panel_t11_ctx_copy_to_t11_ctx_move_to_t11_ctx_delete_t11_ctx_properties_t11_ctx_create_folder()
+ {
+    for (label, expected) in [
+        ("Copy To…", Command::RequestCopy { panel: 1 }),
+        ("Move To…", Command::RequestMove { panel: 1 }),
+        ("Delete", Command::RequestDelete { panel: 1 }),
+        ("Properties", Command::ShowInfo { panel: 1 }),
+        ("Create Folder", Command::OpenNewFolder { panel: 1 }),
+    ] {
+        let mut harness = state_harness(archive_panel_app());
+        harness.run();
+        wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
+        assert_eq!(harness.state().focused_panel, 0);
+
+        right_click_row(&mut harness, "gamma.txt");
+        click_context_entry(&harness, label);
+        harness.run();
+
+        assert_eq!(harness.state().last_command(), Some(&expected), "{label}");
+        assert_eq!(harness.state().focused_panel, 1, "{label}");
+    }
+}
+
+#[test]
+fn dismissing_the_context_menu_keeps_focus_selection_and_no_command() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let mut app = archive_panel_app();
+    app.dialogs = Arc::new(move |_kind| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        None
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().panels[0]
+        .selection
+        .selected
+        .insert("alpha.txt".to_owned());
+    harness
+        .state_mut()
+        .dispatch(Command::FocusPanel { panel: 1 });
+    let before = harness.state().last_command().cloned();
+
+    right_click_row(&mut harness, "readme.txt");
+    assert!(
+        harness.root().query_by_label("Create Folder").is_some(),
+        "the menu should be open before dismissal"
+    );
+    press_key(&mut harness, egui::Key::Escape);
+
+    assert!(
+        harness.root().query_by_label("Create Folder").is_none(),
+        "Escape should dismiss the menu"
+    );
+    assert_eq!(harness.state().focused_panel, 1);
+    assert_eq!(
+        harness.state().panels[0].selection.selected.len(),
+        1,
+        "right-click must not change the selection"
+    );
+    assert_eq!(harness.state().last_command(), before.as_ref());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}

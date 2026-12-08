@@ -215,7 +215,9 @@ pub fn show(
                                         size: None,
                                         modified: None,
                                     };
-                                    for entry in std::iter::once(parent).chain(panel.rows()) {
+                                    let rows: Vec<FsEntry> =
+                                        std::iter::once(parent).chain(panel.rows()).collect();
+                                    for entry in &rows {
                                         let selected =
                                             panel.selection.selected.contains(&entry.name);
                                         let response = ui.add(
@@ -259,6 +261,9 @@ pub fn show(
                                             entry.modified.map(format_modified).unwrap_or_default(),
                                         );
                                         ui.end_row();
+                                        show_context_menu(
+                                            ui, &response, panel, index, entry, commands, locale,
+                                        );
                                     }
                                 });
                         });
@@ -266,6 +271,76 @@ pub fn show(
             });
         },
     );
+}
+
+fn show_context_menu(
+    ui: &mut egui::Ui,
+    response: &egui::Response,
+    panel: &Panel,
+    index: usize,
+    entry: &FsEntry,
+    commands: &mut Vec<Command>,
+    locale: Locale,
+) {
+    egui::Popup::context_menu(response)
+        .id(ui.scope_id().with(egui::IdSalt::new((index, &entry.name))))
+        .show(|ui| {
+            let open = if entry.name == PARENT_NAME {
+                parent_path(&panel.path).map(|path| Command::NavigatePanel { panel: index, path })
+            } else if entry.is_dir {
+                Some(Command::NavigatePanel {
+                    panel: index,
+                    path: child_path(&panel.path, &entry.name),
+                })
+            } else if sevenz_fm_core::is_archive_candidate(&entry.name) {
+                Some(Command::OpenPanelEntry {
+                    panel: index,
+                    name: entry.name.clone(),
+                })
+            } else {
+                None
+            };
+            if let Some(command) = open
+                && ui.button(Str::MenuOpen.text(locale)).clicked()
+            {
+                commands.push(command);
+            }
+            if sevenz_fm_core::is_archive_candidate(&entry.name)
+                && ui.button(Str::MenuOpenInside.text(locale)).clicked()
+            {
+                commands.push(Command::OpenPanelEntry {
+                    panel: index,
+                    name: entry.name.clone(),
+                });
+            }
+            ui.separator();
+            for (label, command) in [
+                (
+                    Str::MenuCopyTo.text(locale),
+                    Command::RequestCopy { panel: index },
+                ),
+                (
+                    Str::MenuMoveTo.text(locale),
+                    Command::RequestMove { panel: index },
+                ),
+                (
+                    Str::MenuDelete.text(locale),
+                    Command::RequestDelete { panel: index },
+                ),
+                (
+                    Str::MenuProperties.text(locale),
+                    Command::ShowInfo { panel: index },
+                ),
+                (
+                    Str::CreateFolder.text(locale),
+                    Command::OpenNewFolder { panel: index },
+                ),
+            ] {
+                if ui.button(label).clicked() {
+                    commands.push(command);
+                }
+            }
+        });
 }
 
 fn show_tree(
