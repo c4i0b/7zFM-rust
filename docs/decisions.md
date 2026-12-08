@@ -95,6 +95,12 @@ Upstream's panel opens an archive inside the panel (`CPP/7zip/UI/FileManager/Pan
 ## T15: default panel count
 
 Owner decision (2026-12-08): **match upstream with one panel on startup**, recorded as an intentional match, not a deviation. Upstream `CPP/7zip/UI/FileManager/FM.cpp:129` sets `kNumDefaultPanels = 1`; `FM.cpp:315-326` applies it when no saved window info exists and clamps an invalid saved count. This build had started two panels since T4. `App::empty` now starts one; F9 still toggles to two and back via `Command::TogglePanels` (upstream `PanelKey.cpp:78` and `App.cpp::SwitchOnOffOnePanel`, menu item `resource.rc:109`). The kittest pin is `fresh_app_starts_with_one_panel_t11_cfg_panel_default`; catalog row `CFG-PANEL-DEFAULT` moved from `gap` to `wired` with this decision cited.
+## T17: Options pages and the Messages trigger
+
+Decision (2026-12-08): offer the upstream Folders, Settings and Language child pages in Options and record the remaining pages as decided gaps. Upstream puts System, Menu, Folders, Edit, Settings and Language in one property sheet (`CPP/7zip/UI/FileManager/OptionsDialog.cpp:44-52`), but System and Menu only read and write Windows registry/shell state (`SystemPage.cpp:156-224`, `MenuPage.cpp:132-183`) and Edit configures external executables (`EditPage2.rc:3-13`). On Linux those pages would be dead, so they are absent with citations in docs/gaps.md. Folders, Settings and Language have expressible effects here: the working folder feeds nested-mount temp paths (`FoldersPage.cpp:63-85`), view toggles change panel rendering (`SettingsPage.cpp:130-141`) and the Language page switches the session's compiled tables. Upstream's external `Lang/*.txt` files (`LangPage.cpp:82-119`) stay a documented deviation; Tools > Language remains a distinct session switch.
+
+Upstream opens the numbered Messages dialog from the drag-and-drop COM message collection (`PanelDrag.cpp:1786-1790`). This build opens the same dialog from Tools over the error text collected from real operations; the trigger is an extension, the caption, Close button and `Message` column are upstream's (`MessagesDialog.rc:7-13`, `MessagesDialog.cpp:17-24,40-52`), and no message content is invented.
+
 ## T9c decision: GUI startup under wine (2026-12-08)
 
 Decision: GUI startup and rendering under wine are **out of scope** for the as-is release. The Windows acceptance floor is the headless `--smoke`, not a GUI frame.

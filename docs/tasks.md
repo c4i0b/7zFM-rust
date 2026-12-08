@@ -408,11 +408,13 @@ Landing note: `D-ABOUTDIALOG`, `D-LISTVIEWDIALOG`, `BM-COPY2`, `BM-MOVE2`, `BM-D
 
 ### T17: settings and Messages pages
 
-Status: open. Blocks: none. Gap cluster ranked 6 in docs/gaps.md (8 catalog rows).
+Status: done (6 rows `gap → wired`, 2 rows decided with citations; see roadmap Done). Blocks: none. Gap cluster ranked 4 in docs/gaps.md (8 catalog rows).
 
 Implement the upstream Options entry and its system/folders/edit/menu/view pages (`MenuPage.rc`, `SystemPage.rc`, `FoldersPage.rc`, `SettingsPage.rc`, `EditPage.rc`, `LangPage.rc`) and the Messages dialog (`MessagesDialog.rc`), or record an explicit decision for each page that has no meaning on Linux. This build's session-only Tools > Language entry stays distinct from upstream's external `Lang/` files.
 
 DoD: every offered page has a cited upstream source and a kittest pin for open/close and persistence where applicable; remaining pages carry decisions in gaps.md; `just check` green; one commit; roadmap/tasks/gaps updated; pushed.
+
+Landing note: `M-OPTIONS`, `S-OPTIONS`, `D-FOLDERSPAGE`, `D-SETTINGSPAGE`, `D-LANGPAGE` and `D-MESSAGESDIALOG` moved to `wired` with kittest pins in `crates/sevenz-fm/tests/ui.rs`. Options follows `OptionsDialog.cpp:31-64` and the child-page resources `FoldersPage.rc:7-8`, `FoldersPage2.rc:1-10`, `SettingsPage.rc:7-8`, `SettingsPage2.rc:8-15` and `LangPage.rc:9-15`; its upstream-exact captions are "Options", "Folders", "Settings", "Language" and "Language:". The working folder persists for the session and reaches `MountRequest.temp_base`, view toggles change the panel, and the Language page switches the compiled tables while Tools > Language stays distinct. The Messages window follows `MessagesDialog.rc:7-13` and `MessagesDialog.cpp:17-24,40-52` and shows the error text of a real failed operation. `D-MENUPAGE` and `D-SYSTEMPAGE` stay decided gaps for Windows registry/shell state (`MenuPage.cpp:132-183`, `SystemPage.cpp:156-224`), `D-EDITPAGE` keeps T16's external-tool decision, and `M-DIFF`/`M-TEMP-DIR` gained citations in docs/gaps.md.
 
 ### T18: engine command and switch surface
 

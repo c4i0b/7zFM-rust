@@ -9,12 +9,34 @@ pub enum DialogKind {
     AddFiles,
     AddFolder,
     CopyDestination,
+    OptionsWorkFolder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewMode {
     Details,
     List,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionsPage {
+    Folders,
+    Settings,
+    Language,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkFolderMode {
+    SystemTemp,
+    Current,
+    Specified,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewOption {
+    ShowDots,
+    ShowGrid,
+    SingleClick,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,4 +190,21 @@ pub enum Command {
         delta: isize,
         shift: bool,
     },
+    OpenOptions,
+    CloseOptions,
+    SelectOptionsPage {
+        page: OptionsPage,
+    },
+    SetWorkFolderMode {
+        mode: WorkFolderMode,
+    },
+    SetWorkFolderPath {
+        path: String,
+    },
+    SetViewOption {
+        option: ViewOption,
+        enabled: bool,
+    },
+    ShowMessages,
+    CloseMessages,
 }

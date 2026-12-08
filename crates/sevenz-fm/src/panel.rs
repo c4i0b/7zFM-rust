@@ -10,7 +10,7 @@ use std::sync::{Arc, mpsc};
 use std::time::UNIX_EPOCH;
 
 use crate::command::{Command, ViewMode};
-use crate::{Locale, MountOutcome, MountRequest, Str};
+use crate::{Locale, MountOutcome, MountRequest, Str, ViewOptions};
 
 pub type FsListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 pub type FlatListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
@@ -163,6 +163,7 @@ pub fn show(
     focused: bool,
     commands: &mut Vec<Command>,
     locale: Locale,
+    options: &ViewOptions,
 ) {
     ui.scope_builder(
         egui::UiBuilder::new().scope_id(egui::Id::unique(format!("panel-{index}"))),
@@ -211,7 +212,7 @@ pub fn show(
                         .show(ui, |ui| {
                             let details = panel.view_mode == ViewMode::Details;
                             egui::Grid::new(format!("panel-grid-{index}"))
-                                .striped(true)
+                                .striped(options.show_grid)
                                 .num_columns(if details { 3 } else { 1 })
                                 .show(ui, |ui| {
                                     if details {
@@ -232,8 +233,11 @@ pub fn show(
                                         size: None,
                                         modified: None,
                                     };
-                                    let rows: Vec<FsEntry> =
-                                        std::iter::once(parent).chain(panel.rows()).collect();
+                                    let rows: Vec<FsEntry> = if options.show_dots {
+                                        std::iter::once(parent).chain(panel.rows()).collect()
+                                    } else {
+                                        panel.rows()
+                                    };
                                     for entry in &rows {
                                         let selected =
                                             panel.selection.selected.contains(&entry.name);
@@ -248,28 +252,20 @@ pub fn show(
                                                 ctrl: modifiers.ctrl,
                                                 shift: modifiers.shift,
                                             });
-                                        }
-                                        if response.double_clicked() {
-                                            if entry.is_dir || entry.name == PARENT_NAME {
-                                                let path = if entry.name == PARENT_NAME {
-                                                    parent_path(&panel.path)
-                                                } else {
-                                                    Some(child_path(&panel.path, &entry.name))
-                                                };
-                                                if let Some(path) = path {
-                                                    commands.push(Command::NavigatePanel {
-                                                        panel: index,
-                                                        path,
-                                                    });
-                                                }
-                                            } else if sevenz_fm_core::is_archive_candidate(
-                                                &entry.name,
-                                            ) {
-                                                commands.push(Command::OpenPanelEntry {
-                                                    panel: index,
-                                                    name: entry.name.clone(),
-                                                });
+                                            if options.single_click
+                                                && !modifiers.ctrl
+                                                && !modifiers.shift
+                                                && let Some(command) =
+                                                    open_entry_command(index, &panel.path, entry)
+                                            {
+                                                commands.push(command);
                                             }
+                                        }
+                                        if response.double_clicked()
+                                            && let Some(command) =
+                                                open_entry_command(index, &panel.path, entry)
+                                        {
+                                            commands.push(command);
                                         }
                                         if details {
                                             ui.label(
@@ -296,6 +292,24 @@ pub fn show(
             });
         },
     );
+}
+
+fn open_entry_command(index: usize, path: &str, entry: &FsEntry) -> Option<Command> {
+    if entry.is_dir || entry.name == PARENT_NAME {
+        let target = if entry.name == PARENT_NAME {
+            parent_path(path)
+        } else {
+            Some(child_path(path, &entry.name))
+        };
+        target.map(|path| Command::NavigatePanel { panel: index, path })
+    } else if sevenz_fm_core::is_archive_candidate(&entry.name) {
+        Some(Command::OpenPanelEntry {
+            panel: index,
+            name: entry.name.clone(),
+        })
+    } else {
+        None
+    }
 }
 
 fn show_context_menu(

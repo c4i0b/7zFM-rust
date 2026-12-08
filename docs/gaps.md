@@ -1,6 +1,6 @@
 # Parity gaps (live)
 
-Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **236 items, 54 gaps (22.9%)** plus 13 cited intentional differences (5.5%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test. T16 wired eight of the sixteen rows in cluster 3 and recorded citations for the other eight.
+Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **236 items, 48 gaps (20.3%)** plus 13 cited intentional differences (5.5%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test. T16 wired eight of the sixteen rows in cluster 3 and recorded citations for the other eight; T17 wired six of the eight rows in cluster 4 and recorded citations for the other two.
 
 ## Ranked work
 
@@ -9,12 +9,21 @@ Ranked work list derived from `parity/catalog.toml`; every applicable row whose 
 | 1 | Panel context menu: dynamic verbs and columns only | 2 | `PanelMenu.cpp:743,824,1087`; `PanelItems.cpp:1396-1413` | panel list widget, command dispatch | — | T13 (File subset wired; no task for the dynamic remainder) |
 | 2 | Remaining menus, accelerators and panel keys | 36 | `resource.rc` `IDM_MENU` tree, `resource.h`, `PanelKey.cpp`, `MyLoadMenu.cpp`; rows `M-*`, `K-*`, `A-*` | menu bar, keyboard bindings | 8 h | T14 (24 rows wired; the rest have decisions below) |
 | 3 | Missing dialogs and toolbar detail | 8 remaining | dialog `.rc` includes in `resource.rc`, `App.cpp:185-249`, bitmap headers; rows `D-*`, `BM-*`, `CFG-TOOLBAR-SPACING` | dialogs, toolbar | 4 h | T16 (8 wired; the other 8 decided below) |
-| 4 | Settings, Messages and Options pages | 8 | `resource.rc` includes `MenuPage.rc`, `SystemPage.rc`, `FoldersPage.rc`, `SettingsPage.rc`, `MessagesDialog.rc`; rows `D-*`, `M-OPTIONS` | settings surface, messages | 16 h | T17 |
+| 4 | Settings, Messages and Options pages | 2 decided (6 wired) | `resource.rc` includes `MenuPage.rc`, `SystemPage.rc`, `FoldersPage.rc`, `SettingsPage.rc`, `MessagesDialog.rc`; rows `D-*`, `M-OPTIONS` | settings surface, messages | — | T17 (6 wired; 2 decided below) |
 | 5 | Task-label names in tests (bookkeeping, owner follow-up) | — | `#[test]` names carrying `t11` tags added by the parity catalog, plus other unclear names | test names only | 2 h | T12 |
 
 Estimates are rough engineering hours including tests and docs, not commitments. Each cluster's DoD is in the named task block in `docs/tasks.md`. The parity catalog cites the task for every individual row; `just parity` rejects a terminal row without a decision pointer. The former rank 1 gap (`CFG-PANEL-DEFAULT`) closed in T15: this build now starts with one panel as upstream does (`CPP/7zip/UI/FileManager/FM.cpp:129`, applied at `FM.cpp:315-326`), with the kittest pin and owner decision recorded in the catalog row and docs/decisions.md. T13 closed the statically enumerable context-menu cluster with seven `CTX-*` rows; row 1 now records only the two dynamic remainder rows, which are limitations rather than implementation work: 7-Zip verbs depend on selected files and registry state, and the column-header menu needs visibility state this build does not have.
 
 ## T14 decisions for the remaining rows
+
+### T17 decisions for the settings pages
+
+- **System** (`D-SYSTEMPAGE`): `SystemPage.rc:7-16` and `SystemPage.cpp:156-224` read and change Windows file associations through Shell/registry APIs (`HKEY_CLASSES_ROOT`, `ExtractIconExW`). Linux has no equivalent association store, so the page is absent rather than a dead placeholder.
+- **Menu** (`D-MENUPAGE`): `MenuPage.rc:7-8` and `MenuPage2.rc:9-21` configure the Windows Explorer shell context menu through `7-zip.dll`/`7-zip32.dll` and registry flags (`MenuPage.cpp:132-183`). The registry-backed handlers and the zone stream have no Linux counterpart, so the page is absent.
+- **Edit** (`D-EDITPAGE`): recorded in T16 below — external viewer/editor/diff executables (`EditPage2.rc:3-13`, `EditPage.cpp:39-54`) have no 7zz verb and F3/F4 are a cited intentional difference.
+- **Diff** (`M-DIFF`): `MyLoadMenu.cpp:775` calls `CApp::DiffFiles`, which launches the external tool configured on the Edit page; 7zz 26.06 has no diff verb, so the menu entry is absent.
+- **Delete Temporary Files** (`M-TEMP-DIR`): `MyLoadMenu.cpp:931-940` opens the Win32 `MyBrowseForTempFolder` dialog. Here the temporary working folder is the Folders child page of Options (`FoldersPage2.rc:4-9`), persisted for the session and applied to nested-mount temp paths, so no separate Tools verb is offered.
+- **Messages trigger** (`D-MESSAGESDIALOG`): upstream opens the numbered message list from the drag-and-drop COM message collection (`PanelDrag.cpp:1786-1790`). This build opens it from Tools with the error text of real operations collected from the existing error banner; the caption, Close button and numbered `Message` column follow `MessagesDialog.rc:7-13` and `MessagesDialog.cpp:17-24,40-52`. The Tools entry is a documented extension, not an invented message.
 
 ### Raw-file Split is not a 7zz verb
 
@@ -22,7 +31,7 @@ Estimates are rough engineering hours including tests and docs, not commitments.
 
 ### Unbound menu entries
 
-`M-CLOSE` (`resource.rc:78`, `IDCLOSE`) is a window-manager close with no GUI command seam; `M-CREATE-FILE` (`resource.rc:73`, `PanelKey.cpp:196`) creates an empty file through in-process shell APIs; `M-HELP-CONTENTS` and both F1 keys call `ShowHelpWindow(kFMHelpTopic)` (`MyLoadMenu.cpp:921`, `PanelKey.cpp:99,257`) but no upstream help topic ships here; `M-OPEN-INSIDE-ONE`/`M-OPEN-INSIDE-PARSER` call `OpenItemInside(L"*"/L"#")` (`MyLoadMenu.cpp:757-758`) with no wildcard mount command; `M-OPEN-OUTSIDE` calls the Windows shell (`MyLoadMenu.cpp:755`, `App.cpp::OpenItemOutside`). Comment and Diff stay T17/T18b work; Link is a decided Windows-only gap below. None is rendered as a dead item.
+`M-CLOSE` (`resource.rc:78`, `IDCLOSE`) is a window-manager close with no GUI command seam; `M-CREATE-FILE` (`resource.rc:73`, `PanelKey.cpp:196`) creates an empty file through in-process shell APIs; `M-HELP-CONTENTS` and both F1 keys call `ShowHelpWindow(kFMHelpTopic)` (`MyLoadMenu.cpp:921`, `PanelKey.cpp:99,257`) but no upstream help topic ships here; `M-OPEN-INSIDE-ONE`/`M-OPEN-INSIDE-PARSER` call `OpenItemInside(L"*"/L"#")` (`MyLoadMenu.cpp:757-758`) with no wildcard mount command; `M-OPEN-OUTSIDE` calls the Windows shell (`MyLoadMenu.cpp:755`, `App.cpp::OpenItemOutside`). Comment stays T18b work, Diff is decided below, and Link is a decided Windows-only gap below. None is rendered as a dead item.
 
 ### View options without a command
 

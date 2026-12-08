@@ -41,6 +41,7 @@ fn is_intentionally_identical(locale: Locale, key: Str) -> bool {
             | Str::AboutDate
             | Str::AboutCopyright
             | Str::AboutHomepage
+            | Str::BrowseEllipsis
     ) {
         return true;
     }
@@ -51,7 +52,10 @@ fn is_intentionally_identical(locale: Locale, key: Str) -> bool {
             key,
             Str::ColumnName | Str::RowName | Str::FormatLabel | Str::LevelLabel | Str::Threads
         ),
-        Locale::Fr => matches!(key, Str::LevelMaximum | Str::RowType),
+        Locale::Fr => matches!(
+            key,
+            Str::LevelMaximum | Str::RowType | Str::Options | Str::MenuOptions | Str::MessageColumn
+        ),
         Locale::En | Locale::Ru | Locale::ZhCn => false,
     }
 }

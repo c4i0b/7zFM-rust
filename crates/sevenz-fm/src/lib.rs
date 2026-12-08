@@ -14,7 +14,7 @@ use std::time::Duration;
 mod command;
 mod panel;
 
-pub use command::{Command, DialogKind, ViewMode};
+pub use command::{Command, DialogKind, OptionsPage, ViewMode, ViewOption, WorkFolderMode};
 pub use panel::{FlatListerProvider, FsListerProvider, Panel};
 pub use sevenz_fm_core::{
     ConflictInfo, FileInfo, FileOverwrite, FsEntry, Locale, SortKey, SortState, Str,
@@ -286,6 +286,7 @@ pub struct MountRequest {
     pub inner: String,
     pub password: Option<String>,
     pub nested: Option<NestedSource>,
+    pub temp_base: Option<String>,
 }
 
 impl fmt::Debug for MountRequest {
@@ -296,6 +297,7 @@ impl fmt::Debug for MountRequest {
             .field("inner", &self.inner)
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
             .field("nested", &self.nested)
+            .field("temp_base", &self.temp_base)
             .finish()
     }
 }
@@ -356,7 +358,8 @@ fn real_dialogs() -> DialogsProvider {
         DialogKind::ExtractDestination
         | DialogKind::PanelExtractDestination
         | DialogKind::AddFolder
-        | DialogKind::CopyDestination => rfd::FileDialog::new().pick_folder().map(|p| vec![p]),
+        | DialogKind::CopyDestination
+        | DialogKind::OptionsWorkFolder => rfd::FileDialog::new().pick_folder().map(|p| vec![p]),
         DialogKind::AddArchivePath => rfd::FileDialog::new()
             .set_file_name("archive.7z")
             .save_file()
@@ -383,7 +386,16 @@ fn real_mount() -> MountProvider {
         let (source, temp_dir) = match &request.nested {
             None => (PathBuf::from(&request.source), None),
             Some(nested) => {
-                let dir = unique_mount_dir();
+                let dir = request
+                    .temp_base
+                    .as_deref()
+                    .map_or_else(unique_mount_dir, |base| {
+                        PathBuf::from(base).join(format!(
+                            "7zfm-rust-mount-{}-{sequence}",
+                            std::process::id(),
+                            sequence = MOUNT_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+                        ))
+                    });
                 std::fs::create_dir_all(&dir)?;
                 let extracted = sevenz_fm_core::mount_join(&dir, &nested.entry);
                 if let Err(error) = sevenz_fm_core::extract(&sevenz_fm_core::ExtractOptions {
@@ -948,6 +960,63 @@ impl AddDialog {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkFolder {
+    pub mode: WorkFolderMode,
+    pub path: String,
+}
+
+impl Default for WorkFolder {
+    fn default() -> Self {
+        Self {
+            mode: WorkFolderMode::SystemTemp,
+            path: String::new(),
+        }
+    }
+}
+
+impl WorkFolder {
+    fn temp_base(&self, current: &str) -> Option<String> {
+        match self.mode {
+            WorkFolderMode::SystemTemp => None,
+            WorkFolderMode::Current => Some(current.to_owned()),
+            WorkFolderMode::Specified => Some(self.path.clone()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ViewOptions {
+    pub show_dots: bool,
+    pub show_grid: bool,
+    pub single_click: bool,
+}
+
+impl Default for ViewOptions {
+    fn default() -> Self {
+        Self {
+            show_dots: true,
+            show_grid: true,
+            single_click: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OptionsDialog {
+    pub open: bool,
+    pub page: OptionsPage,
+}
+
+impl Default for OptionsDialog {
+    fn default() -> Self {
+        Self {
+            open: false,
+            page: OptionsPage::Folders,
+        }
+    }
+}
+
 pub struct App {
     archive: Option<String>,
     pub entries: Vec<Entry>,
@@ -970,6 +1039,11 @@ pub struct App {
     pub history_open: bool,
     pub favorites: Vec<String>,
     pub about_open: bool,
+    pub options: OptionsDialog,
+    pub work_folder: WorkFolder,
+    pub view_options: ViewOptions,
+    pub messages: Vec<String>,
+    pub messages_open: bool,
     pub dialog_pending: Option<DialogKind>,
     pub dialogs: DialogsProvider,
     pub lister: ListerProvider,
@@ -1029,6 +1103,11 @@ impl App {
             history_open: false,
             favorites: Vec::new(),
             about_open: false,
+            options: OptionsDialog::default(),
+            work_folder: WorkFolder::default(),
+            view_options: ViewOptions::default(),
+            messages: Vec::new(),
+            messages_open: false,
             dialog_pending: None,
             dialogs: real_dialogs(),
             lister: real_lister(),
@@ -1236,6 +1315,26 @@ impl App {
             Command::SubmitSelection => self.submit_selection(),
             Command::CancelSelection => self.selection_dialog = SelectionDialog::default(),
             Command::SelectByType { panel, select } => self.select_by_type_panel(panel, select),
+            Command::OpenOptions => self.options.open = true,
+            Command::CloseOptions => self.options.open = false,
+            Command::SelectOptionsPage { page } => self.options.page = page,
+            Command::SetWorkFolderMode { mode } => {
+                self.work_folder.mode = mode;
+                if mode == WorkFolderMode::Specified && self.work_folder.path.is_empty() {
+                    self.work_folder.path = self.panels[self.focused_panel].path.clone();
+                }
+            }
+            Command::SetWorkFolderPath { path } => {
+                self.work_folder.path = path;
+                self.work_folder.mode = WorkFolderMode::Specified;
+            }
+            Command::SetViewOption { option, enabled } => match option {
+                ViewOption::ShowDots => self.view_options.show_dots = enabled,
+                ViewOption::ShowGrid => self.view_options.show_grid = enabled,
+                ViewOption::SingleClick => self.view_options.single_click = enabled,
+            },
+            Command::ShowMessages => self.messages_open = true,
+            Command::CloseMessages => self.messages_open = false,
             Command::MovePanelFocus {
                 panel,
                 delta,
@@ -1302,6 +1401,7 @@ impl App {
                     inner,
                     password: None,
                     nested: None,
+                    temp_base: None,
                 },
             );
             return;
@@ -1365,6 +1465,7 @@ impl App {
                     entry,
                     parent_password: password,
                 }),
+                temp_base: None,
             }
         } else {
             let path = sevenz_fm_core::child_path(&self.panels[index].path, name);
@@ -1374,12 +1475,14 @@ impl App {
                 inner: String::new(),
                 password: None,
                 nested: None,
+                temp_base: None,
             }
         };
         self.mount_panel_archive(index, request);
     }
 
-    fn mount_panel_archive(&mut self, index: usize, request: MountRequest) {
+    fn mount_panel_archive(&mut self, index: usize, mut request: MountRequest) {
+        request.temp_base = self.work_folder.temp_base(&self.panels[index].path);
         if self.panels[index].list_rx.is_some() {
             self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
             return;
@@ -2583,6 +2686,9 @@ impl App {
                     DialogKind::CopyDestination => Command::SetCopyDestination {
                         path: picked[0].clone(),
                     },
+                    DialogKind::OptionsWorkFolder => Command::SetWorkFolderPath {
+                        path: picked[0].clone(),
+                    },
                 };
                 self.dispatch(command);
             }
@@ -3414,6 +3520,169 @@ impl App {
         }
     }
 
+    fn render_options(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.options.open {
+            return;
+        }
+        let mut open = true;
+        let mut close = false;
+        let mut page = None;
+        let mut work_mode = None;
+        let mut work_path = self.work_folder.path.clone();
+        let mut browse = false;
+        let mut dots = self.view_options.show_dots;
+        let mut grid = self.view_options.show_grid;
+        let mut single_click = self.view_options.single_click;
+        let mut language = None;
+        let mode = self.work_folder.mode;
+        let current_page = self.options.page;
+        egui::Window::new(Str::Options.text(locale))
+            .open(&mut open)
+            .default_width(360.0)
+            .min_width(360.0)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    for (candidate, caption) in [
+                        (OptionsPage::Folders, Str::PageFolders.text(locale)),
+                        (OptionsPage::Settings, Str::PageSettings.text(locale)),
+                        (OptionsPage::Language, Str::LanguageLabel.text(locale)),
+                    ] {
+                        let response =
+                            ui.add(egui::Button::new(caption).selected(current_page == candidate));
+                        if response.clicked() {
+                            page = Some(candidate);
+                        }
+                    }
+                });
+                ui.separator();
+                match current_page {
+                    OptionsPage::Folders => {
+                        ui.label(Str::WorkFolderLabel.text(locale));
+                        for (candidate, caption) in [
+                            (WorkFolderMode::SystemTemp, Str::WorkSystemTemp.text(locale)),
+                            (WorkFolderMode::Current, Str::WorkCurrent.text(locale)),
+                            (WorkFolderMode::Specified, Str::WorkSpecified.text(locale)),
+                        ] {
+                            if ui
+                                .add(egui::RadioButton::new(mode == candidate, caption))
+                                .clicked()
+                            {
+                                work_mode = Some(candidate);
+                            }
+                        }
+                        ui.horizontal(|ui| {
+                            ui.add_enabled(
+                                mode == WorkFolderMode::Specified,
+                                egui::TextEdit::singleline(&mut work_path)
+                                    .hint_text(Str::PathHint.text(locale))
+                                    .desired_width(220.0),
+                            );
+                            if ui.button(Str::BrowseEllipsis.text(locale)).clicked() {
+                                browse = true;
+                            }
+                        });
+                    }
+                    OptionsPage::Settings => {
+                        ui.checkbox(&mut dots, Str::ShowDotsLabel.text(locale));
+                        ui.checkbox(&mut grid, Str::ShowGridLabel.text(locale));
+                        ui.checkbox(&mut single_click, Str::SingleClickLabel.text(locale));
+                    }
+                    OptionsPage::Language => {
+                        ui.label(Str::LanguageFieldLabel.text(locale));
+                        for available in Locale::ALL {
+                            if ui.button(language_name(available).text(locale)).clicked() {
+                                language = Some(available);
+                            }
+                        }
+                    }
+                }
+                ui.separator();
+                if ui.button(Str::Close.text(locale)).clicked() {
+                    close = true;
+                }
+            });
+        if let Some(page) = page {
+            self.dispatch(Command::SelectOptionsPage { page });
+        }
+        if let Some(mode) = work_mode {
+            self.dispatch(Command::SetWorkFolderMode { mode });
+        }
+        if mode == WorkFolderMode::Specified && work_path != self.work_folder.path {
+            self.dispatch(Command::SetWorkFolderPath { path: work_path });
+        }
+        if browse {
+            self.dispatch(Command::RequestDialog {
+                kind: DialogKind::OptionsWorkFolder,
+            });
+        }
+        if dots != self.view_options.show_dots {
+            self.dispatch(Command::SetViewOption {
+                option: ViewOption::ShowDots,
+                enabled: dots,
+            });
+        }
+        if grid != self.view_options.show_grid {
+            self.dispatch(Command::SetViewOption {
+                option: ViewOption::ShowGrid,
+                enabled: grid,
+            });
+        }
+        if single_click != self.view_options.single_click {
+            self.dispatch(Command::SetViewOption {
+                option: ViewOption::SingleClick,
+                enabled: single_click,
+            });
+        }
+        if let Some(locale) = language {
+            self.dispatch(Command::SetLocale { locale });
+        }
+        if !open || close {
+            if close {
+                self.dispatch(Command::CloseOptions);
+            } else {
+                self.options.open = false;
+            }
+        }
+    }
+
+    fn render_messages(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.messages_open {
+            return;
+        }
+        let mut open = true;
+        let mut close = false;
+        let messages = self.messages.clone();
+        egui::Window::new(Str::MessagesTitle.text(locale))
+            .open(&mut open)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                egui::Grid::new("diagnostic-messages")
+                    .num_columns(2)
+                    .striped(true)
+                    .show(ui, |ui| {
+                        ui.label("");
+                        ui.strong(Str::MessageColumn.text(locale));
+                        ui.end_row();
+                        for (index, message) in messages.iter().enumerate() {
+                            ui.label(index.to_string());
+                            ui.label(message);
+                            ui.end_row();
+                        }
+                    });
+                if ui.button(Str::Close.text(locale)).clicked() {
+                    close = true;
+                }
+            });
+        if !open || close {
+            if close {
+                self.dispatch(Command::CloseMessages);
+            } else {
+                self.messages_open = false;
+            }
+        }
+    }
+
     fn render_info_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
         if !self.info_dialog.open {
             return;
@@ -3681,6 +3950,11 @@ impl App {
         };
         self.last_render_locale = locale;
         self.ctx = Some(ui.ctx().clone());
+        if let Some(error) = &self.error
+            && self.messages.last() != Some(error)
+        {
+            self.messages.push(error.clone());
+        }
         if let Some(path) = self.pending_open.take() {
             self.open_archive(&path);
         }
@@ -3728,6 +4002,8 @@ impl App {
         self.render_selection_dialog(ui.ctx(), locale);
         self.render_folder_history(ui.ctx(), locale);
         self.render_about(ui.ctx(), locale);
+        self.render_options(ui.ctx(), locale);
+        self.render_messages(ui.ctx(), locale);
         self.render_progress(ui.ctx(), locale);
         self.render_password_prompt(ui.ctx(), locale);
         self.render_overwrite_prompt(ui.ctx(), locale);
@@ -3885,6 +4161,13 @@ impl App {
                     }
                 });
                 egui::menu::MenuButton::new(Str::MenuTools.text(locale)).ui(ui, |ui| {
+                    if ui.button(Str::MenuOptions.text(locale)).clicked() {
+                        command = Some(Command::OpenOptions);
+                    }
+                    if ui.button(Str::MessagesButton.text(locale)).clicked() {
+                        command = Some(Command::ShowMessages);
+                    }
+                    ui.separator();
                     ui.label(Str::LanguageLabel.text(locale));
                     for available in Locale::ALL {
                         if ui.button(language_name(available).text(locale)).clicked() {
@@ -4130,6 +4413,7 @@ impl App {
                             focused == 0,
                             &mut commands,
                             locale,
+                            &self.view_options,
                         );
                         panel::show(
                             &mut columns[1],
@@ -4138,13 +4422,22 @@ impl App {
                             focused == 1,
                             &mut commands,
                             locale,
+                            &self.view_options,
                         );
                     });
                 } else {
                     let index = self.focused_panel;
                     let panel = &mut self.panels[index];
                     ui.columns(1, |columns| {
-                        panel::show(&mut columns[0], panel, index, true, &mut commands, locale);
+                        panel::show(
+                            &mut columns[0],
+                            panel,
+                            index,
+                            true,
+                            &mut commands,
+                            locale,
+                            &self.view_options,
+                        );
                     });
                 }
                 for command in commands {

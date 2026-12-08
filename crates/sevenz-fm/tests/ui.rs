@@ -1,6 +1,9 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use sevenz_fm::{App, Command, DialogKind, FileOverwrite, FsEntry, FsOp, Op, OpOutcome, SortKey};
+use sevenz_fm::{
+    App, Command, DialogKind, FileOverwrite, FsEntry, FsOp, Locale, Op, OpOutcome, OptionsPage,
+    SortKey, ViewOption, WorkFolderMode,
+};
 use sevenz_fm_core::OverwriteMode;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -28,6 +31,14 @@ fn state_harness(app: App) -> Harness<'static, App> {
     let builder = Harness::builder()
         .with_size([500.0, 400.0])
         .with_max_steps(16);
+    builder.build_ui_state(|ui, app: &mut App| app.render(ui), app)
+}
+
+fn cjk_harness(app: App) -> Harness<'static, App> {
+    let builder = Harness::builder()
+        .with_size([500.0, 400.0])
+        .with_max_steps(16)
+        .with_context_setup(sevenz_fm::install_cjk_font);
     builder.build_ui_state(|ui, app: &mut App| app.render(ui), app)
 }
 
@@ -4820,4 +4831,249 @@ fn open_root_folder_and_up_one_level_navigate_the_focused_panel_t11_m_open_root_
             path: "/fake".to_owned()
         })
     );
+}
+
+#[test]
+fn tools_options_entry_opens_the_upstream_options_window_t11_m_options_t11_s_options() {
+    let mut harness = cjk_harness(panel_app());
+    harness.run();
+    open_top_menu(&mut harness, "Tools");
+    click_menu_entry(&harness, "Options...");
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::OpenOptions));
+    let root = harness.root();
+    root.get_by_label("Options");
+    root.get_by_label("Folders");
+    root.get_by_label("Settings");
+    root.get_by_label("Language");
+    root.get_by_label("Close").click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::CloseOptions));
+    assert!(!harness.state().options.open);
+}
+
+#[test]
+fn options_folders_page_switches_pages_and_persists_the_working_folder_t11_d_folderspage_render() {
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+    let mut app = panel_app();
+    app.mount = Arc::new(move |request| {
+        recorded.lock().unwrap().push(request.temp_base.clone());
+        Ok(sevenz_fm::MountOutcome {
+            source: request.source,
+            entries: Vec::new(),
+            temp_dir: None,
+        })
+    });
+    app.dialogs = Arc::new(|kind| match kind {
+        DialogKind::OptionsWorkFolder => Some(vec![PathBuf::from("/tmp/fm-work")]),
+        _ => None,
+    });
+    let mut harness = cjk_harness(app);
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    harness.root().get_by_label("Folders").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectOptionsPage {
+            page: OptionsPage::Folders
+        })
+    );
+    let root = harness.root();
+    root.get_by_label("Working folder");
+    root.get_by_label("System temp folder");
+    root.get_by_label("Current");
+    root.get_by_label("Specified:");
+    root.get_by_label("...");
+    root.get_by_label("Current").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetWorkFolderMode {
+            mode: WorkFolderMode::Current
+        })
+    );
+    assert_eq!(harness.state().work_folder.mode, WorkFolderMode::Current);
+    harness.root().get_by_label("...").click();
+    wait_for(&mut harness, |app| app.work_folder.path == "/tmp/fm-work");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetWorkFolderPath {
+            path: "/tmp/fm-work".to_owned()
+        })
+    );
+    assert_eq!(harness.state().work_folder.mode, WorkFolderMode::Specified);
+    harness.root().get_by_label("Close").click();
+    harness.run();
+    assert!(!harness.state().options.open);
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    assert_eq!(harness.state().work_folder.path, "/tmp/fm-work");
+    assert_eq!(harness.state().work_folder.mode, WorkFolderMode::Specified);
+    harness.state_mut().panels[0].entries = vec![FsEntry {
+        name: "sample.7z".to_owned(),
+        is_dir: false,
+        size: Some(1),
+        modified: None,
+    }];
+    harness.state_mut().dispatch(Command::OpenPanelEntry {
+        panel: 0,
+        name: "sample.7z".to_owned(),
+    });
+    wait_for(&mut harness, |_| !requests.lock().unwrap().is_empty());
+    assert_eq!(
+        requests.lock().unwrap().last().cloned(),
+        Some(Some("/tmp/fm-work".to_owned()))
+    );
+}
+
+#[test]
+fn options_settings_page_toggles_view_options_and_changes_the_panel_t11_d_settingspage_dispatch() {
+    let mut harness = cjk_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    harness.root().get_by_label("Settings").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectOptionsPage {
+            page: OptionsPage::Settings
+        })
+    );
+    let root = harness.root();
+    root.get_by_label("Show \"..\" item");
+    root.get_by_label("Show grid lines");
+    root.get_by_label("Single-click to open an item");
+    root.get_by_label("Show \"..\" item").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowDots,
+            enabled: false
+        })
+    );
+    assert!(!harness.state().view_options.show_dots);
+    harness.root().get_by_label("Show grid lines").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowGrid,
+            enabled: false
+        })
+    );
+    harness
+        .root()
+        .get_by_label("Single-click to open an item")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::SingleClick,
+            enabled: true
+        })
+    );
+    assert!(harness.state().view_options.single_click);
+    harness.root().get_by_label("Close").click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::CloseOptions));
+    harness.run();
+    assert!(
+        harness.root().query_by_label("..").is_none(),
+        "the parent row must follow the Show .. option"
+    );
+    harness.root().get_by_label("sub").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root/sub".to_owned()
+        })
+    );
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    assert!(!harness.state().view_options.show_dots);
+    assert!(!harness.state().view_options.show_grid);
+    assert!(harness.state().view_options.single_click);
+}
+
+#[test]
+fn options_language_page_switches_the_session_locale_t11_d_langpage_dispatch() {
+    let mut harness = cjk_harness(panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    harness.root().get_by_label("Language").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectOptionsPage {
+            page: OptionsPage::Language
+        })
+    );
+    harness.root().get_by_label("Language:");
+    harness.root().get_by_label("Português (Brasil)").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetLocale {
+            locale: Locale::PtBr
+        })
+    );
+    assert_eq!(harness.state().locale(), Locale::PtBr);
+    harness.root().get_by_label("Pastas");
+    harness.root().get_by_label("Idioma:");
+    harness.root().get_by_label("Idioma").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectOptionsPage {
+            page: OptionsPage::Language
+        })
+    );
+}
+
+#[test]
+fn messages_dialog_lists_real_operation_errors_and_closes_t11_d_messagesdialog_render() {
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner =
+        Arc::new(|_op, _control| Err(io::Error::other("7zz exited with 2: cannot open")));
+    let mut harness = cjk_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for(&mut harness, |app| app.error.is_some());
+    assert_eq!(
+        harness.state().error.as_deref(),
+        Some("7zz exited with 2: cannot open")
+    );
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .messages
+            .contains(&"7zz exited with 2: cannot open".to_owned())
+    );
+    open_top_menu(&mut harness, "Tools");
+    click_menu_entry(&harness, "Diagnostic messages");
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::ShowMessages));
+    let root = harness.root();
+    root.get_by_label("7-Zip: Diagnostic messages");
+    root.get_by_label("Message");
+    root.get_by_label("7zz exited with 2: cannot open");
+    root.get_by_label("Close").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::CloseMessages)
+    );
+    assert!(!harness.state().messages_open);
 }

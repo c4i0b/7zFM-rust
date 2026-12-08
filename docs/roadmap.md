@@ -57,6 +57,8 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - cross-platform panel flows (T21) — the Add/Extract kittest fixtures derive expected child paths and the dialog title from `PathBuf::join`, so the same assertions hold on Linux and Windows and CI run 48151935143's eight separator mismatches cannot return
 - dialog and toolbar detail (T16) — the About window uses upstream's caption, version/date/copyright, free-software line and OK/homepage order (`AboutDialog.rc:17,20-25`); multi-item Properties shows the aggregated List-view rows (`ListViewDialog.rc:8-13`, `PanelMenu.cpp:268-295`); all seven toolbar icons are 24x24 upstream bitmaps in `g_ArchiveButtons`/`g_StandardButtons` order with numeric icon and `Rect`-gap pins; create-folder failures use upstream's `IDS_CANNOT_CREATE_FOLDER`; Edit, Link, LangPage, Messages, Split and three strings stay decided gaps with citations in docs/gaps.md
 
+- settings and Messages pages (T17) — Tools > Options opens the upstream window and its Folders, Settings and Language child pages with upstream captions and button order (`OptionsDialog.cpp:31-64`, `FoldersPage2.rc:1-10`, `SettingsPage2.rc:8-15`, `LangPage.rc:9-15`); the working folder feeds nested-mount temp paths, the view toggles change panel rows and the Language page switches the locale for the session; the Messages dialog shows numbered real operation errors with the upstream caption and Close button (`MessagesDialog.rc:7-13`, `MessagesDialog.cpp:17-24,40-52`); System, Menu and Edit pages stay cited gaps for Windows registry/shell and external-tool state
+
 ## Hardening pass (blocking, before the planned items below)
 
 1-8 done (see Done): the pass is complete; hardening 8 wrote the architectural proposal (docs/decisions.md), and the owner decided Option A (CLI backend) for the as-is wave, so the file manager surface below proceeds on the current runner. Known limitation, one line: 7zz interactive prompts (password on open, overwrite confirm) cannot be answered without a TTY; the runner gives 7zz a null stdin so they fail fast as explicit errors instead of hanging, the password prompt answers the first through a retry with `-p` (R2), and the overwrite dialog answers the second through a retry with the verified `-ao` mode (R3).
@@ -64,7 +66,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 ## Planned (in order, after hardening)
 
 1. T12: test-name cleanup (bookkeeping, owner follow-up)
-2. T17: settings and Messages pages; T18b: GUI call sites for the new engine commands
+2. T18b: GUI call sites for the new engine commands
 3. T22: Windows UI path-neutral assertions (bookkeeping, owner follow-up; CI run 48155913504 failed 27 UI tests in `crates/sevenz-fm/tests/ui.rs`; Linux stays first plan but the Windows gate must be green)
 4. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 
