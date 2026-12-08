@@ -415,6 +415,15 @@ Status: open. Blocks: none. Follow-up from T18; no core work remains.
 Wire the T18 core surface into the GUI: a Tools > Benchmark action, panel/File-menu entries that call `delete_from_archive` and `rename_in_archive` on selected archive members, a checksum dialog that calls `hash` for each offered algorithm and shows the digest, and an Options/Info surface that calls `format_info` if the upstream menus are wired by T14. Read the upstream menu/dialog sources for each entry before adding it, keep every archive/user path behind `--` with `-spd` through the central builders, and pin dispatch/render with kittest while leaving the real-7zz effects at the core layer.
 
 DoD: each offered GUI action dispatches through the registry and is pinned at the UI layer; no new 7zz effect test duplicates a core pin; no dead menu entry; `just check` green; one commit; roadmap/tasks/gaps/features updated; pushed.
+### T20: tools-test must use the shell declared by each test script
+
+Status: done (regression pin and recipe fix landed locally; pending the orchestrator's cherry-pick). Blocks: none.
+
+Evidence: CI run 48151935143, job `check`, step `Full gate` printed `sh tools/test_wine_smoke.sh`, `tools/test_wine_smoke.sh: 4: Bad substitution`, `FAIL: exact-output: expected pass, got exit 127`, `bash: //tools/wine-smoke.sh: No such file or directory`, and `error: recipe 'tools-test' failed on line 26 with exit code 1`. The script is bash (`#!/usr/bin/env bash`, `${BASH_SOURCE[0]}`, `$'\n'`), so under dash `${BASH_SOURCE[0]}` expands empty and the computed root becomes `/`; the fake smoke call then exits 127 and the exact-output case fails. Reproduced locally in the tooling container where `/bin/sh -> dash` with the same three lines; after the fix the same container prints all five `ok:` cases. `tools/test_gate_freshness.sh` is POSIX (`#!/bin/sh`, no bash-only constructs) and passes under dash unchanged.
+
+Scope: invoke `tools/test_wine_smoke.sh` with `bash` from the recipe and keep `sh` for `tools/test_gate_freshness.sh`. Add a stdlib unittest that reads each directly invoked shell script's shebang and fails when the recipe picks a different interpreter, plus pins that the wine smoke script keeps its bash-only features and the gate-freshness script stays POSIX. No gate semantics changed and the wine smoke test keeps every assertion.
+
+DoD: the pin fails on the old recipe with `justfile:26: sh tools/test_wine_smoke.sh but declares bash` and passes after the fix; the exact CI failure is green in the dash container; `just check` green; docs/tasks.md and docs/roadmap.md updated; one commit, no push.
 
 ### T10: as-is release
 
@@ -457,3 +466,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T9b: Windows runtime smoke via wine (see roadmap Done for what landed; GUI-start under wine decided out of scope by T9c, CI artifact blocker as T9d)
 - T9b: Windows runtime smoke via wine (see roadmap Done for what landed; GUI-start limitation queued as T9c, CI artifact blocker as T9d)
 - T18: engine command and switch surface (18 effect-pinned rows, 6 cited intentional differences; see roadmap Done for what landed)
+- T20: tools-test invokes each shell test with its declared interpreter (bash for the wine smoke test, sh for the POSIX gate-freshness test; CI run 48151935143 evidence in its task block)
