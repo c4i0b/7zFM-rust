@@ -2912,7 +2912,7 @@ dependencies = [
 
 [[package]]
 name = "sevenz-fm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "egui",
@@ -2923,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "sevenz-fm-core"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "shlex"

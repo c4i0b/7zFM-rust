@@ -457,11 +457,13 @@ DoD: no hard-coded `/fake/root/<name>` expectations remain in the file; all nine
 
 ### T10: as-is release
 
-Status: open. Blocks: all above.
+Status: in progress (Linux-first release dispatched after the version bump; Windows second plan stays in T28). Blocks: none of the Linux work; T22/T28 own the Windows gate.
 
-Final pass: features.md verified against what actually ships (status labels honest), README screenshots/feature list current, version bump, dispatch the on-demand release workflow, verify the published asset and notes.
+Final pass: features.md verified against what actually ships (status labels honest), README feature list current and no screenshots committed, version bump, dispatch the on-demand release workflow, verify the published asset and notes.
 
-DoD: release tag published with verified assets (linux + windows if T9 landed), notes accurate, docs truthful; `just check` green, one commit (docs/version), pushed.
+Landing note: the release job now waits only for `build` and `linux-smoke`; the Windows build and wine smoke jobs remain independent gates. The notes generator reads the 7zz version from the Containerfile ARG and the parity counts from docs/parity.md, and discloses the Windows gap while only one asset ships (commit 80c26ae). Version 0.2.0 gives a fresh tag because v0.1.0 is already published. The workflow run and release URLs plus the verified SHA-256 are recorded here after publication.
+
+DoD: release tag published with verified Linux asset and accurate notes, docs truthful, Windows gap documented instead of blocking; `just check` green, docs/version commit pushed.
 
 ## Post-pause parity tasks (DO NOT START until the owner resumes)
 
