@@ -51,6 +51,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - upstream parity audit — a source-derived catalog of 495 upstream items (229 applicable) pins 19 effects, 92 wired surfaces, 7 intentional differences and 111 gaps against ip7z/7zip 26.06; the generated checklist, stdlib generator/validator, blocking CI parity job, report-only monthly freshness job and the parity/gaps/attribution reports landed without feature work (docs/tasks.md T11)
 - default panel count (T15) — startup opens one panel as upstream (`CPP/7zip/UI/FileManager/FM.cpp:129`, applied at `FM.cpp:315-326`), F9 still toggles dual and back, kittest pins the default and the round trip, and `CFG-PANEL-DEFAULT` is `wired` with the owner decision cited
 - panel context menu (T13) — right-click on a panel row opens the upstream File-menu subset (Open, Open Inside, Copy To, Move To, Delete, Properties, Create Folder) built from `CPP/7zip/UI/FileManager/PanelMenu.cpp::OnContextMenu` (1083-1160) and `MyLoadMenu.cpp::CFileMenu::Load` (588-739); every entry dispatches its existing registry command for the clicked panel, upstream-only actions are absent rather than disabled, dismissal leaves focus/selection untouched and starts no worker in render, and the dynamic 7-Zip verbs plus column-header menu stay documented gaps (`CTX-7Z`, `CTX-COLUMNS`) with kittest dispatch pins in `crates/sevenz-fm/tests/ui.rs`
+- menu and accelerator parity (T14) — the View, Favorites and Help bars join File/Edit/Tools; F2 rename (through the `FsOp::Rename` worker), Alt+F12 folders history, Ctrl+R refresh, Edit > Select/Deselect/Deselect All/Select by Type/Deselect by Type and the +/- keys, flat view, List/Details modes, root/parent navigation and Up/Down focus keys are wired with kittest pins; upstream-exact captions (`IDS_SELECT_MASK "Mask:"` at `resource.rc:240`, menu captions in `resource.rc`) replace invented wording, and the 36 unimplemented menu/key rows carry upstream citations in docs/gaps.md
 - engine command and switch surface (T18) — `core::command` also builds `b`, `d`, `h`, `i` and `rn` with `-scrc` for every algorithm 7zz 26.06 accepts, all real-7zz effect-pinned (37 of 229 catalog rows now pinned); combine, comment, external viewer/editor and GUI-only strings are cited intentional differences; GUI call sites stay open as T18b
 - CI tooling interpreters (T20) — the wine smoke test is invoked with bash and the POSIX gate-freshness test with sh; a stdlib pin compares the recipe's interpreter with each script's shebang, so CI run 48151935143's `Bad substitution` / exit 127 failure cannot return
 - cross-platform panel flows (T21) — the Add/Extract kittest fixtures derive expected child paths and the dialog title from `PathBuf::join`, so the same assertions hold on Linux and Windows and CI run 48151935143's eight separator mismatches cannot return
@@ -62,10 +63,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 ## Planned (in order, after hardening)
 
 1. T12: test-name cleanup (bookkeeping, owner follow-up)
-2. T14: menu and accelerator parity
-3. T16: dialog and toolbar detail parity; T18: engine command and switch surface; T17: settings and Messages pages
-2. T13: upstream panel context menu; T15: default panel count; T14: menu and accelerator parity
-3. T16: dialog and toolbar detail parity; T17: settings and Messages pages; T18b: GUI call sites for the new engine commands
+2. T16: dialog and toolbar detail parity; T17: settings and Messages pages; T18b: GUI call sites for the new engine commands
 4. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 
 ## Owner decisions revisited by T11

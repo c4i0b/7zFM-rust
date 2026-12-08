@@ -2,7 +2,7 @@ mod common;
 
 use sevenz_fm_core::{
     ConflictInfo, CopyRequest, FileOpOutcome, FileOverwrite, copy_items, create_folder,
-    delete_items, file_info,
+    delete_items, file_info, rename_item,
 };
 use std::fs;
 use std::path::Path;
@@ -429,6 +429,19 @@ fn auto_rename_skips_taken_candidates_and_keeps_the_extension() {
         sevenz_fm_core::auto_rename_path(&root.join("README")),
         root.join("README_1")
     );
+}
+
+#[test]
+fn renaming_an_item_keeps_its_content_and_removes_the_old_name() {
+    let root = tmp("rename-item");
+    let source = root.join("before.txt");
+    write(&source, "kept\n");
+    let target = root.join("after.txt");
+    rename_item(&source, "after.txt").expect("rename");
+    assert!(!source.exists());
+    assert_eq!(read(&target), "kept\n");
+    assert!(rename_item(&target, "../escape.txt").is_err());
+    assert!(target.exists());
 }
 
 #[test]

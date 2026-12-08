@@ -1213,19 +1213,13 @@ fn open_file_menu(harness: &mut Harness<'static, App>) {
 }
 
 #[test]
-fn menu_bar_renders_the_file_menu_and_omits_menus_without_actions_t11_m_file_t11_m_edit_t11_m_tools()
+fn menu_bar_renders_every_upstream_menu_bar_t11_m_file_t11_m_edit_t11_m_tools_t11_m_view_t11_m_favorites_t11_m_help()
  {
     let mut harness = state_harness(app());
     harness.run();
     let root = harness.root();
-    root.get_by_label("File");
-    root.get_by_label("Edit");
-    root.get_by_label("Tools");
-    for dead in ["View", "Favorites", "Help"] {
-        assert!(
-            root.query_by_label(dead).is_none(),
-            "{dead} has no dispatchable command and must not be rendered"
-        );
+    for label in ["File", "Edit", "View", "Favorites", "Tools", "Help"] {
+        root.get_by_label(label);
     }
     open_file_menu(&mut harness);
     let root = harness.root();
@@ -3325,6 +3319,13 @@ fn recording_fs_ops(
                     existing_modified: None,
                     new_size: None,
                 },
+                FsOp::Rename { path, .. } => sevenz_fm::ConflictInfo {
+                    source: path.clone(),
+                    destination: path.clone(),
+                    existing_size: None,
+                    existing_modified: None,
+                    new_size: None,
+                },
             };
             choices.push(control.ask(&question));
         }
@@ -4065,6 +4066,19 @@ fn right_clicking_a_panel_row_opens_the_upstream_file_entries_t11_ctx_open_insid
         .iter()
         .map(|label| harness.root().query_all_by_label(label).count())
         .collect();
+    let absent = [
+        "View",
+        "Rename",
+        "CRC-32",
+        "Split file...",
+        "Create File",
+        "Columns",
+        "System",
+    ];
+    let absent_before: Vec<usize> = absent
+        .iter()
+        .map(|label| harness.root().query_all_by_label(label).count())
+        .collect();
 
     right_click_row(&mut harness, "arc.7z");
 
@@ -4076,17 +4090,10 @@ fn right_clicking_a_panel_row_opens_the_upstream_file_entries_t11_ctx_open_insid
             "{label} must be offered exactly once in the context menu"
         );
     }
-    for label in [
-        "View",
-        "Rename",
-        "CRC-32",
-        "Split file...",
-        "Create File",
-        "Columns",
-        "System",
-    ] {
-        assert!(
-            root.query_by_label(label).is_none(),
+    for (label, count) in absent.iter().zip(absent_before) {
+        assert_eq!(
+            root.query_all_by_label(label).count(),
+            count,
             "{label} has no command here and must not be offered"
         );
     }
@@ -4196,4 +4203,470 @@ fn dismissing_the_context_menu_keeps_focus_selection_and_no_command() {
     );
     assert_eq!(harness.state().last_command(), before.as_ref());
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+fn open_top_menu(harness: &mut Harness<'static, App>, label: &str) {
+    harness.root().get_by_label(label).click();
+    harness.run();
+}
+
+fn click_menu_entry(harness: &Harness<'static, App>, label: &str) {
+    harness.root().get_by_label(label).click();
+}
+
+#[test]
+fn view_favorites_and_help_menus_render_only_actions_that_exist_t11_m_view_t11_m_favorites_t11_m_help()
+ {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    for label in ["View", "Favorites", "Help"] {
+        harness.root().get_by_label(label);
+    }
+    open_top_menu(&mut harness, "View");
+    for entry in [
+        "Refresh",
+        "Folders History...",
+        "Flat View",
+        "List",
+        "Details",
+        "Open Root Folder",
+        "Up One Level",
+        "2 Panels",
+    ] {
+        harness.root().get_by_label(entry);
+    }
+    harness.run();
+    press_key(&mut harness, egui::Key::Escape);
+    open_top_menu(&mut harness, "Favorites");
+    harness.root().get_by_label("Add folder to Favorites as");
+    harness.run();
+    press_key(&mut harness, egui::Key::Escape);
+    open_top_menu(&mut harness, "Help");
+    harness.root().get_by_label("About 7-Zip...");
+}
+
+#[test]
+fn view_menu_refresh_and_ctrl_r_restart_the_panel_listing_t11_m_view_refresh() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let mut app = panel_app();
+    app.fs_lister = Arc::new(move |path: String| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        fs_map()(path)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    let before = calls.load(Ordering::SeqCst);
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "Refresh");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&sevenz_fm::Command::RefreshPanels)
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), before + 2);
+    wait_for(&mut harness, |app| app.panels[0].list_rx.is_none());
+    harness.key_down_modifiers(
+        egui::Modifiers {
+            ctrl: true,
+            ..Default::default()
+        },
+        egui::Key::R,
+    );
+    harness.key_up(egui::Key::R);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&sevenz_fm::Command::RefreshPanels)
+    );
+}
+
+#[test]
+fn folder_history_remembers_navigation_and_opens_a_visited_folder_t11_m_folders_history_t11_k_f12()
+{
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: "/fake/root/sub".to_owned(),
+    });
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == "/fake/root/sub" && app.panels[0].list_rx.is_none()
+    });
+    assert!(
+        harness
+            .state()
+            .folder_history
+            .contains(&"/fake/root".to_owned())
+    );
+    harness.key_down_modifiers(
+        egui::Modifiers {
+            alt: true,
+            ..Default::default()
+        },
+        egui::Key::F12,
+    );
+    harness.key_up(egui::Key::F12);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenFoldersHistory)
+    );
+    harness.root().get_by_label("Folders History");
+    harness
+        .root()
+        .query_all_by_label("/fake/root")
+        .last()
+        .expect("history entry")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root".to_owned()
+        })
+    );
+}
+
+#[test]
+fn favorites_menu_adds_the_focused_folder_and_navigates_to_a_saved_one_t11_m_add_to_favorites_t11_m_favorites_dynamic()
+ {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    open_top_menu(&mut harness, "Favorites");
+    click_menu_entry(&harness, "Add folder to Favorites as");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::AddFavorite { panel: 0 })
+    );
+    assert!(harness.state().favorites.contains(&"/fake/root".to_owned()));
+    harness.root().get_by_label("folder added to Favorites");
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: "/fake/other".to_owned(),
+    });
+    wait_for(&mut harness, |app| app.panels[0].path == "/fake/other");
+    open_top_menu(&mut harness, "Favorites");
+    harness
+        .root()
+        .query_all_by_label("/fake/root")
+        .last()
+        .expect("favorite entry")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root".to_owned()
+        })
+    );
+}
+
+#[test]
+fn help_about_entry_opens_a_window_t11_m_about() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    open_top_menu(&mut harness, "Help");
+    click_menu_entry(&harness, "About 7-Zip...");
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::ShowAbout));
+    harness.root().get_by_label("About 7-Zip...");
+    harness
+        .root()
+        .get_by_label_contains("7zFM-rust — a file manager");
+}
+
+#[test]
+fn f2_renames_the_selected_item_through_the_file_worker_t11_m_rename_t11_k_f2() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = panel_app();
+    app.fs_ops = recording_fs_ops(&records, 0);
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::F2);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenRename { panel: 0 })
+    );
+    assert!(
+        harness.root().query_all_by_label("New name:").count() >= 1,
+        "the rename dialog labels its name field"
+    );
+    harness.state_mut().rename.input = "renamed.txt".to_owned();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::SubmitRename));
+    assert_eq!(
+        records.lock().unwrap().clone(),
+        vec![RecordedFsOp {
+            op: FsOp::Rename {
+                path: "/fake/root/alpha.txt".to_owned(),
+                new_name: "renamed.txt".to_owned(),
+            },
+            choices: Vec::new(),
+        }]
+    );
+}
+
+#[test]
+fn select_and_deselect_by_mask_and_type_change_the_focused_panel_selection_t11_m_select_t11_m_deselect_t11_m_select_by_type_t11_m_deselect_by_type_t11_m_deselect_all_t11_k_add_t11_k_subtract()
+ {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    open_top_menu(&mut harness, "Edit");
+    click_menu_entry(&harness, "Select...");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenSelectionDialog {
+            panel: 0,
+            select: true
+        })
+    );
+    assert!(
+        harness.root().query_all_by_label("Mask:").count() >= 1,
+        "the selection dialog uses the upstream Mask: label"
+    );
+    harness.state_mut().selection_dialog.mask = "*.txt".to_owned();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    let selected = harness.state().panels[0].selection.selected.clone();
+    assert_eq!(
+        selected,
+        ["alpha.txt", "beta.txt", "middle.txt"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
+    open_top_menu(&mut harness, "Edit");
+    click_menu_entry(&harness, "Deselect...");
+    harness.run();
+    harness.state_mut().selection_dialog.mask = "beta*".to_owned();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    assert!(
+        !harness.state().panels[0]
+            .selection
+            .selected
+            .contains("beta.txt")
+    );
+    open_top_menu(&mut harness, "Edit");
+    click_menu_entry(&harness, "Select by Type");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectByType {
+            panel: 0,
+            select: true
+        })
+    );
+    open_top_menu(&mut harness, "Edit");
+    click_menu_entry(&harness, "Deselect by Type");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectByType {
+            panel: 0,
+            select: false
+        })
+    );
+    open_top_menu(&mut harness, "Edit");
+    click_menu_entry(&harness, "Deselect All");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::DeselectAllPanel { panel: 0 })
+    );
+    assert!(harness.state().panels[0].selection.selected.is_empty());
+    press_key(&mut harness, egui::Key::Plus);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenSelectionDialog {
+            panel: 0,
+            select: true
+        })
+    );
+    harness.state_mut().dispatch(Command::CancelSelection);
+    press_key(&mut harness, egui::Key::Minus);
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenSelectionDialog {
+            panel: 0,
+            select: false
+        })
+    );
+    harness.state_mut().dispatch(Command::CancelSelection);
+}
+
+#[test]
+fn flat_view_lists_nested_files_and_toggles_back_t11_m_view_flat_view() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let mut app = panel_app();
+    app.flat_lister = Arc::new(move |path: String| {
+        recorded.lock().unwrap().push(path.clone());
+        sevenz_fm_core::flat_entries(&path, |path| {
+            Ok(match path {
+                "/fake/root" => root_entries(),
+                "/fake/root/sub" => sub_entries(),
+                "/fake/other" => other_entries(),
+                _ => Vec::new(),
+            })
+        })
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "Flat View");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::ToggleFlatView { panel: 0 })
+    );
+    assert!(harness.state().panels[0].flat);
+    wait_for(&mut harness, |app| {
+        app.panels[0]
+            .entries
+            .iter()
+            .any(|entry| entry.name == "sub/inner.txt")
+    });
+    harness.root().get_by_label("sub/inner.txt");
+    harness
+        .state_mut()
+        .dispatch(Command::ToggleFlatView { panel: 0 });
+    harness.run();
+    assert!(!harness.state().panels[0].flat);
+    wait_for(&mut harness, |app| {
+        app.panels[0]
+            .entries
+            .iter()
+            .any(|entry| entry.name == "alpha.txt")
+    });
+}
+
+#[test]
+fn list_and_details_view_modes_change_the_rendered_columns_t11_m_view_list_t11_m_view_details() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("Size");
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "List");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewMode {
+            panel: 0,
+            mode: sevenz_fm::ViewMode::List
+        })
+    );
+    assert!(harness.root().query_by_label("Size").is_none());
+    harness.root().get_by_label("alpha.txt");
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "Details");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewMode {
+            panel: 0,
+            mode: sevenz_fm::ViewMode::Details
+        })
+    );
+    harness.root().get_by_label("Size");
+}
+
+#[test]
+fn arrow_keys_move_focus_and_shift_extends_the_selection_t11_k_up_t11_k_down() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(
+        harness.state().panels[0].selection.focused_row.as_deref(),
+        Some("beta.txt")
+    );
+    harness
+        .state_mut()
+        .dispatch(Command::DeselectAllPanel { panel: 0 });
+    harness.key_down_modifiers(
+        egui::Modifiers {
+            shift: true,
+            ..Default::default()
+        },
+        egui::Key::ArrowUp,
+    );
+    harness.key_up(egui::Key::ArrowUp);
+    harness.run();
+    assert_eq!(
+        harness.state().panels[0].selection.focused_row.as_deref(),
+        Some("alpha.txt")
+    );
+    assert!(
+        harness.state().panels[0]
+            .selection
+            .selected
+            .contains("alpha.txt")
+    );
+}
+
+#[test]
+fn open_root_folder_and_up_one_level_navigate_the_focused_panel_t11_m_open_root_folder() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "Open Root Folder");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/".to_owned()
+        })
+    );
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: "/fake/root".to_owned(),
+    });
+    wait_for(&mut harness, |app| app.panels[0].path == "/fake/root");
+    open_top_menu(&mut harness, "View");
+    click_menu_entry(&harness, "Up One Level");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake".to_owned()
+        })
+    );
 }

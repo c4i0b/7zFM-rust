@@ -296,6 +296,14 @@ pub fn delete_items(
     Ok(FileOpOutcome::Completed)
 }
 
+pub fn rename_item(path: &Path, new_name: &str) -> io::Result<()> {
+    if crate::validate_folder_name(new_name).is_err() {
+        return Err(io::Error::other(format!("invalid name: {new_name}")));
+    }
+    let target = path.with_file_name(new_name);
+    fs::rename(path, &target).map_err(|error| failure("rename", path, error))
+}
+
 pub fn create_folder(path: &Path) -> io::Result<()> {
     fs::create_dir(path).map_err(|error| failure("create folder", path, error))
 }

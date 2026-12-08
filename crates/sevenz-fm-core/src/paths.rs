@@ -1,3 +1,5 @@
+use crate::{FsEntry, child_path};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 const ARCHIVE_EXTENSIONS: &[&str] = &[
@@ -88,6 +90,50 @@ pub fn extract_destination_name(archive_name: &str) -> String {
         base.truncate(second);
     }
     base
+}
+
+pub fn flat_entries<F>(base: &str, lister: F) -> io::Result<Vec<FsEntry>>
+where
+    F: Fn(&str) -> io::Result<Vec<FsEntry>>,
+{
+    let mut files = Vec::new();
+    walk_flat(base, "", 0, &lister, &mut files)?;
+    files.sort_by_key(|entry| entry.name.to_lowercase());
+    Ok(files)
+}
+
+fn walk_flat<F>(
+    path: &str,
+    prefix: &str,
+    depth: usize,
+    lister: &F,
+    files: &mut Vec<FsEntry>,
+) -> io::Result<()>
+where
+    F: Fn(&str) -> io::Result<Vec<FsEntry>>,
+{
+    if depth > 32 {
+        return Ok(());
+    }
+    for entry in lister(path)? {
+        let name = if prefix.is_empty() {
+            entry.name.clone()
+        } else {
+            format!("{prefix}/{}", entry.name)
+        };
+        if entry.is_dir {
+            walk_flat(
+                &child_path(path, &entry.name),
+                &name,
+                depth + 1,
+                lister,
+                files,
+            )?;
+        } else {
+            files.push(FsEntry { name, ..entry });
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -220,5 +266,52 @@ mod tests {
         assert_eq!(extract_destination_name("notes.tar.gz"), "notes.tar");
         assert_eq!(extract_destination_name("arc.7z.001"), "arc");
         assert_eq!(extract_destination_name("README"), "README~");
+    }
+
+    #[test]
+    fn flat_entries_lists_files_from_nested_folders_with_relative_names() {
+        use crate::FsEntry;
+        let files = flat_entries("/base", |path| {
+            Ok(match path {
+                "/base" => vec![
+                    FsEntry {
+                        name: "sub".into(),
+                        is_dir: true,
+                        size: None,
+                        modified: None,
+                    },
+                    FsEntry {
+                        name: "top.txt".into(),
+                        is_dir: false,
+                        size: Some(1),
+                        modified: None,
+                    },
+                ],
+                "/base/sub" => vec![
+                    FsEntry {
+                        name: "deep".into(),
+                        is_dir: true,
+                        size: None,
+                        modified: None,
+                    },
+                    FsEntry {
+                        name: "inner.txt".into(),
+                        is_dir: false,
+                        size: Some(2),
+                        modified: None,
+                    },
+                ],
+                "/base/sub/deep" => vec![FsEntry {
+                    name: "last.txt".into(),
+                    is_dir: false,
+                    size: Some(3),
+                    modified: None,
+                }],
+                _ => panic!("unexpected path {path}"),
+            })
+        })
+        .expect("flat listing");
+        let names: Vec<&str> = files.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["sub/deep/last.txt", "sub/inner.txt", "top.txt"]);
     }
 }

@@ -13,14 +13,14 @@ pub use command::{
 };
 pub use fsops::{
     ConflictInfo, CopyRequest, FileInfo, FileOpOutcome, FileOverwrite, auto_rename_path,
-    copy_items, create_folder, delete_items, file_info,
+    copy_items, create_folder, delete_items, file_info, rename_item,
 };
 pub use i18n::{Locale, Str};
 pub use model::{
     CopyInfo, FsEntry, InfoValue, PARENT_NAME, PanelTree, Selection, SortKey, SortState,
     ancestor_paths, apply_sort, archive_entry_to_fs, archive_info_rows, child_path, copy_info,
-    file_info_rows, format_modified, parent_path, sorted_entries, tree_node_name,
-    validate_folder_name, virtual_display,
+    file_info_rows, format_modified, move_focus, parent_path, select_by_mask, select_by_type,
+    sorted_entries, tree_node_name, validate_folder_name, virtual_display, wildcard_matches,
 };
 pub use options::{
     AddOptions, BenchmarkOptions, ExtractOptions, Format, HashAlgorithm, HashOptions, Level,
@@ -28,7 +28,7 @@ pub use options::{
 };
 pub use parse::{Entry, child_entries, parse_slt, slt_timestamp};
 pub use paths::{
-    add_archive_name, extract_destination_name, is_archive_candidate, mount_join,
+    add_archive_name, extract_destination_name, flat_entries, is_archive_candidate, mount_join,
     split_archive_target,
 };
 pub use run::{

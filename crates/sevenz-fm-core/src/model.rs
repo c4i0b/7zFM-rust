@@ -168,6 +168,104 @@ impl Selection {
     }
 }
 
+pub fn wildcard_matches(mask: &str, name: &str) -> bool {
+    let pattern: Vec<char> = mask.to_ascii_lowercase().chars().collect();
+    let value: Vec<char> = name.to_ascii_lowercase().chars().collect();
+    let (mut p, mut v) = (0usize, 0usize);
+    let (mut star, mut mark) = (None, 0usize);
+    while v < value.len() {
+        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == value[v]) {
+            p += 1;
+            v += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some(p);
+            mark = v;
+            p += 1;
+        } else if let Some(index) = star {
+            p = index + 1;
+            mark += 1;
+            v = mark;
+        } else {
+            return false;
+        }
+    }
+    while p < pattern.len() && pattern[p] == '*' {
+        p += 1;
+    }
+    p == pattern.len()
+}
+
+pub fn select_by_mask(entries: &[FsEntry], mask: &str, select: bool, selection: &mut Selection) {
+    for entry in entries {
+        if entry.name != PARENT_NAME && wildcard_matches(mask, &entry.name) {
+            set_selected(selection, &entry.name, select);
+        }
+    }
+}
+
+pub fn select_by_type(
+    entries: &[FsEntry],
+    focused_name: &str,
+    select: bool,
+    selection: &mut Selection,
+) {
+    let Some(focused) = entries.iter().find(|entry| entry.name == focused_name) else {
+        return;
+    };
+    let extension = if focused.is_dir {
+        None
+    } else {
+        focused
+            .name
+            .rfind('.')
+            .filter(|index| *index > 0)
+            .map(|index| focused.name[index..].to_ascii_lowercase())
+    };
+    for entry in entries {
+        let matches = if focused.is_dir {
+            entry.is_dir
+        } else if !entry.is_dir {
+            match &extension {
+                Some(extension) => entry
+                    .name
+                    .rfind('.')
+                    .filter(|index| *index > 0)
+                    .is_some_and(|index| entry.name[index..].eq_ignore_ascii_case(extension)),
+                None => entry.name.rfind('.').is_none(),
+            }
+        } else {
+            false
+        };
+        if matches {
+            set_selected(selection, &entry.name, select);
+        }
+    }
+}
+
+pub fn move_focus(rows: &[FsEntry], delta: isize, shift: bool, selection: &mut Selection) {
+    let current = selection
+        .focused_row
+        .as_deref()
+        .and_then(|name| rows.iter().position(|row| row.name == name))
+        .unwrap_or(0);
+    let next = (current as isize + delta).clamp(0, rows.len().saturating_sub(1) as isize) as usize;
+    let Some(name) = rows.get(next).map(|row| row.name.clone()) else {
+        return;
+    };
+    if shift && name != PARENT_NAME {
+        set_selected(selection, &name, !selection.selected.contains(&name));
+    }
+    selection.focused_row = Some(name);
+}
+
+fn set_selected(selection: &mut Selection, name: &str, select: bool) {
+    if select {
+        selection.selected.insert(name.to_owned());
+    } else {
+        selection.selected.remove(name);
+    }
+}
+
 pub fn format_modified(secs: u64) -> String {
     let days = (secs / 86400) as i64;
     let rem = secs % 86400;
@@ -929,5 +1027,85 @@ mod tests {
         selection.focused_row = Some("a".to_owned());
         selection.clear();
         assert_eq!(selection, Selection::default());
+    }
+
+    #[test]
+    fn wildcard_masks_match_names_case_insensitively() {
+        assert!(wildcard_matches("*.TXT", "Alpha.txt"));
+        assert!(wildcard_matches("a?c.txt", "ABC.TXT"));
+        assert!(!wildcard_matches("*.txt", "alpha.md"));
+        assert!(wildcard_matches("*", "anything.at.all"));
+    }
+
+    #[test]
+    fn selecting_by_mask_changes_only_matching_names() {
+        let entries = [
+            entry("sub", true, None, None),
+            entry("alpha.txt", false, Some(1), None),
+            entry("beta.md", false, Some(2), None),
+        ];
+        let mut selection = Selection::default();
+        select_by_mask(&entries, "*.txt", true, &mut selection);
+        assert_eq!(
+            selection.selected,
+            ["alpha.txt"].into_iter().map(str::to_owned).collect()
+        );
+        select_by_mask(&entries, "*.txt", false, &mut selection);
+        assert!(selection.selected.is_empty());
+    }
+
+    #[test]
+    fn selecting_by_type_uses_the_focused_extension_or_folder_kind() {
+        let entries = [
+            entry("sub", true, None, None),
+            entry("other", true, None, None),
+            entry("alpha.txt", false, Some(1), None),
+            entry("beta.txt", false, Some(2), None),
+            entry("notes", false, Some(3), None),
+        ];
+        let mut selection = Selection::default();
+        select_by_type(&entries, "alpha.txt", true, &mut selection);
+        assert_eq!(
+            selection.selected,
+            ["alpha.txt", "beta.txt"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        );
+        select_by_type(&entries, "beta.txt", false, &mut selection);
+        assert!(selection.selected.is_empty());
+        select_by_type(&entries, "sub", true, &mut selection);
+        assert_eq!(
+            selection.selected,
+            ["sub", "other"].into_iter().map(str::to_owned).collect()
+        );
+        select_by_type(&entries, "sub", false, &mut selection);
+        select_by_type(&entries, "notes", true, &mut selection);
+        assert_eq!(
+            selection.selected,
+            ["notes"].into_iter().map(str::to_owned).collect()
+        );
+    }
+
+    #[test]
+    fn arrow_keys_move_focus_and_shift_extends_the_selection() {
+        let rows = [
+            entry("..", true, None, None),
+            entry("a", false, Some(1), None),
+            entry("b", false, Some(2), None),
+        ];
+        let mut selection = Selection {
+            focused_row: Some("a".to_owned()),
+            ..Default::default()
+        };
+        move_focus(&rows, 1, false, &mut selection);
+        assert_eq!(selection.focused_row.as_deref(), Some("b"));
+        assert!(selection.selected.is_empty());
+        move_focus(&rows, -1, true, &mut selection);
+        assert_eq!(selection.focused_row.as_deref(), Some("a"));
+        assert!(selection.selected.contains("a"));
+        move_focus(&rows, -1, true, &mut selection);
+        assert_eq!(selection.focused_row.as_deref(), Some(".."));
+        assert!(!selection.selected.contains(".."));
     }
 }

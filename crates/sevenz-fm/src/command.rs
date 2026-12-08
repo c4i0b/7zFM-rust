@@ -11,6 +11,12 @@ pub enum DialogKind {
     CopyDestination,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewMode {
+    Details,
+    List,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     OpenArchive {
@@ -85,6 +91,9 @@ pub enum Command {
     InvertPanelSelection {
         panel: usize,
     },
+    DeselectAllPanel {
+        panel: usize,
+    },
     SortPanel {
         panel: usize,
         key: SortKey,
@@ -123,5 +132,40 @@ pub enum Command {
     CancelNewFolder,
     SetLocale {
         locale: Locale,
+    },
+    RefreshPanels,
+    ToggleFlatView {
+        panel: usize,
+    },
+    SetViewMode {
+        panel: usize,
+        mode: ViewMode,
+    },
+    OpenFoldersHistory,
+    CloseFoldersHistory,
+    AddFavorite {
+        panel: usize,
+    },
+    ShowAbout,
+    CloseAbout,
+    OpenRename {
+        panel: usize,
+    },
+    SubmitRename,
+    CancelRename,
+    OpenSelectionDialog {
+        panel: usize,
+        select: bool,
+    },
+    SubmitSelection,
+    CancelSelection,
+    SelectByType {
+        panel: usize,
+        select: bool,
+    },
+    MovePanelFocus {
+        panel: usize,
+        delta: isize,
+        shift: bool,
     },
 }

@@ -14,8 +14,8 @@ use std::time::Duration;
 mod command;
 mod panel;
 
-pub use command::{Command, DialogKind};
-pub use panel::{FsListerProvider, Panel};
+pub use command::{Command, DialogKind, ViewMode};
+pub use panel::{FlatListerProvider, FsListerProvider, Panel};
 pub use sevenz_fm_core::{
     ConflictInfo, FileInfo, FileOverwrite, FsEntry, Locale, SortKey, SortState, Str,
 };
@@ -138,6 +138,10 @@ pub enum FsOp {
     CreateFolder {
         path: String,
     },
+    Rename {
+        path: String,
+        new_name: String,
+    },
 }
 
 #[derive(Debug)]
@@ -229,6 +233,22 @@ impl Default for NewFolderDialog {
             name: Str::NewFolder.text(Locale::En).to_owned(),
         }
     }
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct RenameDialog {
+    pub open: bool,
+    pub panel: usize,
+    pub name: String,
+    pub input: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct SelectionDialog {
+    pub open: bool,
+    pub panel: usize,
+    pub select: bool,
+    pub mask: String,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -471,6 +491,10 @@ fn real_fs_ops() -> FsOpsProvider {
         }
         FsOp::CreateFolder { path } => {
             sevenz_fm_core::create_folder(Path::new(&path))?;
+            Ok(OpOutcome::Completed)
+        }
+        FsOp::Rename { path, new_name } => {
+            sevenz_fm_core::rename_item(Path::new(&path), &new_name)?;
             Ok(OpOutcome::Completed)
         }
     })
@@ -908,10 +932,17 @@ pub struct App {
     pub delete_prompt: DeletePrompt,
     pub info_dialog: InfoDialog,
     pub new_folder: NewFolderDialog,
+    pub rename: RenameDialog,
+    pub selection_dialog: SelectionDialog,
+    pub folder_history: Vec<String>,
+    pub history_open: bool,
+    pub favorites: Vec<String>,
+    pub about_open: bool,
     pub dialog_pending: Option<DialogKind>,
     pub dialogs: DialogsProvider,
     pub lister: ListerProvider,
     pub fs_lister: FsListerProvider,
+    pub flat_lister: FlatListerProvider,
     pub fs_ops: FsOpsProvider,
     pub mount: MountProvider,
     pub op_runner: OpRunnerProvider,
@@ -960,10 +991,17 @@ impl App {
             delete_prompt: DeletePrompt::default(),
             info_dialog: InfoDialog::default(),
             new_folder: NewFolderDialog::default(),
+            rename: RenameDialog::default(),
+            selection_dialog: SelectionDialog::default(),
+            folder_history: Vec::new(),
+            history_open: false,
+            favorites: Vec::new(),
+            about_open: false,
             dialog_pending: None,
             dialogs: real_dialogs(),
             lister: real_lister(),
             fs_lister: panel::real_fs_lister(),
+            flat_lister: panel::real_flat_fs_lister(),
             fs_ops: real_fs_ops(),
             mount: real_mount(),
             op_runner: real_op_runner(),
@@ -1101,6 +1139,16 @@ impl App {
                 self.focused_panel = panel;
                 self.panels[panel].invert_selection();
             }
+            Command::DeselectAllPanel { panel } => {
+                self.focused_panel = panel;
+                let entries = self.panels[panel].entries.clone();
+                sevenz_fm_core::select_by_mask(
+                    &entries,
+                    "*",
+                    false,
+                    &mut self.panels[panel].selection,
+                );
+            }
             Command::SortPanel { panel, key } => {
                 self.focused_panel = panel;
                 self.panels[panel].apply_sort(key);
@@ -1136,6 +1184,44 @@ impl App {
                 self.error = None;
             }
             Command::SetLocale { locale } => self.set_locale(locale),
+            Command::RefreshPanels => self.refresh_panels(),
+            Command::ToggleFlatView { panel } => self.toggle_flat_view(panel),
+            Command::SetViewMode { panel, mode } => {
+                self.focused_panel = panel;
+                self.panels[panel].view_mode = mode;
+            }
+            Command::OpenFoldersHistory => self.history_open = true,
+            Command::CloseFoldersHistory => self.history_open = false,
+            Command::AddFavorite { panel } => self.add_favorite(panel),
+            Command::ShowAbout => self.about_open = true,
+            Command::CloseAbout => self.about_open = false,
+            Command::OpenRename { panel } => self.request_rename(panel),
+            Command::SubmitRename => self.submit_rename(),
+            Command::CancelRename => self.rename = RenameDialog::default(),
+            Command::OpenSelectionDialog { panel, select } => {
+                self.request_selection_dialog(panel, select)
+            }
+            Command::SubmitSelection => self.submit_selection(),
+            Command::CancelSelection => self.selection_dialog = SelectionDialog::default(),
+            Command::SelectByType { panel, select } => self.select_by_type_panel(panel, select),
+            Command::MovePanelFocus {
+                panel,
+                delta,
+                shift,
+            } => {
+                self.focused_panel = panel;
+                let mut rows = self.panels[panel].rows();
+                rows.insert(
+                    0,
+                    FsEntry {
+                        name: sevenz_fm_core::PARENT_NAME.to_owned(),
+                        is_dir: true,
+                        size: None,
+                        modified: None,
+                    },
+                );
+                sevenz_fm_core::move_focus(&rows, delta, shift, &mut self.panels[panel].selection);
+            }
         }
     }
 
@@ -1170,6 +1256,11 @@ impl App {
             self.error = None;
             return;
         }
+        let current = self.panels[index].path.clone();
+        if self.panels[index].archives.is_empty() && current != path {
+            self.remember_folder(&current);
+        }
+        self.remember_folder(path);
         if let Some((archive, inner)) = sevenz_fm_core::split_archive_target(path) {
             self.mount_panel_archive(
                 index,
@@ -1294,7 +1385,11 @@ impl App {
             panel.list_rx = Some(rx);
         }
         let requests = self.panels[index].tree.reveal(path);
-        let lister = self.fs_lister.clone();
+        let lister = if self.panels[index].flat {
+            self.flat_lister.clone()
+        } else {
+            self.fs_lister.clone()
+        };
         let ctx = self.ctx.clone();
         let listed = path.to_owned();
         std::thread::spawn(move || {
@@ -2017,6 +2112,143 @@ impl App {
         }
     }
 
+    fn remember_folder(&mut self, path: &str) {
+        if self.panels[self.focused_panel].path == path
+            && self.folder_history.first().map(String::as_str) == Some(path)
+        {
+            return;
+        }
+        self.folder_history.retain(|old| old != path);
+        self.folder_history.insert(0, path.to_owned());
+        self.folder_history.truncate(16);
+    }
+
+    fn toggle_flat_view(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some(Str::CreateFolderInsideArchive.text(self.locale).to_owned());
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
+            return;
+        }
+        self.panels[panel].flat = !self.panels[panel].flat;
+        let path = self.panels[panel].path.clone();
+        self.error = None;
+        self.begin_panel_listing(panel, &path);
+    }
+
+    fn add_favorite(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        let path = self.panels[panel].path.clone();
+        self.favorites.retain(|old| old != &path);
+        self.favorites.insert(0, path);
+        self.favorites.truncate(16);
+        self.error = None;
+        self.status = Some(Str::FavoriteAdded.text(self.locale).to_owned());
+    }
+
+    fn request_rename(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some(Str::RenameInsideArchive.text(self.locale).to_owned());
+            return;
+        }
+        let Some(name) = self.panels[panel].selection.info_target() else {
+            self.error = Some(Str::SelectOneItem.text(self.locale).to_owned());
+            return;
+        };
+        self.error = None;
+        self.rename = RenameDialog {
+            open: true,
+            panel,
+            name: name.clone(),
+            input: name,
+        };
+    }
+
+    fn submit_rename(&mut self) {
+        let prompt = std::mem::take(&mut self.rename);
+        let name = prompt.input.trim().to_owned();
+        if name.is_empty() {
+            self.error = Some(Str::RenameEmptyName.text(self.locale).to_owned());
+            return;
+        }
+        if let Err(error) = sevenz_fm_core::validate_folder_name(&name) {
+            self.error = Some(match error {
+                Str::EnterFolderName => Str::RenameEmptyName.text(self.locale).to_owned(),
+                _ => Str::RenameInvalidName.text(self.locale).to_owned(),
+            });
+            return;
+        }
+        let original = self.panels[prompt.panel].selection.info_target();
+        let Some(name_before) = original else {
+            self.error = Some(Str::SelectOneItem.text(self.locale).to_owned());
+            return;
+        };
+        let path = sevenz_fm_core::child_path(&self.panels[prompt.panel].path, &name_before);
+        let destination = sevenz_fm_core::child_path(&self.panels[prompt.panel].path, &name);
+        if name != name_before && Path::new(&destination).exists() {
+            self.error = Some(Str::RenameTargetExists.text(self.locale).to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some(Str::FileOpAlready.text(self.locale).to_owned());
+            return;
+        }
+        self.error = None;
+        self.status = Some(Str::RenamedStatus.text(self.locale).to_owned());
+        self.fs_op = Some(self.spawn_fs_op(
+            FsOp::Rename {
+                path,
+                new_name: name,
+            },
+            Str::RenamedStatus.text(self.locale).to_owned(),
+            Str::RenamedStatus.text(self.locale).to_owned(),
+            Str::FileWorkerDied.text(self.locale),
+        ));
+    }
+
+    fn request_selection_dialog(&mut self, panel: usize, select: bool) {
+        self.focused_panel = panel;
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
+            return;
+        }
+        self.error = None;
+        self.selection_dialog = SelectionDialog {
+            open: true,
+            panel,
+            select,
+            mask: "*".to_owned(),
+        };
+    }
+
+    fn submit_selection(&mut self) {
+        let prompt = std::mem::take(&mut self.selection_dialog);
+        let entries = self.panels[prompt.panel].entries.clone();
+        let selection = &mut self.panels[prompt.panel].selection;
+        sevenz_fm_core::select_by_mask(&entries, &prompt.mask, prompt.select, selection);
+        self.error = None;
+    }
+
+    fn select_by_type_panel(&mut self, panel: usize, select: bool) {
+        self.focused_panel = panel;
+        let entries = self.panels[panel].entries.clone();
+        let Some(focused) = self.panels[panel].selection.focused_row.clone() else {
+            self.error = Some(Str::NothingSelected.text(self.locale).to_owned());
+            return;
+        };
+        sevenz_fm_core::select_by_type(
+            &entries,
+            &focused,
+            select,
+            &mut self.panels[panel].selection,
+        );
+        self.error = None;
+    }
+
     fn drain_fs_op(&mut self) {
         let Some(op) = self.fs_op.as_mut() else {
             return;
@@ -2529,6 +2761,77 @@ impl App {
                     && !i.modifiers.shift
             }) {
                 Some(Command::ShowInfo { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::F2)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::OpenRename { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::F12)
+                    && i.modifiers.alt
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::OpenFoldersHistory)
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::R)
+                    && i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::RefreshPanels)
+            } else if let Some((alt, shift)) = ctx.input(|i| {
+                if (i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Minus))
+                    && !i.modifiers.ctrl
+                    && !(i.modifiers.alt && i.modifiers.shift)
+                {
+                    Some((i.modifiers.alt, i.modifiers.shift))
+                } else {
+                    None
+                }
+            }) {
+                let select = ctx.input(|i| i.key_pressed(egui::Key::Plus));
+                Some(if alt {
+                    Command::SelectByType {
+                        panel: index,
+                        select,
+                    }
+                } else if shift {
+                    if select {
+                        Command::SelectAllPanel { panel: index }
+                    } else {
+                        Command::DeselectAllPanel { panel: index }
+                    }
+                } else {
+                    Command::OpenSelectionDialog {
+                        panel: index,
+                        select,
+                    }
+                })
+            } else if let Some((delta, shift)) = ctx.input(|i| {
+                if (i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::ArrowDown))
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                {
+                    Some((
+                        if i.key_pressed(egui::Key::ArrowDown) {
+                            1
+                        } else {
+                            -1
+                        },
+                        i.modifiers.shift,
+                    ))
+                } else {
+                    None
+                }
+            }) {
+                Some(Command::MovePanelFocus {
+                    panel: index,
+                    delta,
+                    shift,
+                })
             } else {
                 None
             }
@@ -2904,6 +3207,123 @@ impl App {
         }
     }
 
+    fn render_rename_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.rename.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        egui::Window::new(Str::RenameTitle.text(locale))
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(Str::RenameLabel.text(locale));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.rename.input)
+                            .hint_text(Str::RenameLabel.text(locale))
+                            .desired_width(200.0),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Ok.text(locale)).clicked() {
+                        submit = true;
+                    }
+                    if ui.button(Str::Cancel.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if submit {
+            self.dispatch(Command::SubmitRename);
+        }
+        if cancel {
+            self.dispatch(Command::CancelRename);
+        }
+    }
+
+    fn render_selection_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.selection_dialog.open {
+            return;
+        }
+        let title = if self.selection_dialog.select {
+            Str::MenuSelect
+        } else {
+            Str::MenuDeselect
+        };
+        let mut submit = false;
+        let mut cancel = false;
+        egui::Window::new(title.text(locale))
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(Str::SelectMaskLabel.text(locale));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.selection_dialog.mask)
+                            .hint_text(Str::SelectMaskLabel.text(locale))
+                            .desired_width(200.0),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Ok.text(locale)).clicked() {
+                        submit = true;
+                    }
+                    if ui.button(Str::Cancel.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if submit {
+            self.dispatch(Command::SubmitSelection);
+        }
+        if cancel {
+            self.dispatch(Command::CancelSelection);
+        }
+    }
+
+    fn render_folder_history(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.history_open {
+            return;
+        }
+        let mut open = true;
+        let mut navigate: Option<String> = None;
+        let paths = self.folder_history.clone();
+        egui::Window::new(Str::FoldersHistoryTitle.text(locale))
+            .open(&mut open)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                for path in paths {
+                    if ui.button(&path).clicked() {
+                        navigate = Some(path);
+                    }
+                }
+            });
+        if let Some(path) = navigate {
+            self.dispatch(Command::NavigatePanel {
+                panel: self.focused_panel,
+                path,
+            });
+        }
+        if !open {
+            self.history_open = false;
+        }
+    }
+
+    fn render_about(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.about_open {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new(Str::MenuAbout.text(locale))
+            .open(&mut open)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.label(Str::AboutBody.text(locale));
+            });
+        if !open {
+            self.about_open = false;
+        }
+    }
+
     fn render_info_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
         if !self.info_dialog.open {
             return;
@@ -3214,6 +3634,10 @@ impl App {
         self.render_delete_prompt(ui.ctx(), locale);
         self.render_info_dialog(ui.ctx(), locale);
         self.render_new_folder_dialog(ui.ctx(), locale);
+        self.render_rename_dialog(ui.ctx(), locale);
+        self.render_selection_dialog(ui.ctx(), locale);
+        self.render_folder_history(ui.ctx(), locale);
+        self.render_about(ui.ctx(), locale);
         self.render_progress(ui.ctx(), locale);
         self.render_password_prompt(ui.ctx(), locale);
         self.render_overwrite_prompt(ui.ctx(), locale);
@@ -3255,6 +3679,11 @@ impl App {
                             panel: self.focused_panel,
                         });
                     }
+                    if ui.button(Str::MenuRename.text(locale)).clicked() {
+                        command = Some(Command::OpenRename {
+                            panel: self.focused_panel,
+                        });
+                    }
                     if ui.button(Str::MenuProperties.text(locale)).clicked() {
                         command = Some(Command::ShowInfo {
                             panel: self.focused_panel,
@@ -3267,10 +3696,102 @@ impl App {
                             panel: self.focused_panel,
                         });
                     }
+                    if ui.button(Str::DeselectAll.text(locale)).clicked() {
+                        command = Some(Command::DeselectAllPanel {
+                            panel: self.focused_panel,
+                        });
+                    }
                     if ui.button(Str::MenuInvertSelection.text(locale)).clicked() {
                         command = Some(Command::InvertPanelSelection {
                             panel: self.focused_panel,
                         });
+                    }
+                    if ui.button(Str::MenuSelect.text(locale)).clicked() {
+                        command = Some(Command::OpenSelectionDialog {
+                            panel: self.focused_panel,
+                            select: true,
+                        });
+                    }
+                    if ui.button(Str::MenuDeselect.text(locale)).clicked() {
+                        command = Some(Command::OpenSelectionDialog {
+                            panel: self.focused_panel,
+                            select: false,
+                        });
+                    }
+                    if ui.button(Str::MenuSelectByType.text(locale)).clicked() {
+                        command = Some(Command::SelectByType {
+                            panel: self.focused_panel,
+                            select: true,
+                        });
+                    }
+                    if ui.button(Str::MenuDeselectByType.text(locale)).clicked() {
+                        command = Some(Command::SelectByType {
+                            panel: self.focused_panel,
+                            select: false,
+                        });
+                    }
+                });
+                egui::menu::MenuButton::new(Str::MenuView.text(locale)).ui(ui, |ui| {
+                    if ui.button(Str::MenuViewList.text(locale)).clicked() {
+                        command = Some(Command::SetViewMode {
+                            panel: self.focused_panel,
+                            mode: ViewMode::List,
+                        });
+                    }
+                    if ui.button(Str::MenuViewDetails.text(locale)).clicked() {
+                        command = Some(Command::SetViewMode {
+                            panel: self.focused_panel,
+                            mode: ViewMode::Details,
+                        });
+                    }
+                    if ui.button(Str::MenuFlatView.text(locale)).clicked() {
+                        command = Some(Command::ToggleFlatView {
+                            panel: self.focused_panel,
+                        });
+                    }
+                    if ui.button(Str::MenuTwoPanels.text(locale)).clicked() {
+                        command = Some(Command::TogglePanels);
+                    }
+                    if ui.button(Str::MenuOpenParentFolder.text(locale)).clicked()
+                        && let Some(path) =
+                            sevenz_fm_core::parent_path(&self.panels[self.focused_panel].path)
+                    {
+                        command = Some(Command::NavigatePanel {
+                            panel: self.focused_panel,
+                            path,
+                        });
+                    }
+                    if ui.button(Str::MenuOpenRootFolder.text(locale)).clicked() {
+                        command = Some(Command::NavigatePanel {
+                            panel: self.focused_panel,
+                            path: "/".to_owned(),
+                        });
+                    }
+                    if ui.button(Str::MenuFoldersHistory.text(locale)).clicked() {
+                        command = Some(Command::OpenFoldersHistory);
+                    }
+                    if ui.button(Str::MenuRefresh.text(locale)).clicked() {
+                        command = Some(Command::RefreshPanels);
+                    }
+                });
+                egui::menu::MenuButton::new(Str::MenuFavorites.text(locale)).ui(ui, |ui| {
+                    if ui.button(Str::MenuAddToFavorites.text(locale)).clicked() {
+                        command = Some(Command::AddFavorite {
+                            panel: self.focused_panel,
+                        });
+                    }
+                    for path in self.favorites.clone() {
+                        if ui.button(&path).clicked() {
+                            command = Some(Command::NavigatePanel {
+                                panel: self.focused_panel,
+                                path,
+                            });
+                        }
+                    }
+                });
+                egui::menu::MenuButton::new(Str::MenuHelp.text(locale)).ui(ui, |ui| {
+                    if ui.button(Str::MenuAbout.text(locale)).clicked() {
+                        command = Some(Command::ShowAbout);
                     }
                 });
                 egui::menu::MenuButton::new(Str::MenuTools.text(locale)).ui(ui, |ui| {

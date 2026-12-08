@@ -368,11 +368,13 @@ Landing note: the popup uses egui's `Popup::context_menu` on each panel row (no 
 
 ### T14: menu and accelerator parity
 
-Status: open. Blocks: none. Gap cluster ranked 3 in docs/gaps.md (61 catalog rows).
+Status: done (24 rows `gap → wired`; the remaining rows carry upstream-cited decisions in docs/gaps.md; see roadmap Done). Blocks: none. Was gap cluster ranked 3 in docs/gaps.md (61 catalog rows).
 
 Enumerate the upstream menu/accelerator/panel-key omissions from `docs/parity-checklist.md` and implement the ones with a real command or a CLI-expressible effect: View, Favorites and Help menu bars, rename (F2), select/deselect by type and mask, split/combine menu entries, folders history, refresh, flat view and view modes where they have meaning here, plus the upstream panel navigation keys. Items with no implementable command stay `gap` with a decision, never a dead key or dead menu item.
 
 DoD: each implemented row moves from `gap` to `wired` (and to `effect-pinned` only with a real effect test carrying its row ID); kittest pins dispatch and rendering for each menu/key; unbound keys still dispatch nothing; `just check` green; one commit; roadmap/tasks/gaps/features updated; pushed.
+
+Landing note: 24 rows moved to `wired` with kittest pins in `crates/sevenz-fm/tests/ui.rs`: the View/Favorites/Help bars, refresh, folders history (Alt+F12), F2 rename through the `FsOp::Rename` worker, Edit > Select/Deselect/Deselect All/Select by Type/Deselect by Type and the numpad +/- keys, flat view, List/Details view modes, Open Root Folder, Up One Level and Up/Down focus keys. Rename keeps its filesystem effect pinned by the core `rename_item` integration test; raw-file Split stays a decided gap because 7zz 26.06 only splits archives (`PanelSplitFile.cpp:242`, `add_switches.rs`). Selection dialog uses upstream's exact `IDS_SELECT_MASK "Mask:"` (`resource.rc:240`), and the other captions follow the menu resources as corrected after owner review. The remaining menu/key rows carry per-row citations in docs/gaps.md; no key or item is dead.
 
 ### T15: default panel count
 

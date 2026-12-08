@@ -1,27 +1,40 @@
 # Parity gaps (live)
 
-Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **236 items, 110 gaps (46.6%)**. This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test.
-Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **229 items, 87 gaps (38.0%)** plus 13 cited intentional differences (5.7%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test.
+Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **236 items, 62 gaps (26.3%)** plus 13 cited intentional differences (5.5%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test.
 
 ## Ranked work
 
 | Rank | Gap cluster | Rows | Evidence | Affected surface | Estimate | Tracking task |
 |---:|---|---:|---|---|---:|---|
 | 1 | Panel context menu: dynamic verbs and columns only | 2 | `PanelMenu.cpp:743,824,1087`; `PanelItems.cpp:1396-1413` | panel list widget, command dispatch | — | T13 (File subset wired; no task for the dynamic remainder) |
-| 2 | Missing menus, accelerators and panel keys | 60 | `resource.rc` `IDM_MENU` tree, `resource.h`, `PanelKey.cpp`, `MyLoadMenu.cpp`; rows `M-*`, `K-*`, `A-*`, `S-ERROR-RENAMING`, `S-FOLDERS-HISTORY` | menu bar, keyboard bindings | 16 h | T14 |
+| 2 | Remaining menus, accelerators and panel keys | 36 | `resource.rc` `IDM_MENU` tree, `resource.h`, `PanelKey.cpp`, `MyLoadMenu.cpp`; rows `M-*`, `K-*`, `A-*` | menu bar, keyboard bindings | 8 h | T14 (24 rows wired; the rest have decisions below) |
 | 3 | Missing dialogs and toolbar detail | 16 | dialog `.rc` includes in `resource.rc`, `App.cpp:185-249`, bitmap headers; rows `D-*`, `BM-*`, `CFG-TOOLBAR-SPACING` | dialogs, toolbar | 10 h | T16 |
-| 4 | Engine commands and switches not exposed | 24 | `7zz -h` 26.06; upstream File menu hash/CRC/split/comment entries; rows `CLI-*`, `M-CRC*`, `M-HASH-ALL` | core command builders, GUI actions | 12 h | T18 |
-| 5 | Settings, Messages and Options pages | 8 | `resource.rc` includes `MenuPage.rc`, `SystemPage.rc`, `FoldersPage.rc`, `SettingsPage.rc`, `MessagesDialog.rc`; rows `D-*`, `M-OPTIONS` | settings surface, messages | 16 h | T17 |
-| 6 | Task-label names in tests (bookkeeping, owner follow-up) | — | `#[test]` names carrying `t11` tags added by the parity catalog, plus other unclear names | test names only | 2 h | T12 |
-| 1 | Default panel count is dual here, single upstream | 1 | `CPP/7zip/UI/FileManager/FM.cpp:129` (`kNumDefaultPanels = 1`), applied at `FM.cpp:315-326`; `App::new` starts two panels | panel shell, session start | 1 h | T15 |
-| 2 | Right-click context menu absent | 2 | `PanelMenu.cpp:1083-1160` builds the popup from the File menu via `MyLoadMenu.cpp:588-739`; verbs at `PanelMenu.cpp:743,824` | panel list widget, command dispatch | 8 h | T13 |
-| 3 | Missing menus, accelerators and panel keys | 60 | `resource.rc` `IDM_MENU` tree, `resource.h`, `PanelKey.cpp`, `MyLoadMenu.cpp`; rows `M-*`, `K-*`, `A-*`, `S-ERROR-RENAMING`, `S-FOLDERS-HISTORY` | menu bar, keyboard bindings | 16 h | T14 |
-| 4 | Missing dialogs and toolbar detail | 16 | dialog `.rc` includes in `resource.rc`, `App.cpp:185-249`, bitmap headers; rows `D-*`, `BM-*`, `CFG-TOOLBAR-SPACING` | dialogs, toolbar | 10 h | T16 |
-| 5 | Engine commands and switches (closed by T18) | 0 | `7zz -h` 26.06; 18 rows now `effect-pinned` through core builders and real-7zz tests, 6 rows decided below; GUI call sites are T18b | core command builders, GUI follow-up | — | done (T18) |
-| 6 | Settings, Messages and Options pages | 8 | `resource.rc` includes `MenuPage.rc`, `SystemPage.rc`, `FoldersPage.rc`, `SettingsPage.rc`, `MessagesDialog.rc`; rows `D-*`, `M-OPTIONS` | settings surface, messages | 16 h | T17 |
-| 7 | Task-label names in tests (bookkeeping, owner follow-up) | — | `#[test]` names carrying `t11` tags added by the parity catalog, plus other unclear names | test names only | 2 h | T12 |
+| 4 | Settings, Messages and Options pages | 8 | `resource.rc` includes `MenuPage.rc`, `SystemPage.rc`, `FoldersPage.rc`, `SettingsPage.rc`, `MessagesDialog.rc`; rows `D-*`, `M-OPTIONS` | settings surface, messages | 16 h | T17 |
+| 5 | Task-label names in tests (bookkeeping, owner follow-up) | — | `#[test]` names carrying `t11` tags added by the parity catalog, plus other unclear names | test names only | 2 h | T12 |
 
 Estimates are rough engineering hours including tests and docs, not commitments. Each cluster's DoD is in the named task block in `docs/tasks.md`. The parity catalog cites the task for every individual row; `just parity` rejects a terminal row without a decision pointer. The former rank 1 gap (`CFG-PANEL-DEFAULT`) closed in T15: this build now starts with one panel as upstream does (`CPP/7zip/UI/FileManager/FM.cpp:129`, applied at `FM.cpp:315-326`), with the kittest pin and owner decision recorded in the catalog row and docs/decisions.md. T13 closed the statically enumerable context-menu cluster with seven `CTX-*` rows; row 1 now records only the two dynamic remainder rows, which are limitations rather than implementation work: 7-Zip verbs depend on selected files and registry state, and the column-header menu needs visibility state this build does not have.
+
+## T14 decisions for the remaining rows
+
+### Raw-file Split is not a 7zz verb
+
+`M-SPLIT` stays a decided gap: `CPP/7zip/UI/FileManager/PanelSplitFile.cpp:242` (`CApp::Split`) splits one raw file into numbered volumes through in-process file interfaces, and `PanelSplitFile.cpp:433` (`CApp::Combine`) rejoins them. 7zz 26.06 has no raw-file split/combine verb: its `-v<size>` only splits the archives built by `a`, which is already effect-tested against real 7zz in `crates/sevenz-fm-core/tests/add_switches.rs`. Offering a File > Split menu here would promise a different artifact, so the row keeps its citation instead of a command. `M-COMBINE` is the matching `intentional-diff` decision.
+
+### Unbound menu entries
+
+`M-CLOSE` (`resource.rc:78`, `IDCLOSE`) is a window-manager close with no GUI command seam; `M-CREATE-FILE` (`resource.rc:73`, `PanelKey.cpp:196`) creates an empty file through in-process shell APIs; `M-HELP-CONTENTS` and both F1 keys call `ShowHelpWindow(kFMHelpTopic)` (`MyLoadMenu.cpp:921`, `PanelKey.cpp:99,257`) but no upstream help topic ships here; `M-OPEN-INSIDE-ONE`/`M-OPEN-INSIDE-PARSER` call `OpenItemInside(L"*"/L"#")` (`MyLoadMenu.cpp:757-758`) with no wildcard mount command; `M-OPEN-OUTSIDE` calls the Windows shell (`MyLoadMenu.cpp:755`, `App.cpp::OpenItemOutside`). Link, Comment and Diff stay T17/T18b work. None is rendered as a dead item.
+
+### View options without a command
+
+`M-VIEW-LARGE-ICONS`/`M-VIEW-SMALL-ICONS` (`resource.rc:98-99`, `MyLoadMenu.cpp:861-876`) are native `LVS_ICON`/`LVS_SMALLICON` styles; this build offers the List and Details modes that have a meaning in its fixed grid. The Toolbars rows (`resource.rc:116-122`, `MyLoadMenu.cpp:889-894`) toggle native toolbar visibility/metrics that do not exist here; `M-VIEW-TIME*` (`resource.rc:111,113`, `MyLoadMenu.cpp:503`) is a runtime time popup while timestamps come from `sevenz-fm-core::model::format_modified`; `M-VIEW-ARANGE-BY-TYPE`/`M-VIEW-ARANGE-NO-SORT` (`MyLoadMenu.cpp:880,883`) need sort keys this model does not have; `M-VIEW-AUTO-REFRESH` (`MyLoadMenu.cpp:436,890`) is a native refresh timer. Each is absent rather than disabled.
+
+### Unbound panel keys
+
+`K-INSERT` (`PanelKey.cpp:172`) is the Windows HDROP clipboard; `K-MULTIPLY` (`PanelKey.cpp:344`) is numpad `*` — egui 0.38 has no `Key::Multiply` and Invert Selection stays on the Edit menu (`MyLoadMenu.cpp:855`); `K-NEXT` (`PanelKey.cpp:224`) calls `EnterToFocused` with no visible effect; `K-SHIFT` (`PanelKey.cpp:92`) only resets a native selection marker; `K-LEFT`/`K-RIGHT` (`PanelKey.cpp:208,216`) delegate to native list/tree selection; `K-DIVIDE`/`K-OEM-5` (`PanelKey.cpp:265,268`) are commented out upstream; `K-DELETE-2` (`PanelKey.cpp:254`) is the same `VK_DELETE` as the wired `K-DELETE`; `A-VK-F1`/`A-VK-F12` (`resource.rc:10-11`) duplicate the panel keys. No key is bound without an effect.
+
+### Upstream-exact captions
+
+Where upstream defines a resource string, T14 uses it instead of invented English: `IDS_SELECT_MASK "Mask:"` (`resource.rc:240`, used by `CPanel::SelectSpec` in `PanelSelect.cpp:154-160`) is the selection dialog's visible label and its accessible hint; `IDS_SELECT "Select"`/`IDS_DESELECT "Deselect"` (`resource.rc:238-239`) title those dialogs; `IDS_FOLDERS_HISTORY "Folders History"` (`resource.rc:243`) titles the history window; menu captions are taken verbatim minus `&` and `\t` accelerators from `resource.rc:45,73,89-93,98-101,108,124-126,134-136,154-159`. The rename dialog, About body and the Favorites/renamed status messages are this build's own UI because upstream renames by in-place label editing (`PanelOperations.cpp:478`) and has no matching dialog strings; they are labeled as extensions in features.md.
 
 ## Explicit decisions (not gaps)
 

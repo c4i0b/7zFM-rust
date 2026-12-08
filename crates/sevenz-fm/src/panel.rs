@@ -9,10 +9,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::UNIX_EPOCH;
 
-use crate::command::Command;
+use crate::command::{Command, ViewMode};
 use crate::{Locale, MountOutcome, MountRequest, Str};
 
 pub type FsListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
+pub type FlatListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 
 pub enum PanelListing {
     Real(io::Result<Vec<FsEntry>>),
@@ -50,6 +51,13 @@ pub fn real_fs_lister() -> FsListerProvider {
     })
 }
 
+pub fn real_flat_fs_lister() -> FlatListerProvider {
+    let lister = real_fs_lister();
+    Arc::new(move |path: String| {
+        sevenz_fm_core::flat_entries(&path, |path| lister(path.to_owned()))
+    })
+}
+
 pub struct TempDir(pub PathBuf);
 
 impl Drop for TempDir {
@@ -79,6 +87,8 @@ pub struct Panel {
     pub tree: PanelTree,
     pub tree_rx: Vec<(String, mpsc::Receiver<io::Result<Vec<FsEntry>>>)>,
     pub archives: Vec<ArchiveFrame>,
+    pub flat: bool,
+    pub view_mode: ViewMode,
 }
 
 impl Panel {
@@ -96,6 +106,8 @@ impl Panel {
             tree: PanelTree::default(),
             tree_rx: Vec::new(),
             archives: Vec::new(),
+            flat: false,
+            view_mode: ViewMode::Details,
         }
     }
 
@@ -197,17 +209,22 @@ pub fn show(
                         .id_salt(format!("panel-list-{index}"))
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
+                            let details = panel.view_mode == ViewMode::Details;
                             egui::Grid::new(format!("panel-grid-{index}"))
                                 .striped(true)
-                                .num_columns(3)
+                                .num_columns(if details { 3 } else { 1 })
                                 .show(ui, |ui| {
-                                    for key in [SortKey::Name, SortKey::Size, SortKey::Modified] {
-                                        if ui.button(key.header().text(locale)).clicked() {
-                                            commands.push(Command::FocusPanel { panel: index });
-                                            commands.push(Command::SortPanel { panel: index, key });
+                                    if details {
+                                        for key in [SortKey::Name, SortKey::Size, SortKey::Modified]
+                                        {
+                                            if ui.button(key.header().text(locale)).clicked() {
+                                                commands.push(Command::FocusPanel { panel: index });
+                                                commands
+                                                    .push(Command::SortPanel { panel: index, key });
+                                            }
                                         }
+                                        ui.end_row();
                                     }
-                                    ui.end_row();
                                     let modifiers = ui.input(|i| i.modifiers);
                                     let parent = FsEntry {
                                         name: PARENT_NAME.to_owned(),
@@ -254,12 +271,20 @@ pub fn show(
                                                 });
                                             }
                                         }
-                                        ui.label(
-                                            entry.size.map(|s| s.to_string()).unwrap_or_default(),
-                                        );
-                                        ui.label(
-                                            entry.modified.map(format_modified).unwrap_or_default(),
-                                        );
+                                        if details {
+                                            ui.label(
+                                                entry
+                                                    .size
+                                                    .map(|s| s.to_string())
+                                                    .unwrap_or_default(),
+                                            );
+                                            ui.label(
+                                                entry
+                                                    .modified
+                                                    .map(format_modified)
+                                                    .unwrap_or_default(),
+                                            );
+                                        }
                                         ui.end_row();
                                         show_context_menu(
                                             ui, &response, panel, index, entry, commands, locale,
