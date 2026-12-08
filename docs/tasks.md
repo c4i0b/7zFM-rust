@@ -164,7 +164,7 @@ DoD: testing.md gains the enforceable layer rules that the audits needed (one be
 
 ## Audit backlog (both read-only audits at 3cdffb3)
 
-Specific findings that do not fit a single task block above. The task that owns the area closes its entries; anything left after R4-R9 must be promoted to its own task, never dropped silently. Coverage rule for every deletion: the same given/when/then stays pinned at the cheaper layer.
+Specific findings that do not fit a single task block above. The task that owns the area closes its entries; anything left after R4-R9 must be promoted to its own task, never dropped silently. Coverage rule for every deletion: the same given/when/then stays pinned at the cheaper layer. Every finding may close with a pin OR generate a new task with its own scope and DoD — never force-close a gap just to empty the backlog. Record both outcomes in the tasks file.
 
 ### Promised behaviors with no pin (owner: the task that owns the surface)
 - drag-and-drop extraction and drop-in archive open: only the drop-zone label is tested
@@ -235,13 +235,23 @@ eframe runs on Windows: packaging (GitHub Actions windows runner producing the a
 
 DoD: CI builds a Windows asset; tests that assert path behavior pass cross-platform (or are gated with explicit reasoning); release workflow produces both assets; `just check` green, one commit, docs updated, pushed.
 
+### T9a: Linux runtime smoke + distrobox
+
+Status: open. Blocks: T9b (shares the `--smoke` mode and the acceptance pattern).
+
+The gate runs unit/integration tests but never executes the shipped Linux binary end to end. Add the headless `--smoke` mode first (open a real archive, list, extract one entry, test it with the real 7zz, exit 0; invisible in normal use), then make the release/CI build job run that binary from the artifact with a bounded timeout and assert exit code and expected output. No wine here — this is the floor T9b builds on.
+
+After the smoke works, install the binary in a NEW distrobox (name `7zfm-rust`, Debian-based image matching the tooling image's glibc; do NOT touch the existing `cachy-noctalia` box) so the owner can test interactively while later tasks proceed: copy the built `7zfm-rust` and the verified 7zz 26.06 into it, verify `distrobox enter 7zfm-rust -- 7zfm-rust --smoke` succeeds, and report the exact GUI launch command (host DISPLAY=:0 / WAYLAND=wayland-1 are available and distrobox forwards them). Fix whatever the in-box run reveals before marking the task done.
+
+DoD: `7zfm-rust --smoke` succeeds in the tooling container against real 7zz 26.06; CI runs it on the packaged Linux asset and fails on crash/timeout/wrong output; the same binary + 7zz run `--smoke` inside the new distrobox and the GUI launch command is recorded in docs/development.md; `just check` green; one commit; tasks/roadmap updated; pushed.
+
 ### T9b: Windows runtime smoke via wine (acceptance for T9)
 
 Status: open. Blocks: T10 (final release must not ship a Windows asset that was never run). Follow-up from T9: CI builds and tests on `windows-latest`, but nothing proves the shipped `.exe` actually starts and drives `7z.exe`. Host has `wine 11.22 (Staging)`; the tooling container has no wine — run wine in an ephemeral container (dedicated wine image or one-off install in a throwaway container), do NOT add wine to the shared tooling image unless the task proves it necessary.
 
 Scope: add a headless `--smoke` mode to the Windows binary (no GUI thread) that opens a real archive, lists it, extracts one entry and tests it using the resolved 7zz/7z.exe, then exits 0; keep it invisible in normal use. Add a CI job (ubuntu-latest + wine container) that downloads the Windows artifact built by `release.yml`/`ci.yml`, installs the official 7z.exe alongside it, and runs the smoke under wine with a bounded timeout. Also attempt a GUI-start smoke under wine with software rendering and report honestly whether it works (wgpu/D3D under wine may not be available) — if it cannot work, document the limitation and keep the headless smoke as the acceptance floor.
 
-DoD: the Windows artifact starts under wine in a container, completes the add/list/extract/test smoke with the real 7z.exe and exits 0; the CI job runs this on every PR/push and fails on crash/timeout/wrong output; docs/development.md records the wine acceptance command and the GUI limitation; `just check` green; one commit; roadmap/tasks updated; pushed.
+DoD: the Windows artifact starts under wine in a container, completes the add/list/extract/test smoke with the real 7z.exe and exits 0; the CI job runs this on every PR/push and fails on crash/timeout/wrong output; docs/development.md records the wine acceptance command and the GUI limitation; `just check` green; one commit; roadmap/tasks updated; pushed. Results may generate follow-up tasks (wine/GUI-render limitations, missing runtime deps): report the evidence and queue a task with its own DoD. Do not paper over a failure to make the acceptance green.
 
 ### T10: as-is release
 
