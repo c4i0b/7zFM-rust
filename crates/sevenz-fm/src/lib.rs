@@ -75,10 +75,10 @@ fn method_name(method: Method) -> &'static str {
 
 fn update_name(update: UpdateMode) -> &'static str {
     match update {
-        UpdateMode::AddAndReplace => "add and replace",
-        UpdateMode::UpdateOnly => "update only",
-        UpdateMode::Synchronize => "synchronize",
-        UpdateMode::AddNoReplace => "add without replacing",
+        UpdateMode::AddAndReplace => "Add and replace files",
+        UpdateMode::UpdateAndAdd => "Update and add files",
+        UpdateMode::FreshenExisting => "Freshen existing files",
+        UpdateMode::Synchronize => "Synchronize files",
     }
 }
 
@@ -400,9 +400,9 @@ impl App {
                         .show_ui(ui, |ui| {
                             for mode in [
                                 UpdateMode::AddAndReplace,
-                                UpdateMode::UpdateOnly,
+                                UpdateMode::UpdateAndAdd,
+                                UpdateMode::FreshenExisting,
                                 UpdateMode::Synchronize,
-                                UpdateMode::AddNoReplace,
                             ] {
                                 ui.selectable_value(&mut self.add.update, mode, update_name(mode));
                             }

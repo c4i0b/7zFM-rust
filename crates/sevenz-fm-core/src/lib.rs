@@ -102,9 +102,9 @@ impl Method {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateMode {
     AddAndReplace,
-    UpdateOnly,
+    UpdateAndAdd,
+    FreshenExisting,
     Synchronize,
-    AddNoReplace,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,13 +163,9 @@ pub fn add_command(options: &AddOptions) -> Vec<String> {
     }
     match options.update {
         UpdateMode::AddAndReplace => {}
-        UpdateMode::UpdateOnly => args.push("-u!a-".to_owned()),
-        UpdateMode::Synchronize => {
-            args.push("-u-".to_owned());
-            args.push("-up0".to_owned());
-            args.push("-u!a-".to_owned());
-        }
-        UpdateMode::AddNoReplace => args.push("-uo-".to_owned()),
+        UpdateMode::UpdateAndAdd => args.push("-up1q1r2x1y2z1w2".to_owned()),
+        UpdateMode::FreshenExisting => args.push("-up1q1r0x1y2z1w2".to_owned()),
+        UpdateMode::Synchronize => args.push("-up1q0r2x1y2z1w2".to_owned()),
     }
     if let Some(password) = &options.password {
         args.push(format!("-p{password}"));
@@ -187,7 +183,7 @@ pub fn add_command(options: &AddOptions) -> Vec<String> {
     args
 }
 
-fn sevenz_binary() -> String {
+pub fn sevenz_binary() -> String {
     std::env::var("SEVENZ_FM_7ZZ").unwrap_or_else(|_| "7zz".to_owned())
 }
 
@@ -407,9 +403,9 @@ mod tests {
     fn add_command_maps_update_modes() {
         let cases = [
             (UpdateMode::AddAndReplace, vec![] as Vec<&str>),
-            (UpdateMode::UpdateOnly, vec!["-u!a-"]),
-            (UpdateMode::Synchronize, vec!["-u-", "-up0", "-u!a-"]),
-            (UpdateMode::AddNoReplace, vec!["-uo-"]),
+            (UpdateMode::UpdateAndAdd, vec!["-up1q1r2x1y2z1w2"]),
+            (UpdateMode::FreshenExisting, vec!["-up1q1r0x1y2z1w2"]),
+            (UpdateMode::Synchronize, vec!["-up1q0r2x1y2z1w2"]),
         ];
         for (mode, switches) in cases {
             let args = add_command(&AddOptions {
@@ -446,9 +442,7 @@ mod tests {
                 "-m0=lzma".to_owned(),
                 "-md=64m".to_owned(),
                 "-mmt=4".to_owned(),
-                "-u-".to_owned(),
-                "-up0".to_owned(),
-                "-u!a-".to_owned(),
+                "-up1q0r2x1y2z1w2".to_owned(),
                 "-psecret".to_owned(),
                 "-mhe".to_owned(),
                 "-ms=on".to_owned(),

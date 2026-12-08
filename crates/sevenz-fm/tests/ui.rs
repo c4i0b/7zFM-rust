@@ -150,12 +150,12 @@ fn add_dialog_summary_reflects_current_options() {
     harness.run();
     harness.state_mut().add.format = sevenz_fm_core::Format::Zip;
     harness.state_mut().add.level = sevenz_fm_core::Level::Store;
-    harness.state_mut().add.update = sevenz_fm_core::UpdateMode::UpdateOnly;
+    harness.state_mut().add.update = sevenz_fm_core::UpdateMode::UpdateAndAdd;
     harness.run();
     let root = harness.root();
     root.get_by_label_contains("zip");
     root.get_by_label_contains("Store");
-    root.get_by_label_contains("update only");
+    root.get_by_label_contains("Update and add files");
 }
 
 #[test]

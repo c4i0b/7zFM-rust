@@ -15,7 +15,7 @@ git clone --depth 1 https://github.com/ip7z/7zip /tmp/7zip
 
 ## Add-to-archive dialog
 
-One dialog, one command. The full switch map:
+One dialog, one command. The switch map below reflects the four upstream 7zFM update modes (verified against 7zz 26.06 by integration tests in `crates/sevenz-fm-core/tests/update_modes.rs`; switches derived from `CPP/7zip/UI/Common/UpdateAction.cpp` in ip7z/7zip, action order `p q r x y z w`).
 
 | UI control | Values | 7zz switches |
 |---|---|---|
@@ -26,7 +26,7 @@ One dialog, one command. The full switch map:
 | compression method | 7z format only: LZMA2, LZMA | `-m0=<method>` |
 | dictionary size | 7z + LZMA/LZMA2, MB values | `-md=<n>m` |
 | CPU threads | number | `-mmt=<n>` |
-| update mode | add and replace (default), update only, synchronize, add no-replace | (none), `-u!a-`, `-u- -up0 -u!a-`, `-uo-` |
+| update mode | Add and replace files (default), Update and add files, Freshen existing files, Synchronize files | (none), `-up1q1r2x1y2z1w2`, `-up1q1r0x1y2z1w2`, `-up1q0r2x1y2z1w2` |
 | password | entry plus repeat, match enforced | `-p<password>` |
 | encrypt filenames | checkbox, with password | `-mhe` |
 | solid block | checkbox, 7z only | `-ms=on` |
