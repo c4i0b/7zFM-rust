@@ -64,6 +64,8 @@ Two surfaces, one flow:
 
 Windows acceptance uses the same `--smoke` mode in `tools/wine-smoke.sh`. The script reads `SEVENZ_VERSION` from the Containerfile, downloads the matching official x64 installer, verifies its digest against the GitHub release metadata through `gh`, extracts `7z.exe`/`7z.dll` with 7zz, copies the shipped `.exe` into the work directory and runs the pinned wine image from the script (a dedicated wine container, nothing installed in the shared tooling image). The container gets `WINEPATH=Z:\work` so the binary's PATH-based `7z.exe` resolution is exercised rather than bypassed with an override. The container is bounded at 90 s inside a 300 s outer timeout that also covers the image pull; any non-zero exit, crash or timeout fails, and stdout must be exactly `smoke ok: add, list, extract, test`. The image used for this acceptance carries wine 11.0; the host's wine 11.22 was not used.
 
+The Linux release asset is built inside the image named by the Containerfile `FROM`, not on the GitHub runner: the runner's glibc produced a binary requiring `GLIBC_2.43`, which cannot start on Debian trixie's `GLIBC_2.41` (release run 48173186739). The pinned image keeps the asset runnable in the tooling container and the `7zfm-rust` distrobox.
+
 The exact local acceptance command (the Windows binary was cross-compiled from this tree in a throwaway container with `x86_64-pc-windows-gnu` and mingw-w64 added there: no published Windows asset existed and ci.yml had no Windows artifact before this change):
 
     PATH=/tmp/opencode/t9b/bin:$PATH WINE_RUNTIME=podman \

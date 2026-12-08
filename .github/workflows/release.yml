@@ -93,14 +93,21 @@ jobs:
           echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
           echo "version: $version  tag: $TAG"
 
-      - name: "record the toolchain"
+      - name: "record the build toolchain"
         id: rustc
-        run: echo "version=$(rustc -V)" >> "$GITHUB_OUTPUT"
-
-      - name: "build, strip and checksum the binary"
         run: |
           set -euo pipefail
-          cargo build --release
+          image="$(sed -n 's/^FROM //p' Containerfile | head -1)"
+          echo "version=$(docker run --rm "$image" rustc -V)" >> "$GITHUB_OUTPUT"
+
+      - name: "build, strip and checksum the binary in the pinned toolchain image"
+        run: |
+          set -euo pipefail
+          image="$(sed -n 's/^FROM //p' Containerfile | head -1)"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace "$image" \
+            cargo build --release
           OUT="$RUNNER_TEMP/release"
           mkdir -p "$OUT"
           strip target/release/7zfm-rust \

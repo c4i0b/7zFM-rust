@@ -31,6 +31,13 @@ class ReleaseWorkflow(unittest.TestCase):
         ).group(1)
         self.assertEqual(call.strip(), '"$TAG" "$SUM_L" "$ASSET_LINUX"')
 
+    def test_linux_asset_is_built_in_the_pinned_toolchain_image(self):
+        block = job_block("build")
+        self.assertIn("docker run", block)
+        self.assertIn("s/^FROM //p' Containerfile", block)
+        self.assertIn("cargo build --release", block)
+        self.assertNotRegex(block, r"^\s{10}cargo build --release\s*$", re.M)
+
     def test_windows_jobs_remain_independent_gates(self):
         self.assertIn("needs: build-windows", job_block("windows-smoke"))
         self.assertTrue(job_block("build-windows"))
