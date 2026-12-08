@@ -83,7 +83,7 @@ DoD: kittest pins tree rendering, expand/collapse laziness (children requested o
 
 ### T5: virtual folder navigation into archives
 
-Status: open. Blocks: T6.
+Status: done (see roadmap Done for what landed). Blocks: T6.
 
 Panels open archives as folders (Enter on an archive mounts it; Backspace leaves): entries listed as virtual contents, navigation into subfolders inside the archive, nested archives per upstream behavior (read `Panel`/`FolderInterface` upstream code for what really happens before coding). Reuses the core listing runner; only what 7zz `l` can express — no invented capabilities.
 
@@ -158,3 +158,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - R2: password prompt for encrypted archives (see roadmap Done for what landed)
 - R3: overwrite dialog for extraction (see roadmap Done for what landed)
 - O1: pre-commit gate freshness marker (see roadmap Done for what landed)
+- T5: virtual folder navigation into archives (see roadmap Done for what landed)

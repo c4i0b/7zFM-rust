@@ -19,3 +19,56 @@ fn extracts_selected_paths_with_real_7zz() {
     let extracted = std::fs::read_to_string(dest.join("hello.txt")).expect("hello.txt");
     assert_eq!(extracted, "hello from the fixture\n");
 }
+
+#[test]
+fn child_navigation_filters_the_real_listing_of_an_archive() {
+    let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
+    let entries = sevenz_fm_core::list_entries(&archive).expect("7zz list");
+    let root: Vec<String> = sevenz_fm_core::child_entries(&entries, "")
+        .into_iter()
+        .map(|entry| entry.path)
+        .collect();
+    assert!(root.contains(&"dir".to_owned()), "{root:?}");
+    assert!(root.contains(&"hello.txt".to_owned()), "{root:?}");
+    assert!(!root.contains(&"dir/nested.txt".to_owned()), "{root:?}");
+    let dir = sevenz_fm_core::child_entries(&entries, "dir");
+    assert_eq!(dir.len(), 1, "7zz 26.06 lists dir/nested.txt: {dir:?}");
+    assert_eq!(dir[0].path, "nested.txt");
+    assert!(sevenz_fm_core::child_entries(&entries, "empty").is_empty());
+}
+
+#[test]
+fn nested_archives_mount_through_extraction_with_real_7zz() {
+    let root = std::env::temp_dir().join("sevenz-fm-nested-test");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("root dir");
+    std::fs::write(root.join("inner.txt"), "nested content").expect("inner file");
+    let inner = root.join("inner.7z");
+    sevenz_fm_core::add(&sevenz_fm_core::AddOptions {
+        archive: inner.display().to_string(),
+        paths: vec![root.join("inner.txt").display().to_string()],
+        ..sevenz_fm_core::AddOptions::default()
+    })
+    .expect("create inner archive");
+    let outer = root.join("outer.7z");
+    sevenz_fm_core::add(&sevenz_fm_core::AddOptions {
+        archive: outer.display().to_string(),
+        paths: vec![inner.display().to_string()],
+        ..sevenz_fm_core::AddOptions::default()
+    })
+    .expect("create outer archive");
+
+    let outer_entries = sevenz_fm_core::list_entries(&outer).expect("list outer");
+    assert!(
+        outer_entries.iter().any(|entry| entry.path == "inner.7z"),
+        "7zz 26.06 stores the nested archive as an entry: {outer_entries:?}"
+    );
+
+    let extracted_dir = root.join("extracted");
+    sevenz_fm_core::extract(&outer, &["inner.7z".to_owned()], &extracted_dir)
+        .expect("7zz extracts the nested archive entry");
+    let extracted = extracted_dir.join("inner.7z");
+    let nested = sevenz_fm_core::list_entries(&extracted).expect("list extracted nested archive");
+    let names: Vec<&str> = nested.iter().map(|entry| entry.path.as_str()).collect();
+    assert!(names.contains(&"inner.txt"), "{names:?}");
+}

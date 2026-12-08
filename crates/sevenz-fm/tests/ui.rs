@@ -2213,6 +2213,446 @@ fn address_bar_navigation_errors_land_visibly() {
     harness.root().get_by_label_contains("no such directory");
 }
 
+fn archive_entry(path: &str, is_dir: bool, size: Option<u64>) -> sevenz_fm_core::Entry {
+    sevenz_fm_core::Entry {
+        path: path.to_owned(),
+        size,
+        packed_size: None,
+        attributes: Some(if is_dir { "D" } else { "A" }.to_owned()),
+        modified: Some("2026-12-08 10:00:00".to_owned()),
+    }
+}
+
+fn archive_entries() -> Vec<sevenz_fm_core::Entry> {
+    vec![
+        archive_entry("dir", true, Some(0)),
+        archive_entry("dir/nested.txt", false, Some(21)),
+        archive_entry("hello.txt", false, Some(23)),
+        archive_entry("nested.7z", false, Some(64)),
+    ]
+}
+
+fn nested_archive_entries() -> Vec<sevenz_fm_core::Entry> {
+    vec![archive_entry("deep.txt", false, Some(4))]
+}
+
+fn mount_outcome(
+    request: &sevenz_fm::MountRequest,
+    entries: Vec<sevenz_fm_core::Entry>,
+) -> sevenz_fm::MountOutcome {
+    let source = if request.nested.is_some() {
+        format!("/tmp/sevenz-fm-{}", request.logical.replace('/', "_"))
+    } else {
+        request.source.clone()
+    };
+    sevenz_fm::MountOutcome {
+        source,
+        entries,
+        temp_dir: None,
+    }
+}
+
+fn fake_mount() -> sevenz_fm::MountProvider {
+    Arc::new(|request| {
+        let entries = if request.nested.is_some() {
+            nested_archive_entries()
+        } else {
+            archive_entries()
+        };
+        Ok(mount_outcome(&request, entries))
+    })
+}
+
+fn archive_fs_map() -> sevenz_fm::FsListerProvider {
+    Arc::new(|path: String| {
+        Ok(match path.as_str() {
+            "/" => vec![fs_entry("fake", true, None, None)],
+            "/fake" => vec![
+                fs_entry("root", true, None, None),
+                fs_entry("other", true, None, None),
+            ],
+            "/fake/root" => vec![
+                fs_entry("sub", true, None, None),
+                fs_entry("arc.7z", false, Some(500), Some(1)),
+                fs_entry("readme.txt", false, Some(5), Some(1)),
+            ],
+            "/fake/root/sub" => sub_entries(),
+            "/fake/other" => other_entries(),
+            _ => panic!("unexpected listing path: {path}"),
+        })
+    })
+}
+
+fn archive_panel_app() -> App {
+    let mut app = App::new(None);
+    app.fs_lister = archive_fs_map();
+    app.mount = fake_mount();
+    app.panels[0].path = "/fake/root".to_owned();
+    app.panels[1].path = "/fake/other".to_owned();
+    app
+}
+
+fn wait_for_mount(harness: &mut Harness<'static, App>, path: &str) {
+    wait_for(harness, |app| {
+        app.panels[0].path == path && !app.panels[0].entries.is_empty()
+    });
+}
+
+#[test]
+fn enter_on_an_archive_mounts_it_and_lists_the_top_level_asynchronously() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<sevenz_fm::MountRequest>::new()));
+    let recorded = seen.clone();
+    let mut app = archive_panel_app();
+    app.mount = Arc::new(move |request| {
+        recorded.lock().unwrap().push(request.clone());
+        let _ = gate.lock().unwrap().recv();
+        Ok(mount_outcome(&request, archive_entries()))
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenPanelEntry {
+            panel: 0,
+            name: "arc.7z".to_owned()
+        })
+    );
+    harness
+        .root()
+        .get_by_label_contains("listing /fake/root/arc.7z");
+    assert!(harness.state().panels[0].list_rx.is_some());
+    assert_eq!(
+        harness.state().panels[0].path,
+        "/fake/root",
+        "the panel keeps its folder while the mount runs"
+    );
+    let _ = release.send(());
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    let names: Vec<String> = harness.state().panels[0]
+        .rows()
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    assert_eq!(
+        names,
+        vec!["dir", "hello.txt", "nested.7z"],
+        "directories come first and the paths are relative to the archive root"
+    );
+    let root = harness.root();
+    root.get_by_label("hello.txt");
+    root.get_by_label("dir");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].source, "/fake/root/arc.7z");
+    assert!(seen[0].nested.is_none());
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn entering_an_archive_subfolder_shows_its_children_from_the_flat_listing() {
+    let seen = Arc::new(Mutex::new(Vec::<sevenz_fm::MountRequest>::new()));
+    let recorded = seen.clone();
+    let mut app = archive_panel_app();
+    app.mount = Arc::new(move |request| {
+        recorded.lock().unwrap().push(request.clone());
+        Ok(mount_outcome(&request, archive_entries()))
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    enter_dir(&mut harness, "dir");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root/arc.7z/dir".to_owned()
+        })
+    );
+    assert!(
+        harness.state().panels[0].list_rx.is_none(),
+        "navigating inside the archive filters the loaded listing locally"
+    );
+    assert_eq!(harness.state().panels[0].path, "/fake/root/arc.7z/dir");
+    let names: Vec<String> = harness.state().panels[0]
+        .rows()
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    assert_eq!(names, vec!["nested.txt"]);
+    harness.root().get_by_label("nested.txt");
+    assert_eq!(seen.lock().unwrap().len(), 1, "one mount, no re-listing");
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn backspace_from_a_subfolder_returns_to_the_archive_root_and_then_the_real_folder() {
+    let seen = Arc::new(Mutex::new(Vec::<sevenz_fm::MountRequest>::new()));
+    let recorded = seen.clone();
+    let mut app = archive_panel_app();
+    app.mount = Arc::new(move |request| {
+        recorded.lock().unwrap().push(request.clone());
+        Ok(mount_outcome(&request, archive_entries()))
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    enter_dir(&mut harness, "dir");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == "/fake/root/arc.7z/dir"
+    });
+    harness.key_down(egui::Key::Backspace);
+    harness.key_up(egui::Key::Backspace);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root/arc.7z".to_owned()
+        })
+    );
+    assert_eq!(harness.state().panels[0].path, "/fake/root/arc.7z");
+    harness.root().get_by_label("hello.txt");
+    assert!(harness.state().panels[0].list_rx.is_none());
+    harness.key_down(egui::Key::Backspace);
+    harness.key_up(egui::Key::Backspace);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root".to_owned()
+        })
+    );
+    wait_for_mount(&mut harness, "/fake/root");
+    assert!(
+        harness.state().panels[0].archives.is_empty(),
+        "leaving the archive root returns to the real folder"
+    );
+    harness.root().get_by_label("arc.7z");
+    assert_eq!(seen.lock().unwrap().len(), 1, "leaving never re-mounts");
+}
+
+#[test]
+fn the_parent_row_inside_an_archive_navigates_up_locally() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    enter_dir(&mut harness, "dir");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == "/fake/root/arc.7z/dir"
+    });
+    harness.root().get_by_label("..").click();
+    harness.run();
+    harness.key_down(egui::Key::Enter);
+    harness.key_up(egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root/arc.7z".to_owned()
+        })
+    );
+    harness.root().get_by_label("hello.txt");
+}
+
+#[test]
+fn a_navigation_while_a_virtual_mount_is_running_is_rejected() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let mut app = archive_panel_app();
+    app.mount = Arc::new(move |request| {
+        let _ = gate.lock().unwrap().recv();
+        Ok(mount_outcome(&request, archive_entries()))
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    assert!(harness.state().panels[0].list_rx.is_some());
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: "/fake/root/sub".to_owned(),
+    });
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("a listing is already running");
+    assert_eq!(harness.state().panels[0].path, "/fake/root");
+    let _ = release.send(());
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    harness.root().get_by_label("hello.txt");
+}
+
+#[test]
+fn an_encrypted_archive_prompts_and_opens_with_the_right_password() {
+    let seen = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+    let recorded = seen.clone();
+    let mut app = archive_panel_app();
+    app.mount = Arc::new(move |request| {
+        recorded.lock().unwrap().push(request.password.clone());
+        match request.password.as_deref() {
+            None => Err(password_required_error()),
+            Some("open-sesame") => Ok(mount_outcome(&request, archive_entries())),
+            Some(_) => Err(wrong_password_error()),
+        }
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    let window = harness.root().get_by_label("Enter password");
+    window.get_by_label_contains("password required");
+    harness.state_mut().password_prompt.password = "open-sesame".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    assert_eq!(
+        &*seen.lock().unwrap(),
+        &[None, Some("open-sesame".to_owned())]
+    );
+    assert!(!harness.state().password_prompt.open);
+    assert!(harness.state().password_prompt.password.is_empty());
+    assert!(harness.state().error.is_none());
+    harness.root().get_by_label("hello.txt");
+}
+
+#[test]
+fn the_status_bar_shows_the_virtual_path() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    enter_dir(&mut harness, "dir");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == "/fake/root/arc.7z/dir"
+    });
+    assert_eq!(
+        harness
+            .root()
+            .query_all_by_label("/fake/root/arc.7z/dir")
+            .count(),
+        2,
+        "the panel header and the status bar both show the virtual path"
+    );
+}
+
+#[test]
+fn a_failed_mount_lands_in_the_error_banner_and_stays_in_the_previous_folder() {
+    let mut app = archive_panel_app();
+    app.mount = Arc::new(|_request| {
+        Err(io::Error::other(
+            "7zz exited with 2: Cannot open the file as archive",
+        ))
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for(&mut harness, |app| app.error.is_some());
+    assert_eq!(harness.state().panels[0].path, "/fake/root");
+    assert!(
+        harness.state().panels[0]
+            .entries
+            .iter()
+            .any(|entry| entry.name == "arc.7z"),
+        "the previous folder's entries stay on screen"
+    );
+    assert!(harness.state().panels[0].archives.is_empty());
+    harness
+        .root()
+        .get_by_label_contains("Cannot open the file as archive");
+}
+
+#[test]
+fn enter_on_a_non_archive_file_does_nothing() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("readme.txt").click();
+    harness.run();
+    let previous = harness.state().last_command().cloned();
+    harness.key_down(egui::Key::Enter);
+    harness.key_up(egui::Key::Enter);
+    harness.run();
+    assert_eq!(harness.state().last_command(), previous.as_ref());
+    assert!(harness.state().panels[0].list_rx.is_none());
+    assert!(harness.state().panels[0].archives.is_empty());
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn a_nested_archive_opens_in_the_panel_and_backspace_returns_to_its_parent_archive() {
+    let seen = Arc::new(Mutex::new(Vec::<sevenz_fm::MountRequest>::new()));
+    let recorded = seen.clone();
+    let mut app = archive_panel_app();
+    app.mount = Arc::new(move |request| {
+        recorded.lock().unwrap().push(request.clone());
+        let entries = if request.nested.is_some() {
+            nested_archive_entries()
+        } else {
+            archive_entries()
+        };
+        Ok(mount_outcome(&request, entries))
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    enter_dir(&mut harness, "nested.7z");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenPanelEntry {
+            panel: 0,
+            name: "nested.7z".to_owned()
+        })
+    );
+    wait_for_mount(&mut harness, "/fake/root/arc.7z/nested.7z");
+    let names: Vec<String> = harness.state().panels[0]
+        .rows()
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    assert_eq!(names, vec!["deep.txt"]);
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        let nested = seen[1].nested.as_ref().expect("nested mount request");
+        assert_eq!(nested.parent_source, "/fake/root/arc.7z");
+        assert_eq!(nested.entry, "nested.7z");
+        assert_eq!(seen[1].logical, "/fake/root/arc.7z/nested.7z");
+    }
+    harness.key_down(egui::Key::Backspace);
+    harness.key_up(egui::Key::Backspace);
+    harness.run();
+    assert_eq!(harness.state().panels[0].path, "/fake/root/arc.7z");
+    harness.root().get_by_label("nested.7z");
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        2,
+        "returning from a nested archive never re-mounts"
+    );
+    harness.key_down(egui::Key::Backspace);
+    harness.key_up(egui::Key::Backspace);
+    harness.run();
+    wait_for_mount(&mut harness, "/fake/root");
+}
+
 fn password_required_error() -> io::Error {
     io::Error::other(
         "password required: 7zz prompted for a password, which cannot be answered without a terminal",

@@ -1,4 +1,5 @@
 use eframe::egui;
+use sevenz_fm_core::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -6,8 +7,17 @@ use std::sync::{Arc, mpsc};
 use std::time::UNIX_EPOCH;
 
 use crate::command::Command;
+use crate::{MountOutcome, MountRequest};
 
 pub type FsListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
+
+pub enum PanelListing {
+    Real(io::Result<Vec<FsEntry>>),
+    Mount {
+        request: Box<MountRequest>,
+        result: io::Result<MountOutcome>,
+    },
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FsEntry {
@@ -96,6 +106,43 @@ pub fn format_modified(secs: u64) -> String {
         year += 1;
     }
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
+}
+
+pub fn archive_entry_to_fs(entry: &Entry) -> FsEntry {
+    FsEntry {
+        name: entry.path.clone(),
+        is_dir: entry.is_dir(),
+        size: entry.size,
+        modified: entry
+            .modified
+            .as_deref()
+            .and_then(sevenz_fm_core::slt_timestamp),
+    }
+}
+
+pub fn virtual_display(logical: &str, inner: &str) -> String {
+    if inner.is_empty() {
+        logical.to_owned()
+    } else {
+        format!("{logical}/{inner}")
+    }
+}
+
+pub struct TempDir(pub PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub struct ArchiveFrame {
+    pub logical: String,
+    pub source: String,
+    pub inner: String,
+    pub entries: Vec<Entry>,
+    pub password: Option<String>,
+    pub temp: Option<TempDir>,
 }
 
 pub fn sorted_entries(entries: &[FsEntry], sort: SortState) -> Vec<FsEntry> {
@@ -206,10 +253,12 @@ pub struct Panel {
     pub anchor: Option<String>,
     pub focused_row: Option<String>,
     pub sort: SortState,
-    pub list_rx: Option<mpsc::Receiver<io::Result<Vec<FsEntry>>>>,
+    pub list_rx: Option<mpsc::Receiver<PanelListing>>,
+    pub pending_path: Option<String>,
     pub listed_once: bool,
     pub tree: PanelTree,
     pub tree_rx: Vec<(String, mpsc::Receiver<io::Result<Vec<FsEntry>>>)>,
+    pub archives: Vec<ArchiveFrame>,
 }
 
 impl Panel {
@@ -224,10 +273,37 @@ impl Panel {
             focused_row: None,
             sort: SortState::default(),
             list_rx: None,
+            pending_path: None,
             listed_once: false,
             tree: PanelTree::default(),
             tree_rx: Vec::new(),
+            archives: Vec::new(),
         }
+    }
+
+    pub fn apply_archive_frame(&mut self) {
+        if let Some(frame) = self.archives.last() {
+            let children = sevenz_fm_core::child_entries(&frame.entries, &frame.inner);
+            self.entries = children.iter().map(archive_entry_to_fs).collect();
+            self.path = virtual_display(&frame.logical, &frame.inner);
+            self.address_input = self.path.clone();
+        }
+        self.pending_path = None;
+        self.selected.clear();
+        self.anchor = None;
+        self.focused_row = None;
+    }
+
+    pub fn set_archive_inner(&mut self, inner: String) {
+        if let Some(frame) = self.archives.last_mut() {
+            frame.inner = inner;
+        }
+        self.apply_archive_frame();
+    }
+
+    pub fn leave_archive(&mut self) {
+        self.archives.clear();
+        self.pending_path = None;
     }
 
     pub fn rows(&self) -> Vec<FsEntry> {
@@ -331,16 +407,19 @@ pub fn show(
                     }
                 });
                 if panel.list_rx.is_some() {
-                    ui.label(format!("listing {}", panel.path));
+                    let pending = panel.pending_path.as_deref().unwrap_or(&panel.path);
+                    ui.label(format!("listing {pending}"));
                 }
                 ui.separator();
                 ui.horizontal_top(|ui| {
-                    let tree_width = (ui.available_width() * 0.35).clamp(80.0, 200.0);
-                    ui.vertical(|ui| {
-                        ui.set_width(tree_width);
-                        show_tree(ui, panel, index, commands);
-                    });
-                    ui.separator();
+                    if panel.archives.is_empty() {
+                        let tree_width = (ui.available_width() * 0.35).clamp(80.0, 200.0);
+                        ui.vertical(|ui| {
+                            ui.set_width(tree_width);
+                            show_tree(ui, panel, index, commands);
+                        });
+                        ui.separator();
+                    }
                     egui::ScrollArea::vertical()
                         .id_salt(format!("panel-list-{index}"))
                         .auto_shrink([false, false])
@@ -377,18 +456,25 @@ pub fn show(
                                                 shift: modifiers.shift,
                                             });
                                         }
-                                        if response.double_clicked()
-                                            && (entry.is_dir || entry.name == PARENT_NAME)
-                                        {
-                                            let path = if entry.name == PARENT_NAME {
-                                                parent_path(&panel.path)
-                                            } else {
-                                                Some(child_path(&panel.path, &entry.name))
-                                            };
-                                            if let Some(path) = path {
-                                                commands.push(Command::NavigatePanel {
+                                        if response.double_clicked() {
+                                            if entry.is_dir || entry.name == PARENT_NAME {
+                                                let path = if entry.name == PARENT_NAME {
+                                                    parent_path(&panel.path)
+                                                } else {
+                                                    Some(child_path(&panel.path, &entry.name))
+                                                };
+                                                if let Some(path) = path {
+                                                    commands.push(Command::NavigatePanel {
+                                                        panel: index,
+                                                        path,
+                                                    });
+                                                }
+                                            } else if sevenz_fm_core::is_archive_candidate(
+                                                &entry.name,
+                                            ) {
+                                                commands.push(Command::OpenPanelEntry {
                                                     panel: index,
-                                                    path,
+                                                    name: entry.name.clone(),
                                                 });
                                             }
                                         }

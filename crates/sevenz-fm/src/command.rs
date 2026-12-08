@@ -57,6 +57,10 @@ pub enum Command {
         panel: usize,
         path: String,
     },
+    OpenPanelEntry {
+        panel: usize,
+        name: String,
+    },
     SelectPanelRow {
         panel: usize,
         name: String,

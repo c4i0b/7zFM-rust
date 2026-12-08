@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -88,6 +89,55 @@ pub type DialogsProvider = Arc<dyn Fn(DialogKind) -> Option<Vec<PathBuf>> + Send
 pub type ListerProvider =
     Arc<dyn Fn(String, Option<String>) -> io::Result<Vec<Entry>> + Send + Sync>;
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct NestedSource {
+    pub parent_source: String,
+    pub entry: String,
+    pub parent_password: Option<String>,
+}
+
+impl fmt::Debug for NestedSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NestedSource")
+            .field("parent_source", &self.parent_source)
+            .field("entry", &self.entry)
+            .field(
+                "parent_password",
+                &self.parent_password.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct MountRequest {
+    pub source: String,
+    pub logical: String,
+    pub inner: String,
+    pub password: Option<String>,
+    pub nested: Option<NestedSource>,
+}
+
+impl fmt::Debug for MountRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MountRequest")
+            .field("source", &self.source)
+            .field("logical", &self.logical)
+            .field("inner", &self.inner)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("nested", &self.nested)
+            .finish()
+    }
+}
+
+pub struct MountOutcome {
+    pub source: String,
+    pub entries: Vec<Entry>,
+    pub temp_dir: Option<PathBuf>,
+}
+
+pub type MountProvider = Arc<dyn Fn(MountRequest) -> io::Result<MountOutcome> + Send + Sync>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpOutcome {
     Completed,
@@ -143,6 +193,89 @@ fn real_lister() -> ListerProvider {
     Arc::new(|path: String, password: Option<String>| {
         sevenz_fm_core::list_entries_with_password(Path::new(&path), password.as_deref())
     })
+}
+
+static MOUNT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn unique_mount_dir() -> PathBuf {
+    let sequence = MOUNT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("7zfm-rust-mount-{}-{sequence}", std::process::id()))
+}
+
+fn mount_join(base: &Path, entry: &str) -> PathBuf {
+    let mut path = base.to_path_buf();
+    for component in Path::new(entry).components() {
+        if let std::path::Component::Normal(part) = component {
+            path.push(part);
+        }
+    }
+    path
+}
+
+fn real_mount() -> MountProvider {
+    Arc::new(|request: MountRequest| {
+        let (source, temp_dir) = match &request.nested {
+            None => (PathBuf::from(&request.source), None),
+            Some(nested) => {
+                let dir = unique_mount_dir();
+                std::fs::create_dir_all(&dir)?;
+                let extracted = mount_join(&dir, &nested.entry);
+                if let Err(error) = sevenz_fm_core::extract_with_password(
+                    Path::new(&nested.parent_source),
+                    std::slice::from_ref(&nested.entry),
+                    &dir,
+                    nested.parent_password.as_deref(),
+                ) {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    return Err(error);
+                }
+                (extracted, Some(dir))
+            }
+        };
+        let entries = match sevenz_fm_core::list_entries_with_password(
+            &source,
+            request.password.as_deref(),
+        ) {
+            Ok(entries) => entries,
+            Err(error) => {
+                if let Some(dir) = &temp_dir {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+                return Err(error);
+            }
+        };
+        Ok(MountOutcome {
+            source: source.display().to_string(),
+            entries,
+            temp_dir,
+        })
+    })
+}
+
+fn split_archive_target(path: &str) -> Option<(String, String)> {
+    let target = Path::new(path);
+    for ancestor in target.ancestors() {
+        if ancestor.as_os_str().is_empty() {
+            break;
+        }
+        if !ancestor.is_file() {
+            continue;
+        }
+        let archive = ancestor.display().to_string();
+        if !sevenz_fm_core::is_archive_candidate(&archive) {
+            continue;
+        }
+        let inner = target
+            .strip_prefix(ancestor)
+            .ok()?
+            .display()
+            .to_string()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+            .to_owned();
+        return Some((archive, inner));
+    }
+    None
 }
 
 fn real_op_runner() -> OpRunnerProvider {
@@ -204,6 +337,10 @@ enum PasswordRetry {
     Test {
         archive: String,
     },
+    Mount {
+        panel: usize,
+        request: Box<MountRequest>,
+    },
 }
 
 impl PasswordRetry {
@@ -211,6 +348,7 @@ impl PasswordRetry {
         match self {
             PasswordRetry::Open { path } => path,
             PasswordRetry::Extract { archive, .. } | PasswordRetry::Test { archive } => archive,
+            PasswordRetry::Mount { request, .. } => &request.logical,
         }
     }
 }
@@ -451,6 +589,7 @@ pub struct App {
     pub dialogs: DialogsProvider,
     pub lister: ListerProvider,
     pub fs_lister: FsListerProvider,
+    pub mount: MountProvider,
     pub op_runner: OpRunnerProvider,
     dialog_rx: Option<mpsc::Receiver<(DialogKind, Option<Vec<PathBuf>>)>>,
     list_rx: Option<mpsc::Receiver<io::Result<Vec<Entry>>>>,
@@ -492,6 +631,7 @@ impl App {
             dialogs: real_dialogs(),
             lister: real_lister(),
             fs_lister: panel::real_fs_lister(),
+            mount: real_mount(),
             op_runner: real_op_runner(),
             dialog_rx: None,
             list_rx: None,
@@ -570,6 +710,10 @@ impl App {
                 self.focused_panel = panel;
                 self.navigate_panel(panel, &path);
             }
+            Command::OpenPanelEntry { panel, name } => {
+                self.focused_panel = panel;
+                self.open_panel_entry(panel, &name);
+            }
             Command::SelectPanelRow {
                 panel,
                 name,
@@ -627,14 +771,129 @@ impl App {
             self.error = Some("a listing is already running".to_owned());
             return;
         }
+        if self.navigate_within_archive(index, path) {
+            self.error = None;
+            return;
+        }
+        if let Some((archive, inner)) = split_archive_target(path) {
+            self.mount_panel_archive(
+                index,
+                MountRequest {
+                    source: archive.clone(),
+                    logical: archive,
+                    inner,
+                    password: None,
+                    nested: None,
+                },
+            );
+            return;
+        }
         self.error = None;
         self.begin_panel_listing(index, path);
+    }
+
+    fn navigate_within_archive(&mut self, index: usize, path: &str) -> bool {
+        let mut matched = None;
+        {
+            let panel = &self.panels[index];
+            for (depth, frame) in panel.archives.iter().enumerate().rev() {
+                if path == frame.logical {
+                    matched = Some((depth, String::new()));
+                    break;
+                }
+                if let Some(rest) = path
+                    .strip_prefix(frame.logical.as_str())
+                    .and_then(|rest| rest.strip_prefix('/'))
+                {
+                    matched = Some((depth, rest.to_owned()));
+                    break;
+                }
+            }
+        }
+        let Some((depth, inner)) = matched else {
+            return false;
+        };
+        let panel = &mut self.panels[index];
+        panel.archives.truncate(depth + 1);
+        panel.set_archive_inner(inner);
+        panel.listed_once = true;
+        true
+    }
+
+    fn open_panel_entry(&mut self, index: usize, name: &str) {
+        if !sevenz_fm_core::is_archive_candidate(name) {
+            return;
+        }
+        let current = self.panels[index].archives.last().map(|frame| {
+            (
+                frame.source.clone(),
+                frame.inner.clone(),
+                frame.password.clone(),
+            )
+        });
+        let request = if let Some((source, inner, password)) = current {
+            let entry = if inner.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{inner}/{name}")
+            };
+            MountRequest {
+                source: String::new(),
+                logical: format!("{}/{name}", self.panels[index].path),
+                inner: String::new(),
+                password: None,
+                nested: Some(NestedSource {
+                    parent_source: source,
+                    entry,
+                    parent_password: password,
+                }),
+            }
+        } else {
+            let path = panel::child_path(&self.panels[index].path, name);
+            MountRequest {
+                source: path.clone(),
+                logical: path,
+                inner: String::new(),
+                password: None,
+                nested: None,
+            }
+        };
+        self.mount_panel_archive(index, request);
+    }
+
+    fn mount_panel_archive(&mut self, index: usize, request: MountRequest) {
+        if self.panels[index].list_rx.is_some() {
+            self.error = Some("a listing is already running".to_owned());
+            return;
+        }
+        self.error = None;
+        let pending = panel::virtual_display(&request.logical, &request.inner);
+        {
+            let panel = &mut self.panels[index];
+            panel.pending_path = Some(pending);
+            panel.selected.clear();
+            panel.anchor = None;
+            panel.focused_row = None;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.panels[index].list_rx = Some(rx);
+        let mount = self.mount.clone();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let result = mount(request.clone());
+            let _ = tx.send(panel::PanelListing::Mount {
+                request: Box::new(request),
+                result,
+            });
+            notify(&ctx);
+        });
     }
 
     fn begin_panel_listing(&mut self, index: usize, path: &str) {
         let (tx, rx) = mpsc::channel();
         {
             let panel = &mut self.panels[index];
+            panel.leave_archive();
             panel.path = path.to_owned();
             panel.address_input = path.to_owned();
             panel.selected.clear();
@@ -649,7 +908,7 @@ impl App {
         let listed = path.to_owned();
         std::thread::spawn(move || {
             let result = lister(listed);
-            let _ = tx.send(result);
+            let _ = tx.send(panel::PanelListing::Real(result));
             notify(&ctx);
         });
         for path in requests {
@@ -933,6 +1192,10 @@ impl App {
                 dest,
             } => self.start_extract(archive, paths, dest, Some(password), None, true),
             PasswordRetry::Test { archive } => self.start_test(archive, Some(password), true),
+            PasswordRetry::Mount { panel, mut request } => {
+                request.password = Some(password);
+                self.mount_panel_archive(panel, *request);
+            }
         }
     }
 
@@ -1085,27 +1348,70 @@ impl App {
             let Some(rx) = &self.panels[index].list_rx else {
                 continue;
             };
-            match rx.try_recv() {
-                Ok(Ok(entries)) => {
+            let outcome = match rx.try_recv() {
+                Ok(outcome) => Some(outcome),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(panel::PanelListing::Real(Err(
+                    io::Error::other("panel listing worker died without reporting"),
+                ))),
+            };
+            let Some(outcome) = outcome else {
+                continue;
+            };
+            match outcome {
+                panel::PanelListing::Real(result) => {
                     let panel = &mut self.panels[index];
                     panel.list_rx = None;
-                    panel.entries = entries;
+                    panel.pending_path = None;
                     panel.listed_once = true;
+                    match result {
+                        Ok(entries) => {
+                            panel.entries = entries;
+                        }
+                        Err(e) => {
+                            panel.entries.clear();
+                            self.error = Some(e.to_string());
+                        }
+                    }
                 }
-                Ok(Err(e)) => {
-                    let panel = &mut self.panels[index];
-                    panel.list_rx = None;
-                    panel.entries.clear();
-                    panel.listed_once = true;
-                    self.error = Some(e.to_string());
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    let panel = &mut self.panels[index];
-                    panel.list_rx = None;
-                    panel.entries.clear();
-                    panel.listed_once = true;
-                    self.error = Some("panel listing worker died without reporting".to_owned());
+                panel::PanelListing::Mount { request, result } => {
+                    let request = *request;
+                    match result {
+                        Ok(mount) => {
+                            let panel = &mut self.panels[index];
+                            panel.list_rx = None;
+                            if request.nested.is_none() {
+                                panel.archives.clear();
+                            }
+                            panel.archives.push(panel::ArchiveFrame {
+                                logical: request.logical,
+                                source: mount.source,
+                                inner: request.inner,
+                                entries: mount.entries,
+                                password: request.password,
+                                temp: mount.temp_dir.map(panel::TempDir),
+                            });
+                            panel.apply_archive_frame();
+                            panel.listed_once = true;
+                            self.error = None;
+                        }
+                        Err(e) => {
+                            {
+                                let panel = &mut self.panels[index];
+                                panel.list_rx = None;
+                                panel.pending_path = None;
+                            }
+                            let message = e.to_string();
+                            self.offer_password_prompt(
+                                &message,
+                                Some(PasswordRetry::Mount {
+                                    panel: index,
+                                    request: Box::new(request),
+                                }),
+                            );
+                            self.error = Some(message);
+                        }
+                    }
                 }
             }
         }
@@ -1172,21 +1478,26 @@ impl App {
                     && !i.modifiers.alt
                     && !i.modifiers.shift
             }) {
-                panel
-                    .focused_row
-                    .as_deref()
-                    .and_then(|name| {
-                        if name == panel::PARENT_NAME {
-                            panel::parent_path(&panel.path)
-                        } else {
-                            panel
-                                .entries
-                                .iter()
-                                .find(|e| e.name == name && e.is_dir)
-                                .map(|_| panel::child_path(&panel.path, name))
+                panel.focused_row.as_deref().and_then(|name| {
+                    if name == panel::PARENT_NAME {
+                        panel::parent_path(&panel.path)
+                            .map(|path| Command::NavigatePanel { panel: index, path })
+                    } else {
+                        match panel.entries.iter().find(|e| e.name == name) {
+                            Some(entry) if entry.is_dir => Some(Command::NavigatePanel {
+                                panel: index,
+                                path: panel::child_path(&panel.path, name),
+                            }),
+                            Some(_) if sevenz_fm_core::is_archive_candidate(name) => {
+                                Some(Command::OpenPanelEntry {
+                                    panel: index,
+                                    name: name.to_owned(),
+                                })
+                            }
+                            _ => None,
                         }
-                    })
-                    .map(|path| Command::NavigatePanel { panel: index, path })
+                    }
+                })
             } else if ctx.input(|i| {
                 i.key_pressed(egui::Key::Backspace)
                     && !i.modifiers.ctrl

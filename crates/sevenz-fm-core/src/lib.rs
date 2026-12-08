@@ -520,6 +520,94 @@ pub fn extract_with_password_and_overwrite(
     ))
 }
 
+const ARCHIVE_EXTENSIONS: &[&str] = &[
+    "7z", "zip", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "lzma", "cab", "iso",
+    "wim", "swm", "esd", "arj", "lzh", "lha", "z", "cpio", "rpm", "deb", "apk", "jar", "war",
+    "ear", "xpi", "001",
+];
+
+pub fn is_archive_candidate(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .map(|extension| extension.to_string_lossy().to_ascii_lowercase())
+        .is_some_and(|extension| ARCHIVE_EXTENSIONS.contains(&extension.as_str()))
+}
+
+pub fn child_entries(entries: &[Entry], dir: &str) -> Vec<Entry> {
+    let prefix = if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    };
+    let mut children: Vec<Entry> = Vec::new();
+    for entry in entries {
+        let Some(rest) = entry.path.strip_prefix(&prefix) else {
+            continue;
+        };
+        if rest.is_empty() {
+            continue;
+        }
+        let (name, deeper) = match rest.split_once('/') {
+            Some((name, tail)) => (name, !tail.is_empty()),
+            None => (rest, false),
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let is_dir = deeper || entry.is_dir();
+        if let Some(existing) = children.iter_mut().find(|child| child.path == name) {
+            if is_dir && !deeper && existing.is_dir() {
+                existing.size = entry.size;
+                existing.modified = entry.modified.clone();
+            }
+            continue;
+        }
+        if is_dir {
+            children.push(Entry {
+                path: name.to_owned(),
+                size: if deeper { None } else { entry.size },
+                packed_size: None,
+                attributes: Some("D".to_owned()),
+                modified: entry.modified.clone(),
+            });
+        } else {
+            let mut child = entry.clone();
+            child.path = name.to_owned();
+            children.push(child);
+        }
+    }
+    children
+}
+
+pub fn slt_timestamp(value: &str) -> Option<u64> {
+    let (date, time) = value.trim().split_once(' ')?;
+    let mut date_parts = date.split('-');
+    let year: i64 = date_parts.next()?.parse().ok()?;
+    let month: i64 = date_parts.next()?.parse().ok()?;
+    let day: i64 = date_parts.next()?.parse().ok()?;
+    if date_parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let mut time_parts = time.split(':');
+    let hour: u64 = time_parts.next()?.parse().ok()?;
+    let minute: u64 = time_parts.next()?.split('.').next()?.parse().ok()?;
+    let second: u64 = time_parts.next()?.split('.').next()?.parse().ok()?;
+    if time_parts.next().is_some() || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let month_shifted = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * month_shifted + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146097 + day_of_era - 719468;
+    if days < 0 {
+        return None;
+    }
+    Some(days as u64 * 86400 + hour * 3600 + minute * 60 + second)
+}
+
 pub fn add(options: &AddOptions) -> std::io::Result<()> {
     if options.paths.is_empty() {
         return Err(std::io::Error::other("no files selected"));
@@ -652,6 +740,107 @@ mod tests {
             "empty Packed Size value stays None"
         );
         assert!(hello.modified.is_some(), "Modified is optional metadata");
+    }
+
+    #[test]
+    fn child_entries_of_the_root_show_directories_and_files_only() {
+        let entries = parse_slt(FIXTURE);
+        let children = child_entries(&entries, "");
+        let names: Vec<&str> = children.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "dir",
+                "empty",
+                "Türkçe-şğ.txt",
+                "hello.txt",
+                "line1_line2.txt",
+                "ünïcödé-Ω.txt"
+            ]
+        );
+        assert!(by_path(&children, "dir").is_dir());
+        assert_eq!(by_path(&children, "hello.txt").size, Some(23));
+        assert_eq!(
+            by_path(&children, "dir").modified,
+            by_path(&entries, "dir").modified
+        );
+    }
+
+    #[test]
+    fn child_entries_of_a_subfolder_show_its_children_with_short_names() {
+        let entries = parse_slt(FIXTURE);
+        let children = child_entries(&entries, "dir");
+        assert_eq!(children.len(), 1);
+        assert_eq!(children[0].path, "nested.txt");
+        assert_eq!(children[0].size, Some(7));
+        assert!(!children[0].is_dir());
+        assert!(child_entries(&entries, "empty").is_empty());
+        assert!(child_entries(&entries, "missing").is_empty());
+    }
+
+    #[test]
+    fn child_entries_synthesize_directories_missing_from_the_listing() {
+        let entries = vec![Entry {
+            path: "a/b/file.txt".to_owned(),
+            size: Some(1),
+            packed_size: None,
+            attributes: Some("A".to_owned()),
+            modified: None,
+        }];
+        let root = child_entries(&entries, "");
+        assert_eq!(root.len(), 1);
+        assert_eq!(root[0].path, "a");
+        assert!(root[0].is_dir());
+        let a = child_entries(&entries, "a");
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].path, "b");
+        assert!(a[0].is_dir());
+        let b = child_entries(&entries, "a/b");
+        assert_eq!(b[0].path, "file.txt");
+        assert!(!b[0].is_dir());
+    }
+
+    #[test]
+    fn child_entries_do_not_match_a_prefix_without_the_separator() {
+        let entries = vec![Entry {
+            path: "dirt/file.txt".to_owned(),
+            size: Some(1),
+            packed_size: None,
+            attributes: Some("A".to_owned()),
+            modified: None,
+        }];
+        assert!(child_entries(&entries, "dir").is_empty());
+        assert_eq!(child_entries(&entries, "").len(), 1);
+    }
+
+    #[test]
+    fn slt_timestamps_convert_civil_time_to_epoch_seconds() {
+        assert_eq!(slt_timestamp("1970-01-01 00:00:00"), Some(0));
+        assert_eq!(slt_timestamp("1970-01-02 00:00:00"), Some(86_400));
+        assert_eq!(slt_timestamp("2000-03-01 00:00:00"), Some(951_868_800));
+        assert_eq!(
+            slt_timestamp("2026-12-08 10:56:26")
+                .map(|secs| secs - slt_timestamp("2026-12-08 10:56:00").unwrap()),
+            Some(26)
+        );
+        assert_eq!(
+            slt_timestamp("2026-12-08 10:56:26.6364752"),
+            slt_timestamp("2026-12-08 10:56:26"),
+            "fractional seconds are accepted and ignored"
+        );
+        assert_eq!(slt_timestamp("not a date"), None);
+        assert_eq!(slt_timestamp("2026-13-08 10:56:26"), None);
+        assert_eq!(slt_timestamp("1960-01-01 00:00:00"), None);
+    }
+
+    #[test]
+    fn archive_candidates_are_recognized_by_extension_case_insensitively() {
+        for name in ["a.7z", "A.7Z", "a.zip", "b.tar.gz", "c.7z.001"] {
+            assert!(is_archive_candidate(name), "{name}");
+        }
+        for name in ["a.txt", "README", "dir", ".7z"] {
+            assert!(!is_archive_candidate(name), "{name}");
+        }
     }
 
     fn add_opts() -> AddOptions {
