@@ -17,7 +17,7 @@ The doc index lives in [docs/README.md](docs/README.md).
 
 ## Development
 
-The host provides only [just](https://github.com/casey/just) and [Podman](https://podman.io). Everything else (Rust toolchain, linters, the official 7zz binary) lives in the tooling image.
+The host provides only [just](https://github.com/casey/just), [Podman](https://podman.io), and [GitHub CLI](https://cli.github.com). Everything else (Rust toolchain, linters, the official 7zz binary) lives in the tooling image.
 
 ```
 just image                    build the tooling image

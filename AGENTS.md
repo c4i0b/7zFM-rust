@@ -1,6 +1,6 @@
 # 7zFM-rust
 
-A Rust GUI for 7-Zip modeled after the Windows 7zFM, driving the official 7zz CLI. All builds, tests and lints run in the ephemeral tooling container. The host provides only `just` and `podman`.
+A Rust GUI for 7-Zip modeled after the Windows 7zFM, driving the official 7zz CLI. All builds, tests and lints run in the ephemeral tooling container. The host provides only `just`, `podman`, and `gh`.
 
 Prefer extending a linked doc over growing this file. Only behavioral rules an agent must follow every session live here.
 

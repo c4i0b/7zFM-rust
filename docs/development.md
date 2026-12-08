@@ -2,7 +2,7 @@
 
 ## Host contract
 
-The host provides only `just` and `podman`. Everything the work needs (Rust toolchain, clippy, rustfmt, git, gh, the official 7zz binary) is baked into the tooling image built from the Containerfile.
+The host provides only `just`, `podman`, and `gh`. Everything the work needs (Rust toolchain, clippy, rustfmt, git, the official 7zz binary) is baked into the tooling image built from the Containerfile. GitHub operations (PRs, releases, workflow dispatch) run through the host `gh`.
 
 Every recipe runs through the runner prefix (`podman compose run --rm tooling`). CI and other direct environments set `PROJECT_DIRECT=1` to run recipes host-side.
 
@@ -21,7 +21,7 @@ The 7zz version and digest live only in the Containerfile ARGs (`SEVENZ_VERSION`
 Two mounts, both read-only:
 
 - `~/.cargo/credentials.toml` into the image's cargo home, so `cargo publish` works from inside a run. `just auth-check` fails early when the host file is missing (a missing bind source becomes a directory and breaks publish confusingly)
-- `~/.config/gh` into the ephemeral HOME, so `just bump` can call gh and push from the container. The image bakes a repo-agnostic git identity and the gh credential helper
+- `~/.config/gh` into the ephemeral HOME, so containerized git operations can call gh and push from the container. The image bakes a repo-agnostic git identity and the gh credential helper. Normal development uses the host `gh`, not this mount
 
 Pushes and keyring-based credentials stay host-side. Never bake tokens into the image.
 
