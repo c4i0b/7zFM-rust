@@ -135,7 +135,7 @@ DoD: split into `parse`, `options`, `command` (the only place `-spd`/`--`/`-p`/`
 
 ### R6: move the pure panel/domain model into core, unit-pin it, harden the seams
 
-Status: open. Blocks: R8 (the GUI split expects the logic elsewhere).
+Status: done (see roadmap Done for what landed). Blocks: none (R8 can start).
 
 Pure logic currently lives in the GUI with no unit layer at all (GUI has no `#[cfg(test)]`): sorting/comparator, selection state, `PanelTree`, path helpers, `virtual_display`, `format_modified`, `archive_entry_to_fs`, copy-info/operated-names/info-target, new-folder validation, info-row mapping.
 
@@ -162,7 +162,7 @@ Specific findings that do not fit a single task block above. The task that owns 
 ### Promised behaviors with no pin (owner: the task that owns the surface)
 - drag-and-drop extraction and drop-in archive open: only the drop-zone label is tested
 - address bar **Enter** navigation (only Go is covered)
-- sort ties reversing under the descending flag (all fixtures use distinct values)
+- sort ties reversing under the descending flag (closed by R6: `sorted_entries_reverse_ties_with_the_descending_flag`)
 - tree hidden inside virtual folders; current tree node no-op beyond focus
 - nested mount temp-directory removal on leave (fakes return `temp_dir: None`)
 - typed path into a nested archive stopping at the first real archive prefix (closed by R7: `core::paths::split_archive_target` unit pin)
@@ -177,10 +177,10 @@ Specific findings that do not fit a single task block above. The task that owns 
 ### Error paths with no pin (owner: R6 for core, R8 for GUI)
 - generic `7zz exited with N` text (only non-emptiness asserted); non-password list failure; non-password extract failure
 - `file_info` on a missing/unreadable path; `copy_items` with one source missing mid-run; `create_folder` with a missing parent
-- tree-listing failure state; real nested-mount failure cleanup; `split_archive_target` malformed input
+- tree-listing failure state (closed by R6: `panel_tree_fail_marks_the_node_and_clears_pending`); real nested-mount failure cleanup; `split_archive_target` malformed input
 
 ### Adapters that must gain a cheap pin (owner: R6 for the remaining items)
-Closed by R7 with unit pins in `core::paths`: `mount_join` (`..` cannot escape the base) and `split_archive_target` (prefix/suffix, non-archive input). Still open: `format_modified` (round-trip on fixture timestamps), `real_lister` mapping, `real_mount`, and the streaming `real_op_runner` password/classification path (replaces the deleted `process_errors.rs` duplicates).
+Closed by R7 with unit pins in `core::paths`: `mount_join` (`..` cannot escape the base) and `split_archive_target` (prefix/suffix, non-archive input). Closed by R6: `format_modified` (round-trip on fixture timestamps) and the streaming password/classification path (the surviving real-7zz `process_errors.rs` test). Still open: `real_lister` mapping and `real_mount`.
 
 ### Fixture discipline (owner: R5; closed)
 `crates/sevenz-fm-core/tests/list.rs` asserts `parse_slt(list_archive(sample.7z))` equals `parse_slt(sample.slt.txt)`, so the two committed fixtures can no longer drift silently. UI mount entries and the CRLF input are synthetic by design; keep them labeled as such.
@@ -252,3 +252,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T6: panel operations — Copy, Move, Delete, Info + dialogs (see roadmap Done for what landed)
 - R5: test pyramid cleanup — remove duplicate pins, move pure checks down (see roadmap Done for what landed)
 - R7: core modularity — split lib.rs, ExtractOptions, move path helpers (see roadmap Done for what landed)
+- R6: move the pure panel/domain model into core, unit-pin it, harden the seams (see roadmap Done for what landed)

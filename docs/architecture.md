@@ -11,8 +11,9 @@ Two crates, one boundary rule:
   - `run.rs`: 7zz binary lookup, failure classification, the one-shot capture runner, `sevenz_stream`/`SevenzStream`, and the operation runners (`add`, `extract`, `list_*`, `test_*`)
   - `paths.rs`: archive extension/candidate detection, `mount_join`, `split_archive_target`
   - `fsops.rs`: native filesystem operations — copy, move, delete, create folder, file info, conflict resolution
+  - `model.rs`: pure panel/domain model — `FsEntry`, `SortKey`/`SortState` and `sorted_entries`/`apply_sort`, `Selection` (row selection, operated names, info target), `PanelTree`, path helpers, `format_modified`, `archive_entry_to_fs`, `copy_info`, folder-name validation and info-row mapping
   - `lib.rs`: re-exports only; every public core path keeps working through it
-- `crates/sevenz-fm`: the egui GUI, binary `7zfm-rust`. Rendering and events only: any logic that grows here moves down to the core crate
+- `crates/sevenz-fm`: the egui GUI, binary `7zfm-rust`. Rendering, dispatch and state glue only: `panel.rs` holds widgets and the panel shell, `lib.rs` holds commands, workers and dialogs; any pure logic that grows here moves down to `sevenz-fm-core::model`
 
 ## The 7zz contract
 

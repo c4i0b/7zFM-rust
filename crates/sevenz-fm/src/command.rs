@@ -1,5 +1,4 @@
-use crate::panel::SortKey;
-use sevenz_fm_core::{FileOverwrite, OverwriteMode};
+use sevenz_fm_core::{FileOverwrite, OverwriteMode, SortKey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {

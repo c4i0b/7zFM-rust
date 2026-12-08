@@ -1,3 +1,5 @@
+mod common;
+
 use sevenz_fm_core::{Entry, ExtractOptions};
 use std::path::Path;
 
@@ -25,8 +27,7 @@ fn the_committed_slt_fixture_agrees_with_real_7zz() {
 #[test]
 fn extracts_selected_paths_with_real_7zz() {
     let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
-    let dest = std::env::temp_dir().join("sevenz-fm-extract-test");
-    let _ = std::fs::remove_dir_all(&dest);
+    let dest = common::TempDir::new("extract");
     sevenz_fm_core::extract(&ExtractOptions {
         archive: archive.to_path_buf(),
         paths: vec!["hello.txt".to_owned()],
@@ -62,9 +63,7 @@ fn real_7zz_lists_explicit_directory_entries() {
 
 #[test]
 fn nested_archives_mount_through_extraction_with_real_7zz() {
-    let root = std::env::temp_dir().join("sevenz-fm-nested-test");
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("root dir");
+    let root = common::TempDir::new("nested");
     std::fs::write(root.join("inner.txt"), "nested content").expect("inner file");
     let inner = root.join("inner.7z");
     sevenz_fm_core::add(&sevenz_fm_core::AddOptions {

@@ -1,0 +1,896 @@
+use crate::{Entry, FileInfo, slt_timestamp};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FsEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub size: Option<u64>,
+    pub modified: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortKey {
+    Name,
+    Size,
+    Modified,
+}
+
+impl SortKey {
+    pub fn header(self) -> &'static str {
+        match self {
+            SortKey::Name => "Name",
+            SortKey::Size => "Size",
+            SortKey::Modified => "Modified",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SortState {
+    pub key: SortKey,
+    pub ascending: bool,
+}
+
+impl Default for SortState {
+    fn default() -> Self {
+        Self {
+            key: SortKey::Name,
+            ascending: true,
+        }
+    }
+}
+
+pub const PARENT_NAME: &str = "..";
+
+pub fn sorted_entries(entries: &[FsEntry], sort: SortState) -> Vec<FsEntry> {
+    let mut sorted = entries.to_vec();
+    sorted.sort_by(|a, b| {
+        let dirs_first = b.is_dir.cmp(&a.is_dir);
+        let mut rest = match sort.key {
+            SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            SortKey::Size => a
+                .size
+                .cmp(&b.size)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+            SortKey::Modified => a
+                .modified
+                .cmp(&b.modified)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+        };
+        if !sort.ascending {
+            rest = rest.reverse();
+        }
+        dirs_first.then(rest)
+    });
+    sorted
+}
+
+pub fn apply_sort(sort: &mut SortState, key: SortKey) {
+    if key == sort.key {
+        sort.ascending = !sort.ascending;
+    } else {
+        sort.key = key;
+        sort.ascending = !matches!(key, SortKey::Size | SortKey::Modified);
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Selection {
+    pub selected: BTreeSet<String>,
+    pub anchor: Option<String>,
+    pub focused_row: Option<String>,
+}
+
+impl Selection {
+    pub fn select_row(&mut self, rows: &[FsEntry], name: &str, ctrl: bool, shift: bool) {
+        if name == PARENT_NAME {
+            self.anchor = Some(PARENT_NAME.to_owned());
+            self.focused_row = Some(PARENT_NAME.to_owned());
+            return;
+        }
+        if shift {
+            let Some(anchor) = self.anchor.clone() else {
+                return;
+            };
+            let Some(anchor_index) = rows.iter().position(|r| r.name == anchor) else {
+                return;
+            };
+            let Some(index) = rows.iter().position(|r| r.name == name) else {
+                return;
+            };
+            let lo = anchor_index.min(index);
+            let hi = anchor_index.max(index);
+            self.selected = rows
+                .iter()
+                .enumerate()
+                .filter(|(i, r)| lo <= *i && *i <= hi && r.name != PARENT_NAME)
+                .map(|(_, r)| r.name.clone())
+                .collect();
+            self.focused_row = Some(name.to_owned());
+            return;
+        }
+        if ctrl {
+            if !self.selected.remove(name) {
+                self.selected.insert(name.to_owned());
+            }
+        } else {
+            self.selected.clear();
+            self.selected.insert(name.to_owned());
+        }
+        self.anchor = Some(name.to_owned());
+        self.focused_row = Some(name.to_owned());
+    }
+
+    pub fn select_all(&mut self, entries: &[FsEntry]) {
+        self.selected = entries.iter().map(|e| e.name.clone()).collect();
+    }
+
+    pub fn invert(&mut self, entries: &[FsEntry]) {
+        let all: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+        self.selected = all
+            .into_iter()
+            .filter(|name| !self.selected.contains(name))
+            .collect();
+    }
+
+    pub fn clear(&mut self) {
+        self.selected.clear();
+        self.anchor = None;
+        self.focused_row = None;
+    }
+
+    pub fn operated_names(&self) -> Vec<String> {
+        if self.selected.is_empty() {
+            self.focused_row
+                .iter()
+                .filter(|name| *name != PARENT_NAME)
+                .cloned()
+                .collect()
+        } else {
+            self.selected
+                .iter()
+                .filter(|name| *name != PARENT_NAME)
+                .cloned()
+                .collect()
+        }
+    }
+
+    pub fn info_target(&self) -> Option<String> {
+        if self.selected.is_empty() {
+            self.focused_row.clone().filter(|name| name != PARENT_NAME)
+        } else if self.selected.len() == 1 {
+            self.selected.iter().next().cloned()
+        } else {
+            None
+        }
+    }
+}
+
+pub fn format_modified(secs: u64) -> String {
+    let days = (secs / 86400) as i64;
+    let rem = secs % 86400;
+    let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    if month <= 2 {
+        year += 1;
+    }
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
+}
+
+pub fn archive_entry_to_fs(entry: &Entry) -> FsEntry {
+    FsEntry {
+        name: entry.path.clone(),
+        is_dir: entry.is_dir(),
+        size: entry.size,
+        modified: entry.modified.as_deref().and_then(slt_timestamp),
+    }
+}
+
+pub fn virtual_display(logical: &str, inner: &str) -> String {
+    if inner.is_empty() {
+        logical.to_owned()
+    } else {
+        format!("{logical}/{inner}")
+    }
+}
+
+pub fn child_path(path: &str, name: &str) -> String {
+    Path::new(path).join(name).display().to_string()
+}
+
+pub fn parent_path(path: &str) -> Option<String> {
+    Path::new(path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.display().to_string())
+}
+
+pub fn ancestor_paths(path: &str) -> Vec<String> {
+    let mut chain: Vec<String> = Path::new(path)
+        .ancestors()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.display().to_string())
+        .collect();
+    chain.reverse();
+    chain
+}
+
+pub fn tree_node_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_owned())
+}
+
+#[derive(Default)]
+pub struct PanelTree {
+    pub expanded: BTreeSet<String>,
+    pub loaded: BTreeMap<String, Vec<String>>,
+    pub pending: BTreeSet<String>,
+    pub failed: BTreeSet<String>,
+}
+
+impl PanelTree {
+    pub fn reveal(&mut self, path: &str) -> Vec<String> {
+        let chain = ancestor_paths(path);
+        let ancestors = chain.len().saturating_sub(1);
+        let mut requests = Vec::new();
+        for ancestor in chain.into_iter().take(ancestors) {
+            self.expanded.insert(ancestor.clone());
+            if !self.loaded.contains_key(&ancestor)
+                && !self.pending.contains(&ancestor)
+                && !self.failed.contains(&ancestor)
+            {
+                requests.push(ancestor);
+            }
+        }
+        requests
+    }
+
+    pub fn toggle(&mut self, path: &str) -> bool {
+        if self.expanded.remove(path) {
+            return false;
+        }
+        self.expanded.insert(path.to_owned());
+        self.failed.remove(path);
+        !self.loaded.contains_key(path) && !self.pending.contains(path)
+    }
+
+    pub fn apply_children(&mut self, path: &str, mut children: Vec<String>) {
+        children.sort_by_key(|child| child.to_lowercase());
+        children.dedup();
+        self.loaded.insert(path.to_owned(), children);
+        self.pending.remove(path);
+        self.failed.remove(path);
+    }
+
+    pub fn fail(&mut self, path: &str) {
+        self.pending.remove(path);
+        self.expanded.remove(path);
+        self.failed.insert(path.to_owned());
+    }
+}
+
+pub fn copy_info(entries: &[FsEntry], path: &str, sources: &[String]) -> String {
+    let mut folders = 0usize;
+    let mut files = 0usize;
+    let mut size = 0u64;
+    let mut size_known = true;
+    for name in sources {
+        let Some(entry) = entries.iter().find(|entry| &entry.name == name) else {
+            continue;
+        };
+        if entry.is_dir {
+            folders += 1;
+        } else {
+            files += 1;
+            match entry.size {
+                Some(entry_size) => size += entry_size,
+                None => size_known = false,
+            }
+        }
+    }
+    let mut info = format!("Folders: {folders}\nFiles: {files}");
+    if files > 0 && size_known {
+        info.push_str(&format!("\nSize: {size}"));
+    }
+    info.push_str(&format!("\n\n{path}"));
+    for name in sources {
+        info.push_str("\n  ");
+        info.push_str(name);
+        if entries
+            .iter()
+            .any(|entry| &entry.name == name && entry.is_dir)
+        {
+            info.push('/');
+        }
+    }
+    info
+}
+
+pub fn validate_folder_name(name: &str) -> Result<(), &'static str> {
+    if name.is_empty() {
+        return Err("enter a folder name");
+    }
+    if name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+        return Err("invalid folder name");
+    }
+    Ok(())
+}
+
+pub fn archive_info_rows(full_path: &str, name: &str, entry: &Entry) -> Vec<(String, String)> {
+    let mut rows = vec![
+        ("Name".to_owned(), name.to_owned()),
+        ("Path".to_owned(), full_path.to_owned()),
+    ];
+    if let Some(size) = entry.size {
+        rows.push(("Size".to_owned(), size.to_string()));
+    }
+    if let Some(packed_size) = entry.packed_size {
+        rows.push(("Packed Size".to_owned(), packed_size.to_string()));
+    }
+    if let Some(attributes) = &entry.attributes {
+        rows.push(("Attributes".to_owned(), attributes.clone()));
+    }
+    if let Some(modified) = &entry.modified {
+        rows.push(("Modified".to_owned(), modified.clone()));
+    }
+    rows
+}
+
+pub fn file_info_rows(info: &FileInfo) -> Vec<(String, String)> {
+    let mut rows = vec![
+        ("Name".to_owned(), info.name.clone()),
+        ("Path".to_owned(), info.path.clone()),
+        (
+            "Type".to_owned(),
+            if info.is_dir { "Folder" } else { "File" }.to_owned(),
+        ),
+    ];
+    if let Some(size) = info.size {
+        rows.push(("Size".to_owned(), size.to_string()));
+    }
+    if let Some(modified) = info.modified {
+        rows.push(("Modified".to_owned(), format_modified(modified)));
+    }
+    if let Some(created) = info.created {
+        rows.push(("Created".to_owned(), format_modified(created)));
+    }
+    if let Some(accessed) = info.accessed {
+        rows.push(("Accessed".to_owned(), format_modified(accessed)));
+    }
+    rows.push(("Attributes".to_owned(), info.attributes.clone()));
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{parse_slt, slt_timestamp};
+
+    const FIXTURE: &str = include_str!("../../../tests/fixtures/sample.slt.txt");
+
+    fn entry(name: &str, is_dir: bool, size: Option<u64>, modified: Option<u64>) -> FsEntry {
+        FsEntry {
+            name: name.to_owned(),
+            is_dir,
+            size,
+            modified,
+        }
+    }
+
+    fn names(entries: &[FsEntry]) -> Vec<&str> {
+        entries.iter().map(|entry| entry.name.as_str()).collect()
+    }
+
+    fn sorted_rows() -> Vec<FsEntry> {
+        sorted_entries(
+            &[
+                entry("sub", true, None, Some(400)),
+                entry("zdir", true, None, Some(100)),
+                entry("Alpha.txt", false, Some(100), Some(200)),
+                entry("beta.txt", false, Some(50), Some(300)),
+                entry("middle.txt", false, Some(75), Some(250)),
+            ],
+            SortState::default(),
+        )
+    }
+
+    #[test]
+    fn sorted_entries_keep_directories_before_files_regardless_of_name() {
+        let sorted = sorted_entries(
+            &[
+                entry("z.txt", false, Some(1), None),
+                entry("a_dir", true, None, None),
+            ],
+            SortState::default(),
+        );
+        assert_eq!(names(&sorted), ["a_dir", "z.txt"]);
+    }
+
+    #[test]
+    fn sorted_entries_compare_names_case_insensitively() {
+        let sorted = sorted_entries(
+            &[
+                entry("beta.txt", false, None, None),
+                entry("Alpha.txt", false, None, None),
+                entry("gamma.txt", false, None, None),
+            ],
+            SortState::default(),
+        );
+        assert_eq!(names(&sorted), ["Alpha.txt", "beta.txt", "gamma.txt"]);
+    }
+
+    #[test]
+    fn sorted_entries_order_by_size_and_then_by_name() {
+        let sorted = sorted_entries(
+            &[
+                entry("b", false, Some(10), None),
+                entry("a", false, Some(10), None),
+                entry("c", false, Some(5), None),
+            ],
+            SortState {
+                key: SortKey::Size,
+                ascending: true,
+            },
+        );
+        assert_eq!(names(&sorted), ["c", "a", "b"]);
+    }
+
+    #[test]
+    fn sorted_entries_order_by_modified_and_then_by_name() {
+        let sorted = sorted_entries(
+            &[
+                entry("b", false, None, Some(20)),
+                entry("a", false, None, Some(20)),
+                entry("c", false, None, Some(10)),
+            ],
+            SortState {
+                key: SortKey::Modified,
+                ascending: true,
+            },
+        );
+        assert_eq!(names(&sorted), ["c", "a", "b"]);
+    }
+
+    #[test]
+    fn sorted_entries_reverse_ties_with_the_descending_flag() {
+        let sorted = sorted_entries(
+            &[
+                entry("a", false, Some(10), Some(20)),
+                entry("b", false, Some(10), Some(20)),
+                entry("dir", true, None, None),
+            ],
+            SortState {
+                key: SortKey::Size,
+                ascending: false,
+            },
+        );
+        assert_eq!(names(&sorted), ["dir", "b", "a"]);
+        let sorted = sorted_entries(
+            &[
+                entry("a", false, Some(10), Some(20)),
+                entry("b", false, Some(10), Some(20)),
+            ],
+            SortState {
+                key: SortKey::Modified,
+                ascending: false,
+            },
+        );
+        assert_eq!(names(&sorted), ["b", "a"]);
+    }
+
+    #[test]
+    fn apply_sort_starts_name_ascending_and_size_or_modified_descending() {
+        let mut sort = SortState::default();
+        assert_eq!(sort.key, SortKey::Name);
+        assert!(sort.ascending);
+        apply_sort(&mut sort, SortKey::Size);
+        assert_eq!(
+            sort,
+            SortState {
+                key: SortKey::Size,
+                ascending: false
+            }
+        );
+        let mut sort = SortState::default();
+        apply_sort(&mut sort, SortKey::Modified);
+        assert!(!sort.ascending);
+    }
+
+    #[test]
+    fn apply_sort_toggles_a_reclick_and_resets_on_a_new_key() {
+        let mut sort = SortState::default();
+        apply_sort(&mut sort, SortKey::Size);
+        apply_sort(&mut sort, SortKey::Size);
+        assert!(sort.ascending);
+        apply_sort(&mut sort, SortKey::Name);
+        assert_eq!(sort.key, SortKey::Name);
+        assert!(sort.ascending);
+        apply_sort(&mut sort, SortKey::Modified);
+        apply_sort(&mut sort, SortKey::Name);
+        assert!(sort.ascending);
+    }
+
+    #[test]
+    fn select_row_click_replaces_the_selection_and_sets_the_anchor() {
+        let rows = sorted_rows();
+        let mut selection = Selection::default();
+        selection.select_row(&rows, "beta.txt", false, false);
+        assert_eq!(selection.selected, BTreeSet::from(["beta.txt".to_owned()]));
+        assert_eq!(selection.anchor.as_deref(), Some("beta.txt"));
+        assert_eq!(selection.focused_row.as_deref(), Some("beta.txt"));
+        selection.select_row(&rows, "sub", false, false);
+        assert_eq!(selection.selected, BTreeSet::from(["sub".to_owned()]));
+        assert_eq!(selection.anchor.as_deref(), Some("sub"));
+    }
+
+    #[test]
+    fn select_row_ctrl_click_toggles_without_losing_the_rest() {
+        let rows = sorted_rows();
+        let mut selection = Selection::default();
+        selection.select_row(&rows, "Alpha.txt", false, false);
+        selection.select_row(&rows, "beta.txt", true, false);
+        assert_eq!(
+            selection.selected,
+            BTreeSet::from(["Alpha.txt".to_owned(), "beta.txt".to_owned()])
+        );
+        selection.select_row(&rows, "beta.txt", true, false);
+        assert_eq!(selection.selected, BTreeSet::from(["Alpha.txt".to_owned()]));
+    }
+
+    #[test]
+    fn select_row_shift_click_selects_the_sorted_range_without_the_parent() {
+        let mut rows = sorted_rows();
+        rows.insert(0, entry("..", true, None, None));
+        let mut selection = Selection::default();
+        selection.select_row(&rows, "Alpha.txt", false, false);
+        selection.select_row(&rows, "middle.txt", false, true);
+        assert_eq!(
+            selection.selected,
+            BTreeSet::from([
+                "Alpha.txt".to_owned(),
+                "beta.txt".to_owned(),
+                "middle.txt".to_owned()
+            ])
+        );
+        selection.select_row(&rows, "..", false, true);
+        assert_eq!(selection.anchor.as_deref(), Some(".."));
+        assert_eq!(selection.focused_row.as_deref(), Some(".."));
+        selection.select_row(&rows, "Alpha.txt", false, false);
+        selection.select_row(&rows, "sub", false, true);
+        assert!(!selection.selected.contains(".."));
+        assert!(selection.selected.contains("sub"));
+        assert!(selection.selected.contains("zdir"));
+    }
+
+    #[test]
+    fn select_row_ignores_shift_click_without_an_anchor() {
+        let rows = sorted_rows();
+        let mut selection = Selection::default();
+        selection.select_row(&rows, "beta.txt", false, true);
+        assert!(selection.selected.is_empty());
+        assert!(selection.focused_row.is_none());
+    }
+
+    #[test]
+    fn select_row_on_the_parent_only_moves_the_focus() {
+        let rows = sorted_rows();
+        let mut selection = Selection::default();
+        selection.select_row(&rows, "..", false, false);
+        assert!(selection.selected.is_empty());
+        assert_eq!(selection.anchor.as_deref(), Some(".."));
+        assert_eq!(selection.focused_row.as_deref(), Some(".."));
+    }
+
+    #[test]
+    fn select_all_and_invert_use_only_real_entries() {
+        let entries = [
+            entry("sub", true, None, None),
+            entry("a.txt", false, Some(1), None),
+        ];
+        let mut selection = Selection::default();
+        selection.select_all(&entries);
+        assert_eq!(
+            selection.selected,
+            BTreeSet::from(["sub".to_owned(), "a.txt".to_owned()])
+        );
+        selection.invert(&entries);
+        assert!(selection.selected.is_empty());
+        selection.select_row(
+            &sorted_entries(&entries, SortState::default()),
+            "a.txt",
+            false,
+            false,
+        );
+        selection.invert(&entries);
+        assert_eq!(selection.selected, BTreeSet::from(["sub".to_owned()]));
+    }
+
+    #[test]
+    fn operated_names_prefer_the_selection_and_fall_back_to_the_focused_row() {
+        let mut selection = Selection {
+            focused_row: Some("focused".to_owned()),
+            ..Selection::default()
+        };
+        assert_eq!(selection.operated_names(), ["focused"]);
+        selection.selected.insert("one".to_owned());
+        selection.selected.insert("two".to_owned());
+        assert_eq!(selection.operated_names(), ["one", "two"]);
+        selection.selected.clear();
+        selection.focused_row = Some(PARENT_NAME.to_owned());
+        assert!(selection.operated_names().is_empty());
+    }
+
+    #[test]
+    fn operated_names_and_info_target_never_return_the_parent() {
+        let mut selection = Selection {
+            focused_row: Some(PARENT_NAME.to_owned()),
+            ..Selection::default()
+        };
+        assert!(selection.operated_names().is_empty());
+        assert_eq!(selection.info_target(), None);
+        selection.selected.insert(PARENT_NAME.to_owned());
+        selection.selected.insert("one".to_owned());
+        assert_eq!(selection.operated_names(), ["one"]);
+        selection.selected.remove("one");
+        assert_eq!(selection.info_target(), Some(PARENT_NAME.to_owned()));
+    }
+
+    #[test]
+    fn info_target_requires_exactly_one_selected_item() {
+        let mut selection = Selection {
+            focused_row: Some("focused".to_owned()),
+            ..Selection::default()
+        };
+        assert_eq!(selection.info_target(), Some("focused".to_owned()));
+        selection.selected.insert("one".to_owned());
+        selection.selected.insert("two".to_owned());
+        assert_eq!(selection.info_target(), None);
+        selection.selected.remove("two");
+        assert_eq!(selection.info_target(), Some("one".to_owned()));
+    }
+
+    #[test]
+    fn panel_tree_reveal_expands_ancestors_and_requests_each_only_once() {
+        let mut tree = PanelTree::default();
+        assert_eq!(tree.reveal("/a/b/c"), ["/", "/a", "/a/b"]);
+        assert!(tree.expanded.contains("/a/b"));
+        assert!(!tree.expanded.contains("/a/b/c"));
+        tree.pending.insert("/".to_owned());
+        assert_eq!(tree.reveal("/a/b/c"), ["/a", "/a/b"]);
+        tree.apply_children("/a", vec!["/a/b".to_owned()]);
+        assert_eq!(tree.reveal("/a/b/c"), ["/a/b"]);
+    }
+
+    #[test]
+    fn panel_tree_toggle_collapses_and_reopens_without_a_cached_request() {
+        let mut tree = PanelTree::default();
+        tree.reveal("/a/b/c");
+        assert!(!tree.toggle("/a/b"));
+        assert!(!tree.expanded.contains("/a/b"));
+        tree.apply_children("/a/b", vec!["/a/b/c".to_owned()]);
+        assert!(!tree.toggle("/a/b"));
+        assert!(!tree.toggle("/a/b"));
+    }
+
+    #[test]
+    fn panel_tree_toggle_reopens_a_failed_node() {
+        let mut tree = PanelTree::default();
+        tree.reveal("/a/b/c");
+        tree.fail("/a/b");
+        assert!(tree.failed.contains("/a/b"));
+        assert!(!tree.expanded.contains("/a/b"));
+        assert!(tree.toggle("/a/b"));
+        assert!(tree.failed.is_empty());
+    }
+
+    #[test]
+    fn panel_tree_apply_children_sorts_dedups_and_clears_pending() {
+        let mut tree = PanelTree::default();
+        tree.pending.insert("/a".to_owned());
+        tree.failed.insert("/a".to_owned());
+        tree.apply_children(
+            "/a",
+            vec![
+                "/a/b".to_owned(),
+                "/a/A".to_owned(),
+                "/a/a".to_owned(),
+                "/a/b".to_owned(),
+            ],
+        );
+        assert_eq!(
+            tree.loaded.get("/a"),
+            Some(&vec![
+                "/a/A".to_owned(),
+                "/a/a".to_owned(),
+                "/a/b".to_owned()
+            ])
+        );
+        assert!(tree.pending.is_empty());
+        assert!(tree.failed.is_empty());
+    }
+
+    #[test]
+    fn panel_tree_fail_marks_the_node_and_clears_pending() {
+        let mut tree = PanelTree::default();
+        tree.reveal("/a/b");
+        tree.pending.insert("/a".to_owned());
+        tree.fail("/a");
+        assert!(tree.failed.contains("/a"));
+        assert!(!tree.pending.contains("/a"));
+        assert!(!tree.expanded.contains("/a"));
+    }
+
+    #[test]
+    fn format_modified_round_trips_the_fixture_timestamps() {
+        let modified: Vec<String> = parse_slt(FIXTURE)
+            .into_iter()
+            .filter_map(|entry| entry.modified)
+            .collect();
+        assert!(!modified.is_empty());
+        for value in modified {
+            let seconds = slt_timestamp(&value).expect("fixture timestamp");
+            let formatted = format_modified(seconds);
+            assert_eq!(formatted, "2026-12-08 10:56:26");
+            assert_eq!(slt_timestamp(&formatted), Some(seconds));
+        }
+    }
+
+    #[test]
+    fn archive_entry_to_fs_maps_name_directory_size_and_timestamp() {
+        let source = crate::Entry {
+            path: "dir".to_owned(),
+            size: Some(0),
+            packed_size: None,
+            attributes: Some("D".to_owned()),
+            modified: Some("2026-12-08 10:56:26".to_owned()),
+        };
+        assert_eq!(
+            archive_entry_to_fs(&source),
+            entry("dir", true, Some(0), slt_timestamp("2026-12-08 10:56:26"))
+        );
+    }
+
+    #[test]
+    fn path_helpers_join_parent_and_list_ancestors() {
+        assert_eq!(
+            child_path("/fake/root", "sub/file.txt"),
+            Path::new("/fake/root")
+                .join("sub/file.txt")
+                .display()
+                .to_string()
+        );
+        assert_eq!(parent_path("/fake/root/sub"), Some("/fake/root".to_owned()));
+        assert_eq!(parent_path("/"), None);
+        assert_eq!(ancestor_paths("/fake/root"), ["/", "/fake", "/fake/root"]);
+    }
+
+    #[test]
+    fn tree_node_name_and_virtual_display_handle_roots_and_empty_inner() {
+        assert_eq!(tree_node_name("/fake/root"), "root");
+        assert_eq!(tree_node_name("/"), "/");
+        assert_eq!(virtual_display("/fake/a.7z", ""), "/fake/a.7z");
+        assert_eq!(
+            virtual_display("/fake/a.7z", "sub/dir"),
+            "/fake/a.7z/sub/dir"
+        );
+    }
+
+    #[test]
+    fn copy_info_counts_folders_files_and_known_sizes() {
+        let entries = [
+            entry("sub", true, None, None),
+            entry("a.txt", false, Some(10), None),
+        ];
+        assert_eq!(
+            copy_info(
+                &entries,
+                "/fake/root",
+                &["sub".to_owned(), "a.txt".to_owned()]
+            ),
+            "Folders: 1\nFiles: 1\nSize: 10\n\n/fake/root\n  sub/\n  a.txt"
+        );
+    }
+
+    #[test]
+    fn copy_info_omits_the_size_line_when_a_file_size_is_unknown() {
+        let entries = [
+            entry("sub", true, None, None),
+            entry("a.txt", false, None, None),
+        ];
+        assert_eq!(
+            copy_info(
+                &entries,
+                "/fake/root",
+                &["sub".to_owned(), "a.txt".to_owned(), "missing".to_owned()]
+            ),
+            "Folders: 1\nFiles: 1\n\n/fake/root\n  sub/\n  a.txt\n  missing"
+        );
+    }
+
+    #[test]
+    fn validate_folder_name_accepts_a_plain_name_and_rejects_separators() {
+        assert_eq!(validate_folder_name("New Folder"), Ok(()));
+        assert_eq!(validate_folder_name(""), Err("enter a folder name"));
+        assert_eq!(validate_folder_name("."), Err("invalid folder name"));
+        assert_eq!(validate_folder_name(".."), Err("invalid folder name"));
+        assert_eq!(validate_folder_name("a/b"), Err("invalid folder name"));
+        assert_eq!(validate_folder_name("a\\b"), Err("invalid folder name"));
+    }
+
+    #[test]
+    fn archive_info_rows_carry_the_listing_metadata() {
+        let entry = crate::Entry {
+            path: "sub/a.txt".to_owned(),
+            size: Some(23),
+            packed_size: Some(12),
+            attributes: Some("A".to_owned()),
+            modified: Some("2026-12-08 10:56:26".to_owned()),
+        };
+        assert_eq!(
+            archive_info_rows("/fake/a.7z/sub/a.txt", "a.txt", &entry),
+            vec![
+                ("Name".to_owned(), "a.txt".to_owned()),
+                ("Path".to_owned(), "/fake/a.7z/sub/a.txt".to_owned()),
+                ("Size".to_owned(), "23".to_owned()),
+                ("Packed Size".to_owned(), "12".to_owned()),
+                ("Attributes".to_owned(), "A".to_owned()),
+                ("Modified".to_owned(), "2026-12-08 10:56:26".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn file_info_rows_carry_the_filesystem_metadata() {
+        let info = FileInfo {
+            name: "a.txt".to_owned(),
+            path: "/fake/root/a.txt".to_owned(),
+            is_dir: false,
+            size: Some(23),
+            modified: Some(slt_timestamp("2026-12-08 10:56:26").expect("timestamp")),
+            created: None,
+            accessed: Some(slt_timestamp("2026-12-08 10:57:26").expect("timestamp")),
+            attributes: "A".to_owned(),
+        };
+        assert_eq!(
+            file_info_rows(&info),
+            vec![
+                ("Name".to_owned(), "a.txt".to_owned()),
+                ("Path".to_owned(), "/fake/root/a.txt".to_owned()),
+                ("Type".to_owned(), "File".to_owned()),
+                ("Size".to_owned(), "23".to_owned()),
+                ("Modified".to_owned(), "2026-12-08 10:56:26".to_owned()),
+                ("Accessed".to_owned(), "2026-12-08 10:57:26".to_owned()),
+                ("Attributes".to_owned(), "A".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn sort_key_headers_name_the_visible_columns() {
+        assert_eq!(SortKey::Name.header(), "Name");
+        assert_eq!(SortKey::Size.header(), "Size");
+        assert_eq!(SortKey::Modified.header(), "Modified");
+    }
+
+    #[test]
+    fn selection_clear_drops_names_anchor_and_focus() {
+        let mut selection = Selection::default();
+        selection.selected.insert("a".to_owned());
+        selection.anchor = Some("a".to_owned());
+        selection.focused_row = Some("a".to_owned());
+        selection.clear();
+        assert_eq!(selection, Selection::default());
+    }
+}

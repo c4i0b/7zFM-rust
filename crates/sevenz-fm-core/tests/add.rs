@@ -1,10 +1,11 @@
+mod common;
+
 use sevenz_fm_core::AddOptions;
 use std::path::Path;
 
 #[test]
 fn adds_files_to_a_new_archive_with_real_7zz() {
-    let root = std::env::temp_dir().join("sevenz-fm-add-test");
-    let _ = std::fs::remove_dir_all(&root);
+    let root = common::TempDir::new("add");
     let src = root.join("src");
     std::fs::create_dir_all(src.join("inner")).expect("create src");
     std::fs::write(src.join("one.txt"), "one").expect("write one");

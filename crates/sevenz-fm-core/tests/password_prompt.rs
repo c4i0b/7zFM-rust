@@ -1,14 +1,13 @@
+mod common;
+
 use sevenz_fm_core::{AddOptions, ExtractOptions, UpdateMode};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const PASSWORD: &str = "open-sesame";
 
-fn tmp(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("sevenz-fm-pwprompt-{name}"));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).expect("create temp dir");
-    root
+fn tmp(name: &str) -> common::TempDir {
+    common::TempDir::new(name)
 }
 
 fn encrypted_archive(root: &Path) -> PathBuf {

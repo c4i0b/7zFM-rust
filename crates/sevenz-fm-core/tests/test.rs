@@ -1,3 +1,5 @@
+mod common;
+
 use sevenz_fm_core::{StreamItem, sevenz_stream, test_archive};
 use std::path::PathBuf;
 use std::thread::sleep;
@@ -27,7 +29,7 @@ fn tests_fixture_archive_with_real_7zz() {
 
 #[test]
 fn test_archive_fails_on_a_missing_archive() {
-    let missing = std::env::temp_dir().join("sevenz-fm-test-missing.7z");
+    let missing = common::TempDir::new("missing").join("missing.7z");
     let error = test_archive(&missing).expect_err("7zz t on a missing archive must fail");
     assert!(!error.to_string().is_empty());
 }
@@ -50,9 +52,7 @@ fn streamed_list_yields_lines_until_closed() {
 
 #[test]
 fn cancel_terminates_a_running_7zz_deterministically() {
-    let root = std::env::temp_dir().join("sevenz-fm-cancel-test");
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("create root");
+    let root = common::TempDir::new("cancel");
     let input = root.join("slow.bin");
     let mut data = vec![0u8; 64 * 1024 * 1024];
     let mut state = 0x2545_f491_4f6c_dd1du64;

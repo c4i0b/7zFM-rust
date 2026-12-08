@@ -1,14 +1,13 @@
+mod common;
+
 use sevenz_fm_core::{
     AddOptions, ExtractOptions, Format, Level, Method, list_archive, test_archive,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn tmp(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("sevenz-fm-switches-{name}"));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).expect("create temp dir");
-    root
+fn tmp(name: &str) -> common::TempDir {
+    common::TempDir::new(name)
 }
 
 fn compressible(path: &Path, lines: usize) {

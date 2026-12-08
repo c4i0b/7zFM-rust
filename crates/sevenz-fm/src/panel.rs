@@ -1,8 +1,11 @@
 use eframe::egui;
-use sevenz_fm_core::Entry;
-use std::collections::{BTreeMap, BTreeSet};
+use sevenz_fm_core::{
+    Entry, FsEntry, PARENT_NAME, PanelTree, Selection, SortKey, SortState, ancestor_paths,
+    apply_sort, archive_entry_to_fs, child_path, format_modified, parent_path, sorted_entries,
+    tree_node_name, virtual_display,
+};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::UNIX_EPOCH;
 
@@ -18,48 +21,6 @@ pub enum PanelListing {
         result: io::Result<MountOutcome>,
     },
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FsEntry {
-    pub name: String,
-    pub is_dir: bool,
-    pub size: Option<u64>,
-    pub modified: Option<u64>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SortKey {
-    Name,
-    Size,
-    Modified,
-}
-
-impl SortKey {
-    pub fn header(self) -> &'static str {
-        match self {
-            SortKey::Name => "Name",
-            SortKey::Size => "Size",
-            SortKey::Modified => "Modified",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SortState {
-    pub key: SortKey,
-    pub ascending: bool,
-}
-
-impl Default for SortState {
-    fn default() -> Self {
-        Self {
-            key: SortKey::Name,
-            ascending: true,
-        }
-    }
-}
-
-pub const PARENT_NAME: &str = "..";
 
 pub fn real_fs_lister() -> FsListerProvider {
     Arc::new(|path: String| {
@@ -89,45 +50,6 @@ pub fn real_fs_lister() -> FsListerProvider {
     })
 }
 
-pub fn format_modified(secs: u64) -> String {
-    let days = (secs / 86400) as i64;
-    let rem = secs % 86400;
-    let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
-    let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let mut year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    if month <= 2 {
-        year += 1;
-    }
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
-}
-
-pub fn archive_entry_to_fs(entry: &Entry) -> FsEntry {
-    FsEntry {
-        name: entry.path.clone(),
-        is_dir: entry.is_dir(),
-        size: entry.size,
-        modified: entry
-            .modified
-            .as_deref()
-            .and_then(sevenz_fm_core::slt_timestamp),
-    }
-}
-
-pub fn virtual_display(logical: &str, inner: &str) -> String {
-    if inner.is_empty() {
-        logical.to_owned()
-    } else {
-        format!("{logical}/{inner}")
-    }
-}
-
 pub struct TempDir(pub PathBuf);
 
 impl Drop for TempDir {
@@ -145,113 +67,11 @@ pub struct ArchiveFrame {
     pub temp: Option<TempDir>,
 }
 
-pub fn sorted_entries(entries: &[FsEntry], sort: SortState) -> Vec<FsEntry> {
-    let mut sorted = entries.to_vec();
-    sorted.sort_by(|a, b| {
-        let dirs_first = b.is_dir.cmp(&a.is_dir);
-        let mut rest = match sort.key {
-            SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-            SortKey::Size => a
-                .size
-                .cmp(&b.size)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-            SortKey::Modified => a
-                .modified
-                .cmp(&b.modified)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-        };
-        if !sort.ascending {
-            rest = rest.reverse();
-        }
-        dirs_first.then(rest)
-    });
-    sorted
-}
-
-pub fn child_path(path: &str, name: &str) -> String {
-    Path::new(path).join(name).display().to_string()
-}
-
-pub fn parent_path(path: &str) -> Option<String> {
-    Path::new(path)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(|p| p.display().to_string())
-}
-
-pub fn ancestor_paths(path: &str) -> Vec<String> {
-    let mut chain: Vec<String> = Path::new(path)
-        .ancestors()
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(|p| p.display().to_string())
-        .collect();
-    chain.reverse();
-    chain
-}
-
-pub fn tree_node_name(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_owned())
-}
-
-#[derive(Default)]
-pub struct PanelTree {
-    pub expanded: BTreeSet<String>,
-    pub loaded: BTreeMap<String, Vec<String>>,
-    pub pending: BTreeSet<String>,
-    pub failed: BTreeSet<String>,
-}
-
-impl PanelTree {
-    pub fn reveal(&mut self, path: &str) -> Vec<String> {
-        let chain = ancestor_paths(path);
-        let ancestors = chain.len().saturating_sub(1);
-        let mut requests = Vec::new();
-        for ancestor in chain.into_iter().take(ancestors) {
-            self.expanded.insert(ancestor.clone());
-            if !self.loaded.contains_key(&ancestor)
-                && !self.pending.contains(&ancestor)
-                && !self.failed.contains(&ancestor)
-            {
-                requests.push(ancestor);
-            }
-        }
-        requests
-    }
-
-    pub fn toggle(&mut self, path: &str) -> bool {
-        if self.expanded.remove(path) {
-            return false;
-        }
-        self.expanded.insert(path.to_owned());
-        self.failed.remove(path);
-        !self.loaded.contains_key(path) && !self.pending.contains(path)
-    }
-
-    pub fn apply_children(&mut self, path: &str, mut children: Vec<String>) {
-        children.sort_by_key(|child| child.to_lowercase());
-        children.dedup();
-        self.loaded.insert(path.to_owned(), children);
-        self.pending.remove(path);
-        self.failed.remove(path);
-    }
-
-    pub fn fail(&mut self, path: &str) {
-        self.pending.remove(path);
-        self.expanded.remove(path);
-        self.failed.insert(path.to_owned());
-    }
-}
-
 pub struct Panel {
     pub path: String,
     pub address_input: String,
     pub entries: Vec<FsEntry>,
-    pub selected: BTreeSet<String>,
-    pub anchor: Option<String>,
-    pub focused_row: Option<String>,
+    pub selection: Selection,
     pub sort: SortState,
     pub list_rx: Option<mpsc::Receiver<PanelListing>>,
     pub pending_path: Option<String>,
@@ -268,9 +88,7 @@ impl Panel {
             path,
             address_input,
             entries: Vec::new(),
-            selected: BTreeSet::new(),
-            anchor: None,
-            focused_row: None,
+            selection: Selection::default(),
             sort: SortState::default(),
             list_rx: None,
             pending_path: None,
@@ -289,9 +107,7 @@ impl Panel {
             self.address_input = self.path.clone();
         }
         self.pending_path = None;
-        self.selected.clear();
-        self.anchor = None;
-        self.focused_row = None;
+        self.selection.clear();
     }
 
     pub fn set_archive_inner(&mut self, inner: String) {
@@ -311,64 +127,20 @@ impl Panel {
     }
 
     pub fn apply_sort(&mut self, key: SortKey) {
-        if key == self.sort.key {
-            self.sort.ascending = !self.sort.ascending;
-        } else {
-            self.sort.key = key;
-            self.sort.ascending = !matches!(key, SortKey::Size | SortKey::Modified);
-        }
+        apply_sort(&mut self.sort, key);
     }
 
     pub fn select_row(&mut self, name: &str, ctrl: bool, shift: bool) {
-        if name == PARENT_NAME {
-            self.anchor = Some(PARENT_NAME.to_owned());
-            self.focused_row = Some(PARENT_NAME.to_owned());
-            return;
-        }
-        if shift {
-            let Some(anchor) = self.anchor.clone() else {
-                return;
-            };
-            let rows = self.rows();
-            let Some(anchor_index) = rows.iter().position(|r| r.name == anchor) else {
-                return;
-            };
-            let Some(index) = rows.iter().position(|r| r.name == name) else {
-                return;
-            };
-            let lo = anchor_index.min(index);
-            let hi = anchor_index.max(index);
-            self.selected = rows
-                .iter()
-                .enumerate()
-                .filter(|(i, r)| lo <= *i && *i <= hi && r.name != PARENT_NAME)
-                .map(|(_, r)| r.name.clone())
-                .collect();
-            self.focused_row = Some(name.to_owned());
-            return;
-        }
-        if ctrl {
-            if !self.selected.remove(name) {
-                self.selected.insert(name.to_owned());
-            }
-        } else {
-            self.selected.clear();
-            self.selected.insert(name.to_owned());
-        }
-        self.anchor = Some(name.to_owned());
-        self.focused_row = Some(name.to_owned());
+        let rows = self.rows();
+        self.selection.select_row(&rows, name, ctrl, shift);
     }
 
     pub fn select_all(&mut self) {
-        self.selected = self.entries.iter().map(|e| e.name.clone()).collect();
+        self.selection.select_all(&self.entries);
     }
 
     pub fn invert_selection(&mut self) {
-        let all: Vec<String> = self.entries.iter().map(|e| e.name.clone()).collect();
-        self.selected = all
-            .into_iter()
-            .filter(|name| !self.selected.contains(name))
-            .collect();
+        self.selection.invert(&self.entries);
     }
 }
 
@@ -443,7 +215,8 @@ pub fn show(
                                         modified: None,
                                     };
                                     for entry in std::iter::once(parent).chain(panel.rows()) {
-                                        let selected = panel.selected.contains(&entry.name);
+                                        let selected =
+                                            panel.selection.selected.contains(&entry.name);
                                         let response = ui.add(
                                             egui::Button::selectable(selected, &entry.name)
                                                 .sense(egui::Sense::click_and_drag()),

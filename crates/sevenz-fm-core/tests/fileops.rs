@@ -1,15 +1,14 @@
+mod common;
+
 use sevenz_fm_core::{
     ConflictInfo, CopyRequest, FileOpOutcome, FileOverwrite, copy_items, create_folder,
     delete_items, file_info,
 };
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-fn tmp(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("sevenz-fm-fsops-{name}"));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).expect("create temp dir");
-    root
+fn tmp(name: &str) -> common::TempDir {
+    common::TempDir::new(name)
 }
 
 fn write(path: &Path, content: &str) {

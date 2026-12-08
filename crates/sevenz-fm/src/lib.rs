@@ -12,8 +12,8 @@ mod command;
 mod panel;
 
 pub use command::{Command, DialogKind};
-pub use panel::{FsEntry, FsListerProvider, Panel, SortKey};
-pub use sevenz_fm_core::{ConflictInfo, FileInfo, FileOverwrite};
+pub use panel::{FsListerProvider, Panel};
+pub use sevenz_fm_core::{ConflictInfo, FileInfo, FileOverwrite, FsEntry, SortKey, SortState};
 
 pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
 pub const ICON_EXTRACT: &[u8] = include_bytes!("assets/extract2.rgba");
@@ -1054,7 +1054,7 @@ impl App {
                 }),
             }
         } else {
-            let path = panel::child_path(&self.panels[index].path, name);
+            let path = sevenz_fm_core::child_path(&self.panels[index].path, name);
             MountRequest {
                 source: path.clone(),
                 logical: path,
@@ -1072,13 +1072,11 @@ impl App {
             return;
         }
         self.error = None;
-        let pending = panel::virtual_display(&request.logical, &request.inner);
+        let pending = sevenz_fm_core::virtual_display(&request.logical, &request.inner);
         {
             let panel = &mut self.panels[index];
             panel.pending_path = Some(pending);
-            panel.selected.clear();
-            panel.anchor = None;
-            panel.focused_row = None;
+            panel.selection.clear();
         }
         let (tx, rx) = mpsc::channel();
         self.panels[index].list_rx = Some(rx);
@@ -1101,10 +1099,8 @@ impl App {
             panel.leave_archive();
             panel.path = path.to_owned();
             panel.address_input = path.to_owned();
-            panel.selected.clear();
+            panel.selection.clear();
             panel.entries.clear();
-            panel.anchor = None;
-            panel.focused_row = None;
             panel.list_rx = Some(rx);
         }
         let requests = self.panels[index].tree.reveal(path);
@@ -1334,22 +1330,7 @@ impl App {
     }
 
     fn operated_names(&self, panel: usize) -> Vec<String> {
-        let panel = &self.panels[panel];
-        if panel.selected.is_empty() {
-            panel
-                .focused_row
-                .iter()
-                .filter(|name| *name != panel::PARENT_NAME)
-                .cloned()
-                .collect()
-        } else {
-            panel
-                .selected
-                .iter()
-                .filter(|name| *name != panel::PARENT_NAME)
-                .cloned()
-                .collect()
-        }
+        self.panels[panel].selection.operated_names()
     }
 
     fn request_copy(&mut self, panel: usize, move_mode: bool) {
@@ -1394,41 +1375,8 @@ impl App {
     }
 
     fn copy_info(&self, panel: usize, sources: &[String]) -> String {
-        let entries = &self.panels[panel].entries;
-        let mut folders = 0usize;
-        let mut files = 0usize;
-        let mut size = 0u64;
-        let mut size_known = true;
-        for name in sources {
-            let Some(entry) = entries.iter().find(|entry| &entry.name == name) else {
-                continue;
-            };
-            if entry.is_dir {
-                folders += 1;
-            } else {
-                files += 1;
-                match entry.size {
-                    Some(entry_size) => size += entry_size,
-                    None => size_known = false,
-                }
-            }
-        }
-        let mut info = format!("Folders: {folders}\nFiles: {files}");
-        if files > 0 && size_known {
-            info.push_str(&format!("\nSize: {size}"));
-        }
-        info.push_str(&format!("\n\n{}", self.panels[panel].path));
-        for name in sources {
-            info.push_str("\n  ");
-            info.push_str(name);
-            if entries
-                .iter()
-                .any(|entry| &entry.name == name && entry.is_dir)
-            {
-                info.push('/');
-            }
-        }
-        info
+        let panel = &self.panels[panel];
+        sevenz_fm_core::copy_info(&panel.entries, &panel.path, sources)
     }
 
     fn submit_copy(&mut self) {
@@ -1445,8 +1393,8 @@ impl App {
         let sources: Vec<String> = prompt
             .sources
             .iter()
-            .filter(|name| *name != panel::PARENT_NAME)
-            .map(|name| panel::child_path(&panel.path, name))
+            .filter(|name| *name != sevenz_fm_core::PARENT_NAME)
+            .map(|name| sevenz_fm_core::child_path(&panel.path, name))
             .collect();
         if sources.is_empty() {
             self.error = Some("nothing selected".to_owned());
@@ -1503,7 +1451,7 @@ impl App {
         }
         let paths: Vec<String> = names
             .iter()
-            .map(|name| panel::child_path(&self.panels[panel].path, name))
+            .map(|name| sevenz_fm_core::child_path(&self.panels[panel].path, name))
             .collect();
         let entries = &self.panels[panel].entries;
         let is_dir = |name: &String| {
@@ -1567,17 +1515,7 @@ impl App {
     }
 
     fn info_target(&self, panel: usize) -> Option<String> {
-        let panel = &self.panels[panel];
-        if panel.selected.is_empty() {
-            panel
-                .focused_row
-                .clone()
-                .filter(|name| name != panel::PARENT_NAME)
-        } else if panel.selected.len() == 1 {
-            panel.selected.iter().next().cloned()
-        } else {
-            None
-        }
+        self.panels[panel].selection.info_target()
     }
 
     fn show_info(&mut self, panel: usize) {
@@ -1593,9 +1531,9 @@ impl App {
                 format!("{}/{}", frame.inner, name)
             };
             let entry = frame.entries.iter().find(|entry| entry.path == entry_path);
-            let full_path = panel::child_path(&self.panels[panel].path, &name);
+            let full_path = sevenz_fm_core::child_path(&self.panels[panel].path, &name);
             let rows = match entry {
-                Some(entry) => archive_info_rows(&full_path, &name, entry),
+                Some(entry) => sevenz_fm_core::archive_info_rows(&full_path, &name, entry),
                 None => vec![
                     ("Name".to_owned(), name.clone()),
                     ("Path".to_owned(), full_path),
@@ -1618,7 +1556,7 @@ impl App {
             return;
         }
         self.error = None;
-        let path = panel::child_path(&self.panels[panel].path, &name);
+        let path = sevenz_fm_core::child_path(&self.panels[panel].path, &name);
         let (tx, rx) = mpsc::channel();
         self.info_rx = Some(rx);
         let ctx = self.ctx.clone();
@@ -1653,19 +1591,15 @@ impl App {
 
     fn submit_new_folder(&mut self) {
         let name = self.new_folder.name.trim().to_owned();
-        if name.is_empty() {
-            self.error = Some("enter a folder name".to_owned());
-            return;
-        }
-        if name == "." || name == ".." || name.contains('/') || name.contains('\\') {
-            self.error = Some("invalid folder name".to_owned());
+        if let Err(error) = sevenz_fm_core::validate_folder_name(&name) {
+            self.error = Some(error.to_owned());
             return;
         }
         if self.fs_op.is_some() {
             self.error = Some("a file operation is already running".to_owned());
             return;
         }
-        let path = panel::child_path(&self.panels[self.new_folder.panel].path, &name);
+        let path = sevenz_fm_core::child_path(&self.panels[self.new_folder.panel].path, &name);
         self.new_folder.open = false;
         self.error = None;
         self.status = Some("creating folder".to_owned());
@@ -1770,7 +1704,7 @@ impl App {
                 self.info_dialog = InfoDialog {
                     open: true,
                     title: "Properties".to_owned(),
-                    rows: file_info_rows(&info),
+                    rows: sevenz_fm_core::file_info_rows(&info),
                 };
             }
             Ok(Err(error)) => {
@@ -2104,7 +2038,7 @@ impl App {
                         let children = entries
                             .into_iter()
                             .filter(|entry| entry.is_dir)
-                            .map(|entry| panel::child_path(&path, &entry.name))
+                            .map(|entry| sevenz_fm_core::child_path(&path, &entry.name))
                             .collect();
                         self.panels[index].tree.apply_children(&path, children);
                     }
@@ -2136,15 +2070,15 @@ impl App {
                     && !i.modifiers.alt
                     && !i.modifiers.shift
             }) {
-                panel.focused_row.as_deref().and_then(|name| {
-                    if name == panel::PARENT_NAME {
-                        panel::parent_path(&panel.path)
+                panel.selection.focused_row.as_deref().and_then(|name| {
+                    if name == sevenz_fm_core::PARENT_NAME {
+                        sevenz_fm_core::parent_path(&panel.path)
                             .map(|path| Command::NavigatePanel { panel: index, path })
                     } else {
                         match panel.entries.iter().find(|e| e.name == name) {
                             Some(entry) if entry.is_dir => Some(Command::NavigatePanel {
                                 panel: index,
-                                path: panel::child_path(&panel.path, name),
+                                path: sevenz_fm_core::child_path(&panel.path, name),
                             }),
                             Some(_) if sevenz_fm_core::is_archive_candidate(name) => {
                                 Some(Command::OpenPanelEntry {
@@ -2162,7 +2096,7 @@ impl App {
                     && !i.modifiers.alt
                     && !i.modifiers.shift
             }) {
-                panel::parent_path(&panel.path)
+                sevenz_fm_core::parent_path(&panel.path)
                     .map(|path| Command::NavigatePanel { panel: index, path })
             } else if ctx.input(|i| {
                 i.key_pressed(egui::Key::A)
@@ -2479,7 +2413,7 @@ impl App {
                         if !details.is_empty() {
                             details.push_str(", ");
                         }
-                        details.push_str(&panel::format_modified(modified));
+                        details.push_str(&sevenz_fm_core::format_modified(modified));
                     }
                     if !details.is_empty() {
                         ui.weak(details);
@@ -2964,7 +2898,7 @@ impl App {
                 let count = if self.archive.is_some() {
                     self.selected.len()
                 } else {
-                    self.panels[self.focused_panel].selected.len()
+                    self.panels[self.focused_panel].selection.selected.len()
                 };
                 ui.label(format!("{count} object(s) selected"));
                 if let Some(status) = &self.status {
@@ -3085,51 +3019,6 @@ impl App {
             }
         });
     }
-}
-
-fn archive_info_rows(full_path: &str, name: &str, entry: &Entry) -> Vec<(String, String)> {
-    let mut rows = vec![
-        ("Name".to_owned(), name.to_owned()),
-        ("Path".to_owned(), full_path.to_owned()),
-    ];
-    if let Some(size) = entry.size {
-        rows.push(("Size".to_owned(), size.to_string()));
-    }
-    if let Some(packed_size) = entry.packed_size {
-        rows.push(("Packed Size".to_owned(), packed_size.to_string()));
-    }
-    if let Some(attributes) = &entry.attributes {
-        rows.push(("Attributes".to_owned(), attributes.clone()));
-    }
-    if let Some(modified) = &entry.modified {
-        rows.push(("Modified".to_owned(), modified.clone()));
-    }
-    rows
-}
-
-fn file_info_rows(info: &FileInfo) -> Vec<(String, String)> {
-    let mut rows = vec![
-        ("Name".to_owned(), info.name.clone()),
-        ("Path".to_owned(), info.path.clone()),
-        (
-            "Type".to_owned(),
-            if info.is_dir { "Folder" } else { "File" }.to_owned(),
-        ),
-    ];
-    if let Some(size) = info.size {
-        rows.push(("Size".to_owned(), size.to_string()));
-    }
-    if let Some(modified) = info.modified {
-        rows.push(("Modified".to_owned(), panel::format_modified(modified)));
-    }
-    if let Some(created) = info.created {
-        rows.push(("Created".to_owned(), panel::format_modified(created)));
-    }
-    if let Some(accessed) = info.accessed {
-        rows.push(("Accessed".to_owned(), panel::format_modified(accessed)));
-    }
-    rows.push(("Attributes".to_owned(), info.attributes.clone()));
-    rows
 }
 
 impl eframe::App for App {
