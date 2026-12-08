@@ -51,7 +51,7 @@ fn extract_to(archive: &Path, dest: &Path, path_mode: PathMode) -> Vec<String> {
 }
 
 #[test]
-fn full_paths_and_no_paths_extraction_have_distinct_effects() {
+fn full_paths_and_no_paths_extraction_have_distinct_effects_t11_cli_e() {
     let root = common::TempDir::new("path-mode");
     let archive = archive_with_nested_entry(root.as_ref());
     let full = root.join("full");

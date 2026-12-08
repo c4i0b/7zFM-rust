@@ -1,0 +1,62 @@
+# Upstream parity assessment (live)
+
+<!-- parity-counts: applicable=229; catalogued=0; wired=92; effect-pinned=19; intentional-diff=7; gap=111; total=495 -->
+
+This is the authoritative assessment of how closely this build matches the original 7zFM. It is derived from the pinned upstream source, not from resemblance or memory. Upstream: ip7z/7zip commit `d3296e39e1f1f92c7b41c0c3848e65640428d42d` (tag 26.06). Engine: 7zz 26.06, the version in the Containerfile ARG. The source of truth for each item is `parity/catalog.toml`; `docs/parity-checklist.md` is generated from it and checked in CI.
+
+## Denominator and reading the numbers
+
+The catalog has **495 rows**, one per upstream item extracted from `resource.rc`, `resource.h`, the included dialog `.rc` files, `CPP/7zip/UI/FileManager` C++ sources, the toolbar/bitmap resources and `7zz -h`. **229 rows are applicable** to this build's Linux/CLI scope; this is the denominator for every percentage below. A row is `wired` when a command or widget exists, `effect-pinned` when a real integration test asserts the effect, `intentional-diff` when the deviation is decided and cited, and `gap` when no implementation exists. `wired` is an upper bound, never a pass: it says the surface exists, not that it behaves like upstream.
+
+| Measure | Count | Denominator | Percentage |
+|---|---:|---:|---:|
+| Wired | 92 | 229 | 40.2% |
+| Effect-pinned | 19 | 229 | 8.3% |
+| Wired or effect-pinned (upper bound) | 111 | 229 | 48.5% |
+| Intentional difference | 7 | 229 | 3.1% |
+| Gap | 111 | 229 | 48.5% |
+| Catalogued but untriaged | 0 | 229 | 0.0% |
+| Not applicable (excluded from denominator) | 266 | 495 | — |
+
+The 19 effect-pinned rows are split across dialogs (2), CLI commands (5) and CLI switches (12): the add/extract/list/test pipeline and the switch map, including password, overwrite, split, solid, level, method, threads, dictionary, `-spd` and `--`. They are effect-tested against 7zz 26.06 in the core integration suite; each cited test name carries the catalog row ID and CI checks the name against `cargo test -- --list`.
+
+## Dimensions
+
+Weights are judgments about what matters for an exact replica of the file manager, not measurements. "Was" is the pre-T11 estimate recorded in the old feature inventory and task prose, before any row-level comparison; it is shown to make the change in confidence explicit, not as evidence. "Measured" is the current catalog count over the 229-row denominator. "Ceiling" is optimistic: every wired row eventually gains an effect test and none of its behavior changes.
+
+| Dimension | Weight | Was (estimate) | Measured now | Ceiling if wired rows are pinned | Evidence |
+|---|---:|---|---|---|---|
+| File-manager menus, keys and panel behavior | 35% | "~most browsing behavior replicated" | 17 wired of 77 applicable (22.1%); 59 gap, 1 intentional-diff | 22.1% | `resource.rc` menu tree, `PanelKey.cpp`, `MyLoadMenu.cpp`; rows `M-*`, `K-*`, `CFG-*`; UI dispatch tests |
+| Dialogs and their exact strings/order | 20% | "upstream-shaped dialogs replicated" | 5 wired + 2 effect-pinned of 21 (33.3%); 11 gap, 3 intentional-diff | 33.3% | dialog `.rc` includes in `resource.rc`, `PasswordDialog.cpp`, `OverwriteDialog.cpp`, `CopyDialog.cpp`; rows `D-*` |
+| Toolbar, bitmaps and spacing | 10% | "icons and order match" | 10 wired of 14 (71.4%); 4 gap | 71.4% | `App.cpp:185-197` button tables, `resource.rc` bitmaps; rows `TB-*`, `BM-*`, `CFG-TOOLBAR-SPACING` |
+| Strings and exact captions | 10% | "all labels translated through the table" | 56 wired of 65 (86.2%); 9 gap | 86.2% | `STRINGTABLE` in upstream `.rc` files, `sevenz-fm-core::i18n`; rows `S-*` |
+| Engine commands and switches | 20% | "add/extract/list/test switch map effect-tested" | 17 effect-pinned of 23 (73.9%); 5 gap, 1 intentional-diff | 73.9% | `7zz -h` 26.06, core integration suites; rows `CLI-*` |
+| Visual layout and icon metrics | 5% | "24x24 icons and order match" | numeric icon and `Rect` assertions pass; no image baseline and no Windows frame comparison | numeric only | `toolbar_renders_upstream_icons_for_add_extract_and_test_in_order_t11_bm_add2_t11_bm_extract2_t11_bm_test2`, `toolbar_button_rect_gaps_are_numeric_t11_tb_add_t11_tb_extract_t11_tb_test_t11_cfg_toolbar_spacing` |
+
+Weighted exact-replica estimate, using the measured column and treating `wired` as half credit because it lacks effect evidence (and the visual dimension as half credit because only numeric assertions exist): about **33%** of the intended target. Counting wiring as full credit raises that to about **47%**; both numbers use the same 229-item denominator. Neither is a claim of replication: the honest claim is 19 effect-pinned rows (8.3% of applicable), 92 wired rows (40.2%) and 111 gaps (48.5%).
+
+## Owner-observed divergences, resolved
+
+- **Default panel count.** The owner is right: upstream opens with **one** panel (`CPP/7zip/UI/FileManager/FM.cpp:129` sets `kNumDefaultPanels = 1`; `FM.cpp:315-326` applies the default when no saved window info exists and clamps an invalid saved count). This build starts two panels (`crates/sevenz-fm/src/lib.rs`, `App::new`). Recorded as row `CFG-PANEL-DEFAULT` with task T15; the as-is release keeps dual panels rather than changing behavior inside an audit task.
+- **Right-click context menu.** Upstream builds a panel popup in `PanelMenu.cpp:1083-1160` from the File menu via `MyLoadMenu.cpp::CFileMenu::Load` (588-739), plus 7-Zip verbs (`PanelMenu.cpp:824`) and Windows Shell verbs (`PanelMenu.cpp:743`). This build has no context menu. The statically enumerable part is the File menu; dynamic verbs depend on the Windows shell. Recorded as rows `CTX-*`, gaps and task T13.
+- **Toolbar icons and spacing.** Upstream bitmaps `Add2.bmp`, `Extract2.bmp`, `Test2.bmp` are 24x24 (BMP header) and the embedded RGBA assets here are 24x24 with a numeric pin. The difference is not bitmap size but metrics: upstream `App.cpp:226-249` loads bitmaps into a native image list with a magenta mask and lets the Windows toolbar size itself; this build uses `egui::Button::image_and_text` with egui's default spacing. Measured in the pinned container: 8 logical px between the Add/Extract and Extract/Test label rects, equal within 0.5 px. Recorded as `CFG-TOOLBAR-SPACING` and task T16.
+- **Missing menu items.** The upstream `IDM_MENU` tree has 83 menu rows; this build renders File/Edit/Tools only and the test `menu_bar_renders_the_file_menu_and_omits_menus_without_actions_t11_m_file_t11_m_edit_t11_m_tools` asserts View, Favorites and Help are absent. F2 rename, File > Split/Combine/Link/Comment/CRC/Diff, the View-mode and sort submenus, Options/Benchmark and Help are enumerated as rows with tasks T14/T17/T18.
+
+The two previously open owner decisions were revisited with this comparison:
+
+- **Tree pane.** Upstream 26.06 has no tree pane in `CPP/7zip/UI/FileManager` (the named `TreeView.cpp`/`PanelTree.cpp` files do not exist there); the pane is this build's extension. Decision for the as-is release: keep it, because removing a working navigation surface is a feature change outside this audit. Recorded in `docs/decisions.md` with the source search.
+- **Dual browsing model (F2).** Upstream `App.cpp`/`Panel.cpp` model is one browsing surface per panel, with an archive opened inside the panel (`PanelItemOpen.cpp`). This build keeps a legacy archive view beside the panels; T7 routed panel Add/Extract through the same op pipeline but Test still runs on the legacy view. Decision: keep the archive view as the archive-work surface for the as-is release and defer unification to a post-release task with its own DoD. Recorded in `docs/decisions.md`.
+
+## Not compared
+
+- Dynamic Windows Shell and 7-Zip context-menu verb contents, favorites entries and version-control popups: they depend on shell registry state and cannot be enumerated from the pinned source alone.
+- Upstream's own C++ test suite: only the official 7zz 26.06 CLI is the behavioral oracle here; no clean-room observation of the Windows GUI was used.
+- Native-toolbar pixel metrics and Windows common-control layout under a real Windows session: the wine GUI-start limitation (T9c) prevents a frame; numeric `Rect` assertions are the floor.
+- Cross-machine font rasterization and image baselines: no image snapshot is used, so no baseline acceptance or unstable-region masking applies.
+- Dialog control-level IDs and child-widget order beyond the catalogued dialog resources and the strings extracted from upstream `.rc` files.
+- `en.ttt`: absent from ip7z/7zip 26.06, so no upstream numeric string table was available to diff against the compiled locale tables.
+- Runtime performance, memory use, thread affinity, Recycle Bin behavior, NTFS alternate streams, Explorer/plugin integration and packaging/installer equivalence.
+
+## Revision history
+
+- 2026-12-08 (commit 7df315b): first source-derived catalog, 495 rows / 229 applicable. Measured 19 effect-pinned (8.3%), 92 wired (40.2%), 111 gaps (48.5%), 7 intentional differences (3.1%). Replaced the pre-T11 prose estimates recorded in the "Was" column.

@@ -4,7 +4,7 @@ use sevenz_fm_core::{Entry, ExtractOptions};
 use std::path::Path;
 
 #[test]
-fn lists_fixture_archive_with_real_7zz() {
+fn lists_fixture_archive_with_real_7zz_t11_cli_l() {
     let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
     let entries: Vec<Entry> = sevenz_fm_core::list_entries(&archive).expect("7zz list");
     let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
@@ -25,7 +25,7 @@ fn the_committed_slt_fixture_agrees_with_real_7zz() {
 }
 
 #[test]
-fn extracts_selected_paths_with_real_7zz() {
+fn extracts_selected_paths_with_real_7zz_t11_cli_x_t11_cli_sw_o() {
     let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
     let dest = common::TempDir::new("extract");
     sevenz_fm_core::extract(&ExtractOptions {
@@ -40,7 +40,7 @@ fn extracts_selected_paths_with_real_7zz() {
 }
 
 #[test]
-fn real_7zz_lists_explicit_directory_entries() {
+fn real_7zz_lists_explicit_directory_entries_t11_cli_sw_slt() {
     let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
     let entries = sevenz_fm_core::list_entries(&archive).expect("7zz list");
     assert!(

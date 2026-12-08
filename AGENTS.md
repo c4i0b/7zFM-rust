@@ -31,6 +31,7 @@ One line each; the fuller statements and enforcement pointers live in docs/testi
 - Documentation claims about 7zz behavior name the exact 7zz version tested
 - The bump process modifies Cargo.lock only; any other version or file change requires the owner's explicit decision
 - A failing automation step must fail the job; never convert an error into a successful "nothing to do" result
+- A parity claim is a catalog row plus a real test; the generated checklist is verified by the gate (testing.md guardrail 15)
 
 ## docs/
 

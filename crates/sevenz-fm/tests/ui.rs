@@ -107,7 +107,7 @@ fn clicking_a_row_dispatches_toggle_selection_and_toggles_the_entry() {
 }
 
 #[test]
-fn new_archive_button_dispatches_open_add_dialog_and_renders_it() {
+fn new_archive_button_dispatches_open_add_dialog_and_renders_it_t11_tb_add() {
     let mut harness = state_harness(app());
     harness.run();
     harness.root().get_by_label("New archive…").click();
@@ -904,7 +904,7 @@ fn streamed_lines_appear_in_the_progress_dialog() {
 }
 
 #[test]
-fn only_the_last_ten_lines_are_kept_in_the_progress_dialog() {
+fn only_the_last_ten_lines_are_kept_in_the_progress_dialog_t11_d_progressdialog2_render() {
     let (release, gate) = mpsc::channel::<()>();
     let lines: Vec<String> = (1..=12).map(|n| format!("line {n:02}")).collect();
     let mut app = app();
@@ -1027,7 +1027,8 @@ fn start_test(harness: &mut Harness<'static, App>) {
 }
 
 #[test]
-fn test_button_dispatches_request_test_and_shows_the_progress_dialog() {
+fn test_button_dispatches_request_test_and_shows_the_progress_dialog_t11_tb_test_dispatch_t11_d_progressdialog2()
+ {
     let (release, gate) = mpsc::channel::<()>();
     let gate = Mutex::new(gate);
     let mut app = app();
@@ -1212,7 +1213,8 @@ fn open_file_menu(harness: &mut Harness<'static, App>) {
 }
 
 #[test]
-fn menu_bar_renders_the_file_menu_and_omits_menus_without_actions() {
+fn menu_bar_renders_the_file_menu_and_omits_menus_without_actions_t11_m_file_t11_m_edit_t11_m_tools()
+ {
     let mut harness = state_harness(app());
     harness.run();
     let root = harness.root();
@@ -1233,7 +1235,7 @@ fn menu_bar_renders_the_file_menu_and_omits_menus_without_actions() {
 }
 
 #[test]
-fn menu_file_open_archive_dispatches_the_open_dialog_request() {
+fn menu_file_open_archive_dispatches_the_open_dialog_request_t11_m_open() {
     let (release, gate) = mpsc::channel();
     let mut app = app();
     app.dialogs = blocking_dialogs(gate);
@@ -1289,7 +1291,7 @@ fn toolbar_renders_the_shell_buttons_with_labels() {
 }
 
 #[test]
-fn toolbar_extract_button_dispatches_request_extract_for_the_selection() {
+fn toolbar_extract_button_dispatches_request_extract_for_the_selection_t11_tb_extract_dispatch() {
     let mut harness = state_harness(app());
     harness.run();
     harness.root().get_by_label("hello.txt").click();
@@ -1305,7 +1307,8 @@ fn toolbar_extract_button_dispatches_request_extract_for_the_selection() {
 }
 
 #[test]
-fn toolbar_renders_upstream_icons_for_add_extract_and_test_in_order() {
+fn toolbar_renders_upstream_icons_for_add_extract_and_test_in_order_t11_bm_add2_t11_bm_extract2_t11_bm_test2()
+ {
     let mut harness = state_harness(app());
     harness.run();
     let state = harness.state();
@@ -1327,6 +1330,23 @@ fn toolbar_renders_upstream_icons_for_add_extract_and_test_in_order() {
             .count();
         assert!(opaque > 0, "{name} icon glyph must not be empty");
     }
+}
+
+#[test]
+fn toolbar_button_rect_gaps_are_numeric_t11_tb_add_t11_tb_extract_t11_tb_test_t11_cfg_toolbar_spacing()
+ {
+    let mut harness = state_harness(app());
+    harness.run();
+    let root = harness.root();
+    let add = root.get_by_label("New archive…").rect();
+    let extract = root.get_by_label("Extract").rect();
+    let test = root.get_by_label("Test").rect();
+    let first_gap = extract.min.x - add.max.x;
+    let second_gap = test.min.x - extract.max.x;
+    assert!((6.0..=10.0).contains(&first_gap));
+    assert!((6.0..=10.0).contains(&second_gap));
+    assert!((first_gap - second_gap).abs() < 0.5);
+    assert_eq!(add.height(), test.height());
 }
 
 #[test]
@@ -1511,7 +1531,7 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
 }
 
 #[test]
-fn f9_toggles_between_dual_and_single_panel() {
+fn f9_toggles_between_dual_and_single_panel_t11_m_view_two_panels() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| {
@@ -1581,7 +1601,7 @@ fn enter_navigates_into_the_focused_directory_asynchronously() {
 }
 
 #[test]
-fn backspace_navigates_to_the_parent_folder() {
+fn backspace_navigates_to_the_parent_folder_t11_m_open_parent_folder_t11_k_back() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2031,7 +2051,7 @@ fn ctrl_a_dispatches_select_all_and_renders_the_count() {
 }
 
 #[test]
-fn edit_menu_invert_selection_dispatches_the_command() {
+fn edit_menu_invert_selection_dispatches_the_command_t11_m_invert_selection() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2049,7 +2069,7 @@ fn edit_menu_invert_selection_dispatches_the_command() {
 }
 
 #[test]
-fn edit_menu_select_all_dispatches_for_the_focused_panel() {
+fn edit_menu_select_all_dispatches_for_the_focused_panel_t11_m_select_all() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2076,7 +2096,8 @@ fn row_y(harness: &Harness<'static, App>, label: &str) -> f32 {
 }
 
 #[test]
-fn sorting_by_column_header_dispatches_and_keeps_the_parent_first() {
+fn sorting_by_column_header_dispatches_and_keeps_the_parent_first_t11_m_view_arange_by_name_t11_m_view_arange_by_size_t11_m_view_arange_by_date()
+ {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2270,7 +2291,7 @@ fn wait_for_mount(harness: &mut Harness<'static, App>, path: &str) {
 }
 
 #[test]
-fn enter_on_an_archive_mounts_it_and_lists_the_top_level_asynchronously() {
+fn enter_on_an_archive_mounts_it_and_lists_the_top_level_asynchronously_t11_m_open_inside() {
     let (release, gate) = mpsc::channel();
     let gate = Mutex::new(gate);
     let seen = Arc::new(Mutex::new(Vec::<sevenz_fm::MountRequest>::new()));
@@ -3300,7 +3321,7 @@ fn recording_fs_ops(
 }
 
 #[test]
-fn copy_dialog_prefills_the_other_panel_and_copies_the_selection() {
+fn copy_dialog_prefills_the_other_panel_and_copies_the_selection_t11_d_copydialog() {
     let root = TempTree::new("copy-flow");
     let src = root.path().join("src");
     let dest = root.path().join("dest");
@@ -3471,7 +3492,7 @@ fn copy_overwrite_cancel_stops_the_operation() {
 }
 
 #[test]
-fn delete_key_confirms_and_removes_the_selected_file() {
+fn delete_key_confirms_and_removes_the_selected_file_t11_k_delete() {
     let root = TempTree::new("delete-file");
     let src = root.path().join("src");
     let dest = root.path().join("dest");
@@ -3601,7 +3622,8 @@ fn delete_cancel_dispatches_nothing() {
 }
 
 #[test]
-fn alt_enter_opens_properties_with_the_listing_fields() {
+fn alt_enter_opens_properties_with_the_listing_fields_t11_m_properties_t11_tb_properties_t11_d_propertyname()
+ {
     let mut harness = state_harness(archive_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -3626,7 +3648,7 @@ fn alt_enter_opens_properties_with_the_listing_fields() {
 }
 
 #[test]
-fn new_folder_key_dispatches_a_create_folder_for_the_named_path() {
+fn new_folder_key_dispatches_a_create_folder_for_the_named_path_t11_d_combodialog() {
     let records = Arc::new(Mutex::new(Vec::new()));
     let mut app = panel_app();
     app.fs_ops = recording_fs_ops(&records, 0);
@@ -3899,7 +3921,8 @@ fn recording_fs_ops_records_the_dispatched_op_and_the_chosen_overwrite() {
 }
 
 #[test]
-fn f5_f6_f7_and_delete_accelerators_open_their_dialogs() {
+fn f5_f6_f7_and_delete_accelerators_open_their_dialogs_t11_m_copy_to_t11_m_move_to_t11_m_create_folder_t11_m_delete_t11_k_f5_t11_k_f6()
+ {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -3941,7 +3964,8 @@ fn f5_f6_f7_and_delete_accelerators_open_their_dialogs() {
 }
 
 #[test]
-fn toolbar_and_file_menu_file_operations_dispatch_for_the_focused_panel() {
+fn toolbar_and_file_menu_file_operations_dispatch_for_the_focused_panel_t11_tb_copy_to_t11_tb_move_to_t11_tb_delete()
+ {
     let mut harness = Harness::builder()
         .with_size([900.0, 400.0])
         .with_max_steps(16)

@@ -9,4 +9,8 @@ One policy per doc. Trust labels: `live` (maintained truth), `reference` (stable
 - testing.md (live): test pyramid, one-behavior-one-layer and async-seam rules, fixture discipline, command-dispatch pinning, and the guardrails with their enforcement pointers. Consult before writing tests.
 - stack.md (reference): the essential stack libraries, their role here and where to read. Consult when adding GUI features or dependencies.
 - features.md (reference): the as-is feature inventory taken from the two reference projects. Consult when planning UI work.
-- decisions.md (historical): the CLI vs library vs hybrid comparison with the owner decision recorded (Option A for the as-is wave). Read before reopening the backend question.
+- parity.md (live): authoritative source-derived parity assessment, dimensions, measured vs estimated coverage, denominator and revision history. Consult before claiming replication.
+- parity-checklist.md (live, generated): one row per upstream item with status and evidence pointers; regenerated from `parity/catalog.toml`, never hand-edited. Consult for the claim behind a row.
+- gaps.md (live): ranked parity gaps with evidence, affected surface, estimates and tracking tasks, plus the explicit decisions that are not gaps. Consult before planning parity work.
+- ATTRIBUTION.md (reference): upstream-derived assets and their licenses. Consult when adding or auditing embedded resources.
+- decisions.md (historical): the CLI vs library vs hybrid comparison with the owner decision recorded (Option A for the as-is wave), plus the T11 revisits of the tree pane and browsing-model decisions. Read before reopening those questions.

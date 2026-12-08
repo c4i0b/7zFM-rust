@@ -64,7 +64,7 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn overwrite_all_replaces_the_existing_files() {
+fn overwrite_all_replaces_the_existing_files_t11_cli_sw_ao_t11_d_overwritedialog() {
     let root = tmp("all");
     let archive = conflict_archive(&root);
     let dest = seeded_dest(&root);
@@ -100,7 +100,8 @@ fn skip_existing_leaves_the_existing_files_untouched() {
 }
 
 #[test]
-fn auto_rename_keeps_the_existing_file_and_renames_the_extracted_one() {
+fn auto_rename_keeps_the_existing_file_and_renames_the_extracted_one_t11_cli_sw_ao_t11_d_overwritedialog()
+ {
     let root = tmp("rename-new");
     let archive = conflict_archive(&root);
     let dest = seeded_dest(&root);

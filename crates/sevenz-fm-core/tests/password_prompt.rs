@@ -86,7 +86,7 @@ fn listing_with_the_wrong_password_reports_wrong_password_without_echoing_it() {
 }
 
 #[test]
-fn extracting_with_the_right_password_writes_the_files() {
+fn extracting_with_the_right_password_writes_the_files_t11_cli_sw_p_t11_d_passworddialog() {
     let root = tmp("extract-right");
     let archive = encrypted_archive(&root);
     let dest = root.join("out");

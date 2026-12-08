@@ -83,3 +83,11 @@ What each implies for roadmap order: A means the file manager surface (roadmap p
 ## Decision (owner, 2026-12-08)
 
 Option A: proceed on the CLI backend for the as-is feature wave (all 7zFM features, usability, layout, icons). The limits documented above are accepted for this wave; the B/C analysis stays valid if per-item features later demand it.
+
+## T11 revisit: tree pane extension
+
+Upstream 26.06 has no tree pane: `CPP/7zip/UI/FileManager` contains no `TreeView.cpp` or `PanelTree.cpp`, and no tree widget is referenced by `resource.rc` or `App.cpp`. Decision for the as-is release: **keep** the extension. Removing it would be a behavior change inside an audit task and would reduce the available navigation surfaces; strict parity would require a separate, owner-approved task. The extension remains labeled as such in features.md and is excluded from the parity denominator as an extension rather than an upstream item.
+
+## T11 revisit: dual browsing model (F2)
+
+Upstream's panel opens an archive inside the panel (`CPP/7zip/UI/FileManager/PanelItemOpen.cpp::OpenItem`, `PanelFolderChange.cpp::OpenFolder`), so there is one browsing surface per panel. Here `App` still carries a legacy archive view beside the panels; T7 routes panel Add/Extract through the same pipeline but Test still runs on the legacy view. Decision for the as-is release: **keep the archive view as the archive-work surface** and panels as the filesystem/in-panel archive surface; defer unification (including the mechanical `ArchiveView` extraction) to a post-release task with its own DoD. This avoids a product change during T10 while keeping the deviation visible in parity.md and gaps.md.

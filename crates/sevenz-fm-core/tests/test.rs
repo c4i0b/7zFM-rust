@@ -23,7 +23,7 @@ fn collect_lines(stream: &mut sevenz_fm_core::SevenzStream, deadline: Duration) 
 }
 
 #[test]
-fn tests_fixture_archive_with_real_7zz() {
+fn tests_fixture_archive_with_real_7zz_t11_cli_t() {
     test_archive(&fixture_archive()).expect("7zz t");
 }
 

@@ -195,12 +195,12 @@ Closed by R7 with unit pins in `core::paths`: `mount_join` (`..` cannot escape t
 ### Tooling gap found by the T9 validator (owner: before T10)
 The multi-asset create/verify flow in `tools/publish-release.sh:40-88` has no automated pin. Closing it needs a fake-`gh` shell harness wired into `tools-test` — larger than a small correction, so the validator deliberately did not attempt it. Add before the final release is signed off.
 
-### Owner decision required: tree pane extension vs strict parity
+### Owner decision: tree pane extension vs strict parity (resolved by T11)
 
-The tree pane is this build's extension — upstream 7zFM 26.06 has no tree pane. Whether to keep the extension or pursue strict upstream parity is undecided. Shape, laziness and the upstream file check are recorded in features.md (Panels); no decision is recorded here.
+The tree pane is this build's extension — upstream 7zFM 26.06 has no tree pane (no `TreeView.cpp`/`PanelTree.cpp` in `CPP/7zip/UI/FileManager`). Decision for the as-is release: keep the extension; removing working navigation is a feature change outside the audit. Evidence and the revisitation are in docs/decisions.md and docs/parity.md; shape and laziness stay in features.md (Panels).
 
-### Owner decision required: the dual browsing model (F2)
-`App` still carries the legacy archive view (`archive`, `entries`, `selected`, `dest`) beside the panel model. T7 added panel-driven Add/Extract that share the legacy view's dialogs, op slot and runners; Test still runs against the legacy view only. This is a product decision, not a mechanical refactor: either panels become the only browsing surface (legacy view retired, panel test implemented once) or the archive view stays as the archive-work surface and panels stay filesystem-only. Record the decision in decisions.md, then do the mechanical first step (extract `ArchiveView` into its own struct) regardless of the outcome.
+### Owner decision: the dual browsing model (F2, resolved for the as-is release by T11)
+`App` still carries the legacy archive view (`archive`, `entries`, `selected`, `dest`) beside the panel model. T7 added panel-driven Add/Extract that share the legacy view's dialogs, op slot and runners; Test still runs against the legacy view only. Upstream `Panel.cpp`/`PanelItemOpen.cpp` opens archives inside a panel (one browsing surface), so this split is a deviation. Decision for the as-is release: keep the archive view as the archive-work surface and panels as the filesystem/in-panel archive surface; unify after release in its own task. Recorded in decisions.md with the source citations. The mechanical first step (extract `ArchiveView` into its own struct) remains deferred with the unification task, not silently dropped.
 
 ### Explicit non-goals (the audits say leave alone; do not churn)
 - the flat `Command` enum with `panel: usize` variants
@@ -275,7 +275,11 @@ DoD: a red test for the parser failure and a green fix; a successful ci.yml run 
 
 ### T11: upstream parity comparison — exact-replica audit, generated and CI-enforced
 
-Status: open. Blocks: T10 (final release follows the gap review). After: T7, T8, T9a, T9b. Owner goal: an EXACT replica of the original 7zFM for the features that matter, with evidence instead of memory. Our advantage over clean-room clones: ip7z/7zip is open source, so the upstream inventory can be DERIVED from source rather than reconstructed by observation.
+Status: done (catalog, generated checklist, gates and report landed; see roadmap Done). Blocks: none. After: T7, T8, T9a, T9b.
+
+Landing: 495 catalog rows derived from ip7z/7zip `d3296e39e1f1f92c7b41c0c3848e65640428d42d` and 7zz 26.06; 229 applicable (19 effect-pinned, 92 wired, 7 intentional-diff, 111 gaps). The generator and validator are stdlib-only, `just check` includes the parity gate, CI has a blocking parity job and a report-only monthly upstream-freshness workflow. Every owner-observed divergence has a citation and either a task (T13-T18) or an explicit decision; the two previously open decisions are recorded in decisions.md. No feature implementation was part of this task.
+
+Owner goal: an EXACT replica of the original 7zFM for the features that matter, with evidence instead of memory. Our advantage over clean-room clones: ip7z/7zip is open source, so the upstream inventory can be DERIVED from source rather than reconstructed by observation.
 
 Method (researched; keep it small — no hosted tool, no C++ AST parser, no new deps):
 
@@ -317,6 +321,62 @@ Research references (patterns and provenance for this design; read before implem
 - Upstream extraction: ip7z/7zip `CPP/7zip/UI/FileManager/resource.rc`, `resource.h`, `*Res.h`, `en.ttt`, GUI dialog `.rc` files; `resinator` exists as an .rc parser but is not needed for a small extractor.
 
 DoD: the catalog and generated checklist exist; `just parity` is wired into `just check` and rejects stale/unsupported claims in CI; every owner-observed divergence is resolved and recorded; every gap becomes a task block in docs/tasks.md with scope and DoD or an explicit owner decision in docs/gaps.md; no feature marked `replicated` on resemblance — cite upstream source and observed behavior; no implementation in this task; `just check` green; one commit; roadmap/tasks updated; pushed. Revisit the two open owner decisions (tree pane extension vs strict parity; dual browsing model F2) with this comparison in hand before T10.
+
+### T12: test-name cleanup (owner follow-up, bookkeeping)
+
+Status: open. Blocks: none. Owner-requested follow-up to T11; no behavior change.
+
+Some tests were named with task labels (for example names containing `t11`) instead of describing the behavior they pin. A later agent must grep all test names across crates (`#[test]` functions, Python `test_*` methods, shell test scripts) for task labels and generic names, rename them to state the observable behavior (the guardrail rule: the test name is the claim) and review other unclear or duplicated test names for consistency. Catalog validation must keep working while tags are reconciled with the renamed tests; update `parity/catalog.toml` cited test names if needed, but do not change statuses or evidence to make a rename pass.
+
+DoD: a grep over all test names finds no task-label names that do not describe behavior; every rename states the given/when/then claim; no test is deleted and no assertion is weakened; catalog validator and `just check` green; one commit; docs updated if needed; tasks/roadmap updated; pushed.
+
+### T13: upstream panel context menu
+
+Status: open. Blocks: none. Gap cluster ranked 2 in docs/gaps.md (2 catalog rows).
+
+Wire a right-click menu on the panel list shaped on upstream `CPP/7zip/UI/FileManager/PanelMenu.cpp::CPanel::OnContextMenu` (1083-1160) and `MyLoadMenu.cpp::CFileMenu::Load` (588-739): the statically enumerable part is the File-menu subset (Open, Open Inside, View/Edit, Rename, Copy To, Move To, Delete, Properties, Create Folder, CRC entries where their commands exist), plus a columns submenu (`ShowColumnsContextMenu`). Dynamic Shell/7-Zip verbs are not statically enumerable and must stay an explicit limitation, not an invented menu.
+
+DoD: kittest pins that a right-click opens the menu, that every offered entry dispatches its existing registry command and that unsupported upstream-only entries are absent rather than dead; the dynamic-verb limitation is cited in features.md; no blocking work in render; real-7zz effects stay at their existing layer; `just check` green; one commit; roadmap/tasks/gaps updated; pushed.
+
+### T14: menu and accelerator parity
+
+Status: open. Blocks: none. Gap cluster ranked 3 in docs/gaps.md (61 catalog rows).
+
+Enumerate the upstream menu/accelerator/panel-key omissions from `docs/parity-checklist.md` and implement the ones with a real command or a CLI-expressible effect: View, Favorites and Help menu bars, rename (F2), select/deselect by type and mask, split/combine menu entries, folders history, refresh, flat view and view modes where they have meaning here, plus the upstream panel navigation keys. Items with no implementable command stay `gap` with a decision, never a dead key or dead menu item.
+
+DoD: each implemented row moves from `gap` to `wired` (and to `effect-pinned` only with a real effect test carrying its row ID); kittest pins dispatch and rendering for each menu/key; unbound keys still dispatch nothing; `just check` green; one commit; roadmap/tasks/gaps/features updated; pushed.
+
+### T15: default panel count
+
+Status: open. Blocks: none. Gap cluster ranked 1 in docs/gaps.md (1 catalog row `CFG-PANEL-DEFAULT`).
+
+Upstream opens with one panel (`CPP/7zip/UI/FileManager/FM.cpp:129`, applied at `FM.cpp:315-326`); this build starts two. Decide with the owner whether the as-is release should change the default to one panel or keep dual as a documented deviation; if the decision is to change it, update `App::new`, the session-start tests and features.md/roadmap wording, keeping F9 toggling intact. No other behavior changes.
+
+DoD: the chosen default is pinned by a kittest assertion, the catalog row carries the decision citation, docs state the upstream default with its source line, `just check` green; one commit; roadmap/tasks/gaps updated; pushed.
+
+### T16: dialog and toolbar detail parity
+
+Status: open. Blocks: none. Gap cluster ranked 4 in docs/gaps.md (16 catalog rows).
+
+Close the upstream dialog and toolbar detail gaps: About, Edit, Link, Messages, Split and the aggregated List-view Properties dialog; the information strings attached to them; and the standard toolbar's bitmaps for Copy/Move/Delete/Info plus native-vs-egui button metrics (`App.cpp:185-249`, `resource.rc` bitmaps). Quantify spacing numerically with widget `Rect` assertions before considering any image baseline; a baseline, if truly needed, is one low-resolution kittest snapshot generated in the pinned container.
+
+DoD: each implemented row reaches `wired` (or `effect-pinned` with a real test carrying its row ID); dialog captions and button order cite the upstream `.rc`; numeric icon/`Rect` assertions pin the toolbar; no new runtime dependency; `just check` green; one commit; roadmap/tasks/gaps/features updated; pushed.
+
+### T17: settings and Messages pages
+
+Status: open. Blocks: none. Gap cluster ranked 6 in docs/gaps.md (8 catalog rows).
+
+Implement the upstream Options entry and its system/folders/edit/menu/view pages (`MenuPage.rc`, `SystemPage.rc`, `FoldersPage.rc`, `SettingsPage.rc`, `EditPage.rc`, `LangPage.rc`) and the Messages dialog (`MessagesDialog.rc`), or record an explicit decision for each page that has no meaning on Linux. This build's session-only Tools > Language entry stays distinct from upstream's external `Lang/` files.
+
+DoD: every offered page has a cited upstream source and a kittest pin for open/close and persistence where applicable; remaining pages carry decisions in gaps.md; `just check` green; one commit; roadmap/tasks/gaps updated; pushed.
+
+### T18: engine command and switch surface
+
+Status: open. Blocks: none. Gap cluster ranked 5 in docs/gaps.md (24 catalog rows).
+
+Evaluate the 7zz 26.06 commands and switches that this build does not expose (benchmark, delete/rename in archive, hash/CRC algorithms, format info, external viewer/editor, combine) against the CLI contract. Implement only what 7zz 26.06 can express non-interactively; record the rest as intentional differences with a citation. Any new switch goes through `core::command` and gets a real-7zz effect test, never an argv-equality claim.
+
+DoD: each implemented row reaches `effect-pinned` with a test carrying its row ID; every rejected row has a decision in gaps.md; guardrails 1 and 2 hold for new builders; `just check` green; one commit; roadmap/tasks/gaps/features updated; pushed.
 
 ### T10: as-is release
 

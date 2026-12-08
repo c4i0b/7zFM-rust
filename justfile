@@ -12,8 +12,8 @@ image:
 shell:
     podman compose run --rm tooling bash
 
-# Full quality gate: fmt check + clippy + tests
-check: fmt-check clippy test tools-test
+# Full quality gate: fmt check + clippy + tests + parity
+check: fmt-check clippy test tools-test parity
     @.githooks/pre-commit --record
 
 # Cheap lint gate
@@ -28,6 +28,10 @@ tools-test:
 # Run the offline test suite
 test:
     {{ runner }} cargo test
+
+# Regenerate the upstream parity checklist and validate its evidence
+parity:
+    {{ runner }} python3 tools/parity.py all
 
 # Run a single test by name
 one name:

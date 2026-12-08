@@ -47,6 +47,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - language switch — one keyed table per language (EN source of truth, pt-BR, es, zh-CN, ru, de, fr) in `sevenz-fm-core::i18n`, with a completeness test that fails on any missing/incomplete key and no EN fallback for shipped locales; startup selects `LC_ALL`/`LC_MESSAGES`/`LANG` (unsupported or absent → EN) through an injection seam, Tools > Language overrides it for the session, and all GUI labels, dialogs, statuses and own errors go through the table; a CJK-capable embedded subset covers zh-CN without tofu (provenance in stack.md), while 7zz/OS output remains verbatim
 - Linux runtime smoke — `7zfm-rust --smoke` adds, lists, extracts and tests a real archive with 7zz in a unique temp dir, verifies the extracted bytes and prints one success line (any failure prints the error and exits non-zero); the CLI-layer test pins it, `release.yml` runs the downloaded Linux artifact under a bounded timeout before publishing, and the stripped release binary plus the verified 7zz run the same smoke inside the Debian trixie distrobox `7zfm-rust` with the GUI launch command recorded in development.md
 - Windows runtime acceptance — the same `--smoke` runs the shipped `.exe` under a pinned dedicated wine container against the official 7z.exe from the Containerfile-pinned release, with `WINEPATH` exercising PATH-based binary resolution, bounded timeouts and an exact stdout/exit assertion; `ci.yml` is wired to run it on every PR/push against the uploaded Windows binary and `release.yml` gates publication on the packaged asset; a pre-existing PowerShell parse error in the Windows engine setup currently prevents the artifact (T9d), so the CI smoke is skipped until that lands. GUI start under wine still fails in winit's drag-drop registration before egui/wgpu renders (evidence and follow-up T9c in tasks.md), so headless smoke remains the acceptance floor
+- upstream parity audit — a source-derived catalog of 495 upstream items (229 applicable) pins 19 effects, 92 wired surfaces, 7 intentional differences and 111 gaps against ip7z/7zip 26.06; the generated checklist, stdlib generator/validator, blocking CI parity job, report-only monthly freshness job and the parity/gaps/attribution reports landed without feature work (docs/tasks.md T11)
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -54,15 +55,17 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Planned (in order, after hardening)
 
-1. split/link/edit/messages dialogs and settings pages (upstream-only, no task queued)
-2. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
+1. T12: test-name cleanup (bookkeeping, owner follow-up)
+2. T13: upstream panel context menu; T15: default panel count; T14: menu and accelerator parity
+3. T16: dialog and toolbar detail parity; T18: engine command and switch surface; T17: settings and Messages pages
+4. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 
-## Open owner decisions
+## Owner decisions revisited by T11
 
-Pointers only; neither is decided here (see tasks.md audit backlog and features.md Panels):
+Both were open; T11 recorded these resolutions in decisions.md:
 
-- folder tree: keep this build's extension or pursue strict upstream parity (upstream has no tree pane)
-- browsing model: panels as the only surface (retire the legacy archive view) or the archive view kept as the archive-work surface and panels filesystem-only (F2)
+- folder tree: keep this build's extension for the as-is release; upstream 26.06 has no tree pane, so strict parity would be a separate feature change
+- browsing model: keep the legacy archive view as the archive-work surface and panels as the filesystem/in-panel archive surface for the as-is release; unification (and the `ArchiveView` extraction) is deferred to its own post-release task
 
 ## Out of scope
 

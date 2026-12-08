@@ -57,7 +57,7 @@ fn entry_method(raw: &str, path: &str) -> String {
 }
 
 #[test]
-fn format_switch_selects_the_real_archive_type_and_signature() {
+fn format_switch_selects_the_real_archive_type_and_signature_t11_cli_sw_t() {
     let root = tmp("format");
     let src = root.join("big.txt");
     compressible(&src, 2000);
@@ -132,7 +132,7 @@ fn zip_accepts_the_lzma_method() {
 }
 
 #[test]
-fn level_orders_archive_sizes_and_store_keeps_entries_uncompressed() {
+fn level_orders_archive_sizes_and_store_keeps_entries_uncompressed_t11_cli_sw_mx() {
     let root = tmp("level");
     let src = root.join("big.txt");
     compressible(&src, 20000);
@@ -172,7 +172,7 @@ fn level_orders_archive_sizes_and_store_keeps_entries_uncompressed() {
 }
 
 #[test]
-fn method_switch_selects_lzma_or_lzma2_and_the_default_is_lzma2() {
+fn method_switch_selects_lzma_or_lzma2_and_the_default_is_lzma2_t11_cli_sw_m() {
     let root = tmp("method");
     let src = root.join("big.txt");
     compressible(&src, 2000);
@@ -223,7 +223,7 @@ fn dictionary_size_is_visible_in_the_method_metadata() {
 }
 
 #[test]
-fn threads_switch_is_accepted_and_the_archive_stays_valid() {
+fn threads_switch_is_accepted_and_the_archive_stays_valid_t11_cli_sw_mmt() {
     let root = tmp("threads");
     let src = root.join("big.txt");
     compressible(&src, 2000);
@@ -256,7 +256,7 @@ fn solid_switch_packs_many_files_into_a_single_block() {
 }
 
 #[test]
-fn split_produces_numbered_parts_and_extracts_from_the_first_part() {
+fn split_produces_numbered_parts_and_extracts_from_the_first_part_t11_cli_sw_v() {
     let root = tmp("split");
     let src = root.join("big.txt");
     compressible(&src, 40000);

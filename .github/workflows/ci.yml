@@ -3,13 +3,7 @@ name: ci
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
 
 permissions:
   contents: read
@@ -19,6 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PROJECT_DIRECT: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          components: clippy, rustfmt
+      - name: Setup
+        run: bash tools/ci-setup.sh
+      - name: Regenerate and validate parity evidence
+        run: just parity
+      - name: Fail on a stale generated artifact
+        run: |
+          git add -N .
+          git diff HEAD --exit-code
+      - name: PR feedback
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PARITY_PR_NUMBER: ${{ github.event.number }}
+        run: python3 tools/parity.py summary
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
