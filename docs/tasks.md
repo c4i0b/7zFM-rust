@@ -253,6 +253,21 @@ Scope: add a headless `--smoke` mode to the Windows binary (no GUI thread) that 
 
 DoD: the Windows artifact starts under wine in a container, completes the add/list/extract/test smoke with the real 7z.exe and exits 0; the CI job runs this on every PR/push and fails on crash/timeout/wrong output; docs/development.md records the wine acceptance command and the GUI limitation; `just check` green; one commit; roadmap/tasks updated; pushed. Results may generate follow-up tasks (wine/GUI-render limitations, missing runtime deps): report the evidence and queue a task with its own DoD. Do not paper over a failure to make the acceptance green.
 
+### T11: upstream parity comparison — interface, behavior, patterns
+
+Status: open. Blocks: T10 (final release follows the gap review). After: T7, T8, T9a, T9b.
+
+At the end of the feature wave, compare the shipped app against the original 7zFM (upstream ip7z/7zip 26.06) instead of relying on memory or on the as-is inventory. Read the upstream source as the read base (clone to /tmp, never commit it) and compare, area by area:
+- shell: menu bar, toolbar actions and icon order, status bar, keyboard/F-key bindings, layout and visual patterns
+- panels: dual/single toggle, focus, address bar, selection/sort modes, tree absence in upstream, virtual archive folders and nested archives
+- operations: Add, Extract, Test, Copy, Move, Delete, Info/Properties, overwrite/confirm flows, drag-and-drop
+- dialogs and their exact strings/button order (add, extract, copy/move, overwrite, password, delete, properties, settings pages, split/link/edit/messages)
+- language handling, packaging and 7zz/7z.exe resolution vs upstream distribution
+
+Deliver `docs/parity.md` (indexed in docs/README.md with the appropriate trust label): for each area, replicated / partial / missing, with upstream file citations and the exact version compared (7zFM 26.06, 7zz 26.06). No code changes in this task — it is a comparison and a source of tasks. Every gap becomes a new block in docs/tasks.md with scope + DoD, or is explicitly recorded as out of scope with the owner's decision. Do not mark "replicated" on resemblance — cite the upstream source and the observed behavior that matches.
+
+The two open owner decisions (tree pane as a documented extension vs strict parity; the dual browsing model F2) must be revisited with this comparison in hand before T10.
+
 ### T10: as-is release
 
 Status: open. Blocks: all above.
