@@ -13,7 +13,7 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 
 ## Open
 
-Owner direction: continue to the as-is release with the original project's features (usability, layout, icons included), on the current CLI backend (decision docs/decisions.md Option A; the proposal stays open for later revisiting, FFI is out of scope for these tasks).
+Owner direction: continue to the as-is release with the original project's features (usability, layout, icons included), on the current CLI backend. Decision recorded in docs/decisions.md: Option A for the as-is wave; the proposal stays open for later revisiting, FFI is out of scope for these tasks.
 
 Every file-manager task MUST read the upstream source first (clone into /tmp as the read base, never commit it), cite the upstream files in the commit body, and follow the AGENTS.md guardrails (real-7zz effect verification for any 7zz switch; `--` + `-spd` for every archive/user path; no blocking call in render; no secrets in output; 7zz claims name 26.06).
 
@@ -31,6 +31,14 @@ Status: open. Blocks: none.
 
 `7zz t` behind a toolbar action using the progress dialog (T1); result ("OK" / errors) surfaced. DoD: kittest pins dispatch + progress reuse; real-7zz integration coverage for test success/failure already exists in core — do not duplicate, assert effects at the UI layer through the seams only; `just check` green, one commit, docs updated, pushed.
 
+### R1: effect-verify the add-dialog switches
+
+Status: open. Blocks: T7 (archive flows build dialogs on these switches). Scheduled after T2: cheap, independent, de-risks later dialog work.
+
+features.md labels format, level, method, dictionary, threads, solid and split as "implemented and argv-pinned only". Close the debt: real-7zz integration tests (26.06) asserting each switch's EFFECT (archive type, compression ratio/size ordering per level, method visible in `l -slt` metadata where 7zz exposes it, solid block count, split producing `.001` parts and rejoining, dict/threads accepted without error and sane output), including zip-format interactions (`-tzip` ignoring 7z-only switches such as `-mhe` — verify what 7zz actually does, per upstream docs/help, never guess). Update features.md status labels from argv-pinned to effect-tested where the tests land; anything untestable stays labeled honestly.
+
+DoD: integration tests against real 7zz for every switch in the add dialog; features.md labels reflect exactly what is pinned; `just check` green, one commit, docs updated, pushed.
+
 ### T3: shell layout — menu bar, toolbar with icons, status bar
 
 Status: open. Blocks: T4 (panels mount into the shell).
@@ -47,6 +55,14 @@ The panel: tree + list view, browses the real filesystem (Path/Dir listing), F9 
 
 DoD: kittest pins dual/single toggle, navigation into/out of directories, selection modes, sort orders, focus; directory listing is async with pending state and reject policy; `just check` green, one commit, docs updated, pushed.
 
+### R2: password prompt for encrypted archives
+
+Status: open. Blocks: T5, T7 (opening encrypted archives virtually and extracting them).
+
+Hardening deliberately deferred password dialogs; the runner currently surfaces "password required" as an error. Build the prompt: a dialog shaped on the upstream 7zFM password dialog (read `CPP/7zip/UI/FileManager` password dialog source first, cite it), collected before the operation, passed through the existing argv channel with the documented exposure; retry-on-wrong-password per upstream behavior (7zz exit 2, "Wrong password?"); secrets never in Debug/logs/errors; redaction rules apply. Effects pinned with real 7zz (encrypted fixtures already exist in `process_errors.rs` patterns).
+
+DoD: opening/extracting an encrypted archive prompts, a wrong password re-prompts with the 7zz error surfaced, a right one succeeds — all pinned by real-7zz-backed tests through the GUI seams; guardrail 4 compliance tested; `just check` green, one commit, docs updated, pushed.
+
 ### T5: virtual folder navigation into archives
 
 Status: open. Blocks: T6.
@@ -54,6 +70,14 @@ Status: open. Blocks: T6.
 Panels open archives as folders (Enter on an archive mounts it; Backspace leaves): entries listed as virtual contents, navigation into subfolders inside the archive, nested archives per upstream behavior (read `Panel`/`FolderInterface` upstream code for what really happens before coding). Reuses the core listing runner; only what 7zz `l` can express — no invented capabilities.
 
 DoD: real-7zz-backed tests (through the seams) pin: archive mounts and lists, subfolder navigation, leaving the virtual folder restores the real folder, nested archive behavior matches upstream (cite files); `just check` green, one commit, docs updated, pushed.
+
+### R3: overwrite dialog for extraction
+
+Status: open. Blocks: T7 (extract dialog must resolve destination conflicts).
+
+Hardening deferred overwrite dialogs; the runner surfaces "destination file already exists". Build the upstream Overwrite dialog decision set (read the upstream dialog source first, cite it), mapped to what 7zz actually supports non-interactively: verify the `-ao` switch semantics against real 7zz 26.06 with effect tests (a<mode> overwrite behavior — never guess), pass the chosen mode through the centralized command builders. Effect-pinned: yes/no/always/skip/auto-rename as 7zz really behaves for each.
+
+DoD: real-7zz effect tests for every offered choice; dialog dispatches the choice through the registry; the "destination file already exists" error path remains for the ask-me default; `just check` green, one commit, docs updated, pushed.
 
 ### T6: panel operations — Copy, Move, Delete, Info + dialogs
 

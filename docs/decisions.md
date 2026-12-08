@@ -79,3 +79,7 @@ Risks:
 3. C with the `ArchiveStore` seam — hybrid, library for browsing only, CLI for bulk operations, landed incrementally behind a flag?
 
 What each implies for roadmap order: A means the file manager surface (roadmap planned 5) proceeds directly on the current runner; B means the 7zz contract is reopened and the hardening guarantees re-earned before any new surface; C means a seam task lands first, then the file manager surface builds on the library backend while progress and cancel UI (planned 1) stays CLI-based.
+
+## Decision (owner, 2026-12-08)
+
+Option A: proceed on the CLI backend for the as-is feature wave (all 7zFM features, usability, layout, icons). The limits documented above are accepted for this wave; the B/C analysis stays valid if per-item features later demand it.

@@ -29,7 +29,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Hardening pass (blocking, before the planned items below)
 
-1-8 done (see Done): the pass is complete; hardening 8 wrote the architectural proposal (docs/decisions.md) but decided nothing — the owner's choice between its options gates the file manager surface below. Known limitation, one line: 7zz interactive prompts (password on open, overwrite confirm) cannot be answered without a TTY, so the runner surfaces them as explicit errors instead of hanging.
+1-8 done (see Done): the pass is complete; hardening 8 wrote the architectural proposal (docs/decisions.md), and the owner decided Option A (CLI backend) for the as-is wave, so the file manager surface below proceeds on the current runner. Known limitation, one line: 7zz interactive prompts (password on open, overwrite confirm) cannot be answered without a TTY, so the runner surfaces them as explicit errors instead of hanging; the password and overwrite dialogs are queued as tasks R2/R3 in docs/tasks.md.
 
 ## Planned (in order, after hardening)
 

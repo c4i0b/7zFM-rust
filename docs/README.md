@@ -9,4 +9,4 @@ One policy per doc. Trust labels: `live` (maintained truth), `reference` (stable
 - testing.md (live): test pyramid, fixture discipline, command-dispatch pinning, and the guardrails with their enforcement pointers. Consult before writing tests.
 - stack.md (reference): the essential stack libraries, their role here and where to read. Consult when adding GUI features or dependencies.
 - features.md (reference): the as-is feature inventory taken from the two reference projects. Consult when planning UI work.
-- decisions.md (proposal): the CLI vs library vs hybrid architectural comparison. Read before deciding the File Manager backend; not implemented, no decision recorded.
+- decisions.md (historical): the CLI vs library vs hybrid comparison with the owner decision recorded (Option A for the as-is wave). Read before reopening the backend question.
