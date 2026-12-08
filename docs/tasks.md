@@ -105,6 +105,56 @@ File-to-file Copy/Move (within/between panels), Delete (to nothing, matching ups
 
 DoD: kittest + seam-driven tests pin each operation's effect on panel state and filesystem (temp dirs), overwrite path shows the dialog decision, errors land in Messages-style surface; no blocking; `just check` green, one commit, docs updated, pushed.
 
+## Refactor wave (owner-requested pause before T7; audits at 3cdffb3)
+
+Two read-only audits (test pyramid, modularity) produced these. Ordering is dependency-driven: fix the safety bug first, then cheap test cleanup, then the core restructure, then the domain move, then the GUI split, then the rules that prevent recurrence. Every item must be individually committable, must not reduce coverage (a duplicate may be deleted only when the same given/when/then stays pinned at the cheaper layer), and must not add dependencies, frameworks, schedulers or trait layers. Nothing speculative: each change names its red.
+
+### R4: archive path safety (BUG, do first)
+
+Status: open. Blocks: nothing, but fixes a guardrail-2 violation shipped since hardening.
+
+`add_command` and the extract builders place the archive before `--`, so a relative archive named `-arc.7z` or `@arc.7z` is parsed as a switch or listfile (verified on 7zz 26.06: `Unknown switch: -arc2.7z`; `errno=2` for the `@` form). Absolute paths hide it; the add-dialog field and the CLI argument expose it.
+
+DoD: builders emit every switch, then `--`, then archive, then paths where 7zz accepts it (verify per operation: add, extract, list, test, split `-v`; the audit confirmed the safe forms); real-7zz effect tests with relative `-arc.7z`/`@arc.7z` archives for all four operations plus add-file names (`-aoa`, `@list.txt`, `*`, `a?b`); update the argv unit tests to the new order; correct the path-safety claims in features.md, testing.md and architecture.md; `just check` green; one commit; pushed.
+
+### R5: test pyramid cleanup — remove duplicate pins, move pure checks down
+
+Status: open. Blocks: R6 (the fake recorder added here is reused).
+
+Same-claim duplicates measured: file-op effects pinned in both core `fileops.rs` and UI; `process_errors.rs` fully duplicated by `password_prompt.rs`/`overwrite.rs`; `is_password_error`/`is_overwrite_error`/add-validation pinned at the integration layer; `child_entries` at three layers; `request_add_rejects_encrypt_filenames_without_password` duplicating the core guard.
+
+DoD: file-op UI tests assert dispatch/dialog/status/slot through a recording fake `fs_ops` (new minimal seam) instead of file contents, keeping exactly one real-FS smoke per family (copy, delete); delete the duplicate UI/core tests whose claim remains pinned cheaper; move the pure predicates/validation to core unit tests (spread over one commit only where it stays small); add the fixture-agreement test (`parse_slt(list_archive(sample.7z))` equals `sample.slt.txt`); no behavior loses its pin; `just check` green; one commit; pushed.
+
+### R7: core modularity — split lib.rs, ExtractOptions, move path helpers
+
+Status: open. Blocks: R6 (the domain move lands into the final module layout), R8.
+
+Core `lib.rs` mixes parser, options, builders, runner, streaming and helpers, and 43% of it is tests. The extract API has 8 entry points for 2 optional dimensions, 11 of 12 with zero production callers; `add()`'s real validation is never called in production while the GUI re-implements it.
+
+DoD: split into `parse`, `options`, `command` (the only place `-spd`/`--`/`-p`/`-ao` literals live), `run`, `paths`; `lib.rs` re-exports so existing public paths keep working; `ExtractOptions` replaces the 8 extract functions (manual redacted `Debug`, one builder + one runner + optional streaming runner) with path-safety/password/overwrite integration suites passing (call-site rewrites only); move `mount_join` and `split_archive_target` from the GUI into `core::paths` with unit tests (`..` cannot escape, first real archive prefix, nested suffix, non-archive → None); make `add()` the single validation entry point used by production (GUI stops re-implementing it); update the architecture workspace/module map and the core description (it also owns native fs ops now); `just check` green; one commit; pushed.
+
+### R6: move the pure panel/domain model into core, unit-pin it, harden the seams
+
+Status: open. Blocks: R8 (the GUI split expects the logic elsewhere).
+
+Pure logic currently lives in the GUI with no unit layer at all (GUI has no `#[cfg(test)]`): sorting/comparator, selection state, `PanelTree`, path helpers, `virtual_display`, `format_modified`, `archive_entry_to_fs`, copy-info/operated-names/info-target, new-folder validation, info-row mapping.
+
+DoD: move that logic to core (no egui dependency) with unit tests covering dirs-first, case-insensitivity, first-click-descending and tie reversal, shift range excluding `..`, ctrl toggle, select-all/invert, tree reveal/toggle/cache/fail, timestamp round-trip, path join/parent/ancestor, copy-info sizes, invalid folder names; remove the now-duplicated pure assertions from `ui.rs` keeping dispatch/render/pending/reject pins; split the blocking `streaming_runner` fake into `emit_then_complete` and `cancelable` so non-cancel tests never leave a blocked worker; replace fixed `/tmp/sevenz-fm-*` dirs in core tests with RAII unique dirs (std only); add the real-7zz streaming password test (none/wrong/right, mapped error, no password echo) replacing the deleted `process_errors.rs`; `just check` green three times (flake check); one commit; pushed.
+
+### R8: GUI modularity — split lib.rs, one op slot, unified retry prompts
+
+Status: open. Blocks: T7 (feature work resumes on the new layout).
+
+`sevenz-fm/src/lib.rs` is 3,175 lines mixing providers, DTOs, retry state, worker slots, validation, 46-command dispatch, 9 drains and 9 dialogs; the worker-slot pattern is copied 8 times; password and archive-overwrite retry flows duplicate ~250 lines.
+
+DoD: split into `app`, `actions/{archive,files,panel}`, `workers`, `prompts`, `providers`, `mounting`, `view/{shell,archive_view,add_dialog,icons}` with `pub use` preserving every crate-root name and every `App`/`Panel` field the tests read (UI suite must pass without edits); one `OpSlot` replaces the three streaming slots (delete `take_finished` and the three result drains; a 4th streaming op must need ≤4 edit sites, listed in the commit body); unify password/archive-overwrite retry state and cancel path while keeping two render functions (masked field vs six buttons) and the fs overwrite separate (different semantics; share strings only); no file above 600 lines except `view/` leaves; architecture module map updated; `just check` green; one commit; pushed.
+
+### R9: encode the anti-recurrence rules in the docs
+
+Status: open. Blocks: none (docs only; can land last).
+
+DoD: testing.md gains the enforceable layer rules that the audits needed (one behavior one layer with the duplicate examples named as reds; pure logic and validation never pinned through kittest; UI layer asserts dispatch/render/state, not file contents, except the single smoke per family; fixtures must agree with each other), plus the async-seam rule (fakes must not leave blocked workers); architecture.md gains the structural rules (builders are the only argv producers and every user-originated path goes after `--`; module responsibility table; a file over ~600 lines must be split along a named seam; pure logic lives in core, never in the GUI); AGENTS.md gains at most one line per rule pointing there, keeping it lean; features.md/roadmap.md corrected for anything the audits found stale (file ops no longer planned, split presets, render-only claims); `just check` green; one commit; pushed.
+
 ### T7: archive flows through the panels — Add/Extract with dialogs
 
 Status: open. Blocks: none.
