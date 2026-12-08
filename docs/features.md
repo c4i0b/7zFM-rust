@@ -40,13 +40,17 @@ Selection and extraction model (validated in this repo: drag, drop zone, destina
 
 Opening an archive has three paths, one per backend capability: a command line argument, an Open button with a native file picker, and dropping the archive file into the window. The picker works everywhere. File drop-in depends on the windowing backend: the winit line eframe currently pins does not deliver drops on native Wayland (X11 and XWayland work). The fix is merged upstream in the next winit release, so drop-in arrives on Wayland when egui adopts it, and the weekly dependency bump surfaces that moment. Until then the Open button is the Wayland-safe path.
 
+## Shell (menu bar, toolbar, status bar)
+
+Implemented and pinned at the UI layer (`crates/sevenz-fm/tests/ui.rs`): a menu bar shaped on the upstream 7zFM menu resource (`CPP/7zip/UI/FileManager/resource.rc`, `IDM_MENU`) that keeps only the File menu — Open archive…, New archive, Test archive — because the other upstream menus (Edit, View, Favorites, Tools, Help) hold no command this build can dispatch yet, and each kept item dispatches a registry command; an icon toolbar whose icon buttons follow the upstream archive toolbar order Add, Extract, Test (`CPP/7zip/UI/FileManager/App.cpp`, `g_ArchiveButtons`) plus an Open button, with icons converted from the upstream 24x24 small-button bitmaps (`Add2.bmp`, `Extract2.bmp`, `Test2.bmp`, magenta mask mapped to transparency) into embedded RGBA data loaded as textures — 7-Zip resources are GNU LGPL (`CPP/7zip/DOC/License.txt`) and are embedded with this attribution; and a status bar showing the open archive path, the selection count ("{n} object(s) selected", the upstream `IDS_N_SELECTED_ITEMS` string in resource.rc) and the current operation status. Keyboard accelerators: none bind yet — the upstream accelerator table (`resource.rc`, `IDR_ACCELERATOR1`) and the menu-tab keys (F2, F5, F6, F7, Del, F9, Enter, Backspace) all target panel or file-operation commands that land with T4/T6, and a test pins that no dead key dispatches anything.
+
 ## File manager (from upstream 7zFM)
 
 The Windows application surface, for the browsing side:
 
 - dual panels (F9 toggle) each with tree plus list view
 - panels browse the filesystem and open archives as folders (virtual folder navigation)
-- toolbar operations: Add, Extract, Test, Copy, Move, Delete, Info
+- toolbar operations: Add, Extract, Test landed with the shell (icon toolbar, upstream order); Copy, Move, Delete, Info land with the panel operations (T6)
 - dialogs: Copy, Overwrite, Password, Split, Link, Edit, Messages
 - sort, select and key bindings per panel
 - settings pages: system, folders, edit, language, menu, view

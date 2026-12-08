@@ -41,7 +41,7 @@ DoD: integration tests against real 7zz for every switch in the add dialog; feat
 
 ### T3: shell layout — menu bar, toolbar with icons, status bar
 
-Status: open. Blocks: T4 (panels mount into the shell).
+Status: done (see roadmap Done for what landed). Blocks: T4 (panels mount into the shell).
 
 Replicate the 7zFM shell: menu bar (File/Edit/View/Favorites/Tools/Help per upstream resource), toolbar with icon buttons (upstream toolbar actions and bitmaps in `CPP/7zip/UI/FileManager/resource` — embed adapted icons, cite the source files), status bar (current path, item counts, op status). Keyboard shortcuts per upstream (F2 rename, F5 copy, F6 move, F7 mkdir, F8 delete, F9 panels, Enter/Backspace navigation) — implement the bindings that have an action yet, no dead keys. Every button maps to a registry Command.
 
@@ -131,3 +131,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - H8: architectural proposal, docs/decisions.md (see roadmap hardening 8)
 - T1: progress and cancel UI (see roadmap Done for what landed)
 - T2: test operation UI (see roadmap Done for what landed)
+- T3: shell layout — menu bar, icon toolbar, status bar (see roadmap Done for what landed)

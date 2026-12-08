@@ -1154,3 +1154,176 @@ fn second_test_while_one_runs_is_rejected_and_the_first_still_lands() {
         app.status.as_deref() == Some("tested OK")
     });
 }
+
+fn open_file_menu(harness: &mut Harness<'static, App>) {
+    harness.root().get_by_label("File").click();
+    harness.run();
+}
+
+#[test]
+fn menu_bar_renders_the_file_menu_and_omits_menus_without_actions() {
+    let mut harness = state_harness(app());
+    harness.run();
+    let root = harness.root();
+    root.get_by_label("File");
+    for dead in ["Edit", "View", "Favorites", "Tools", "Help"] {
+        assert!(
+            root.query_by_label(dead).is_none(),
+            "{dead} has no dispatchable command and must not be rendered"
+        );
+    }
+    open_file_menu(&mut harness);
+    let root = harness.root();
+    root.get_by_label("Open archive…");
+    root.get_by_label("New archive");
+    root.get_by_label("Test archive");
+}
+
+#[test]
+fn menu_file_open_archive_dispatches_the_open_dialog_request() {
+    let (release, gate) = mpsc::channel();
+    let mut app = app();
+    app.dialogs = blocking_dialogs(gate);
+    let mut harness = state_harness(app);
+    harness.run();
+    open_file_menu(&mut harness);
+    harness.root().get_by_label("Open archive…").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestDialog {
+            kind: DialogKind::OpenArchive
+        })
+    );
+    let _ = release.send(());
+}
+
+#[test]
+fn menu_file_new_archive_dispatches_open_add_dialog() {
+    let mut harness = state_harness(app());
+    harness.run();
+    open_file_menu(&mut harness);
+    harness.root().get_by_label("New archive").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenAddDialog)
+    );
+    harness.root().get_by_label_contains("Add to archive");
+}
+
+#[test]
+fn menu_file_test_archive_dispatches_request_test() {
+    let mut app = app();
+    app.op_runner = Arc::new(|_op, _control| panic!("no operation may start"));
+    let mut harness = state_harness(app);
+    harness.run();
+    open_file_menu(&mut harness);
+    harness.root().get_by_label("Test archive").click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::RequestTest));
+}
+
+#[test]
+fn toolbar_renders_the_shell_buttons_with_labels() {
+    let mut harness = state_harness(app());
+    harness.run();
+    let root = harness.root();
+    root.get_by_label("Open");
+    root.get_by_label("New archive…");
+    root.get_by_label("Extract");
+    root.get_by_label("Test");
+}
+
+#[test]
+fn toolbar_extract_button_dispatches_request_extract_for_the_selection() {
+    let mut harness = state_harness(app());
+    harness.run();
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("Extract").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestExtract {
+            paths: vec!["hello.txt".to_owned()]
+        })
+    );
+}
+
+#[test]
+fn toolbar_renders_upstream_icons_for_add_extract_and_test_in_order() {
+    let mut harness = state_harness(app());
+    harness.run();
+    let state = harness.state();
+    assert_eq!(
+        state.icons_rendered,
+        vec!["add", "extract", "test"],
+        "upstream g_ArchiveButtons order: Add, Extract, Test"
+    );
+    for (name, bytes) in [
+        ("add", sevenz_fm::ICON_ADD),
+        ("extract", sevenz_fm::ICON_EXTRACT),
+        ("test", sevenz_fm::ICON_TEST),
+    ] {
+        assert_eq!(bytes.len(), 24 * 24 * 4, "{name} icon must be 24x24 RGBA");
+        let opaque = bytes[3..]
+            .iter()
+            .step_by(4)
+            .filter(|alpha| **alpha == 255)
+            .count();
+        assert!(opaque > 0, "{name} icon glyph must not be empty");
+    }
+}
+
+#[test]
+fn status_bar_renders_archive_path_selection_count_and_op_status() {
+    let mut harness = state_harness(app());
+    harness.run();
+    let root = harness.root();
+    root.get_by_label("sample.7z");
+    root.get_by_label("0 object(s) selected");
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("1 object(s) selected");
+}
+
+#[test]
+fn status_bar_reports_the_finished_operation_status() {
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = Arc::new(|_op, _control| Ok(OpOutcome::Completed));
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("Extract").click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+    harness.root().get_by_label("extracted");
+}
+
+#[test]
+fn no_dead_fkey_bindings_dispatch_any_command() {
+    let mut harness = state_harness(app());
+    harness.run();
+    for key in [
+        egui::Key::F1,
+        egui::Key::F2,
+        egui::Key::F5,
+        egui::Key::F6,
+        egui::Key::F7,
+        egui::Key::F9,
+        egui::Key::Enter,
+        egui::Key::Backspace,
+    ] {
+        harness.key_down(key);
+        harness.key_up(key);
+        harness.run();
+    }
+    assert!(
+        harness.state().last_command().is_none(),
+        "no accelerator may dispatch before its command exists"
+    );
+}

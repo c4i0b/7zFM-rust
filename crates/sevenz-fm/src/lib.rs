@@ -11,6 +11,34 @@ mod command;
 
 pub use command::{Command, DialogKind};
 
+pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
+pub const ICON_EXTRACT: &[u8] = include_bytes!("assets/extract2.rgba");
+pub const ICON_TEST: &[u8] = include_bytes!("assets/test2.rgba");
+const ICON_SIZE: [usize; 2] = [24, 24];
+
+#[derive(Default)]
+pub struct Icons {
+    pub add: Option<egui::TextureHandle>,
+    pub extract: Option<egui::TextureHandle>,
+    pub test: Option<egui::TextureHandle>,
+}
+
+fn toolbar_icon(
+    ui: &mut egui::Ui,
+    slot: &mut Option<egui::TextureHandle>,
+    id: &'static str,
+    bytes: &'static [u8],
+) -> egui::TextureHandle {
+    slot.get_or_insert_with(|| {
+        ui.ctx().load_texture(
+            id,
+            egui::ColorImage::from_rgba_unmultiplied(ICON_SIZE, bytes),
+            egui::TextureOptions::default(),
+        )
+    })
+    .clone()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
     Extract {
@@ -291,6 +319,8 @@ pub struct App {
     dispatched: Option<Command>,
     ctx: Option<egui::Context>,
     pending_open: Option<String>,
+    pub icons: Icons,
+    pub icons_rendered: Vec<&'static str>,
 }
 
 impl App {
@@ -315,6 +345,8 @@ impl App {
             dispatched: None,
             ctx: None,
             pending_open: None,
+            icons: Icons::default(),
+            icons_rendered: Vec::new(),
         }
     }
 
@@ -847,26 +879,87 @@ impl App {
             self.render_add_dialog(ui.ctx());
         }
         self.render_progress(ui.ctx());
-        egui::Panel::top("top").show(ui, |ui| {
+        self.icons_rendered.clear();
+        egui::Panel::top("menubar").show(ui, |ui| {
+            let mut command: Option<Command> = None;
+            egui::menu::MenuBar::new().ui(ui, |ui| {
+                egui::menu::MenuButton::new("File").ui(ui, |ui| {
+                    if ui.button("Open archive…").clicked() {
+                        command = Some(Command::RequestDialog {
+                            kind: DialogKind::OpenArchive,
+                        });
+                    }
+                    if ui.button("New archive").clicked() {
+                        command = Some(Command::OpenAddDialog);
+                    }
+                    if ui.button("Test archive").clicked() {
+                        command = Some(Command::RequestTest);
+                    }
+                });
+            });
+            if let Some(command) = command {
+                self.dispatch(command);
+            }
+        });
+        egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
+                let mut command: Option<Command> = None;
                 if ui.button("Open").clicked() {
-                    self.dispatch(Command::RequestDialog {
+                    command = Some(Command::RequestDialog {
                         kind: DialogKind::OpenArchive,
                     });
                 }
-                if ui.button("New archive…").clicked() {
-                    self.dispatch(Command::OpenAddDialog);
+                let add = toolbar_icon(ui, &mut self.icons.add, "icon-add", ICON_ADD);
+                if ui
+                    .add(egui::Button::image_and_text(
+                        egui::Image::from_texture(&add),
+                        "New archive…",
+                    ))
+                    .clicked()
+                {
+                    command = Some(Command::OpenAddDialog);
                 }
-                if ui.button("Test").clicked() {
-                    self.dispatch(Command::RequestTest);
+                self.icons_rendered.push("add");
+                let extract =
+                    toolbar_icon(ui, &mut self.icons.extract, "icon-extract", ICON_EXTRACT);
+                if ui
+                    .add(egui::Button::image_and_text(
+                        egui::Image::from_texture(&extract),
+                        "Extract",
+                    ))
+                    .clicked()
+                {
+                    let paths: Vec<String> = self.selected.iter().cloned().collect();
+                    command = Some(Command::RequestExtract { paths });
                 }
-                ui.strong("Archive:");
+                self.icons_rendered.push("extract");
+                let test = toolbar_icon(ui, &mut self.icons.test, "icon-test", ICON_TEST);
+                if ui
+                    .add(egui::Button::image_and_text(
+                        egui::Image::from_texture(&test),
+                        "Test",
+                    ))
+                    .clicked()
+                {
+                    command = Some(Command::RequestTest);
+                }
+                self.icons_rendered.push("test");
+                if let Some(command) = command {
+                    self.dispatch(command);
+                }
+            });
+        });
+        egui::Panel::bottom("statusbar").show(ui, |ui| {
+            ui.horizontal(|ui| {
                 ui.monospace(
                     self.archive
                         .as_deref()
                         .unwrap_or("(none, pass a path as argument or drop one)"),
                 );
+                ui.separator();
+                ui.label(format!("{} object(s) selected", self.selected.len()));
                 if let Some(status) = &self.status {
+                    ui.separator();
                     ui.label(status);
                 }
             });
