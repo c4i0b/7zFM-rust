@@ -290,6 +290,7 @@ define_strings! {
     TypeFolder => "Folder",
     TypeFile => "File",
     Progress => "Progress",
+    ProgressTesting => "Testing",
     Extracted => "extracted",
     ExtractAlready => "an extract is already running",
     Added => "added",
@@ -307,11 +308,13 @@ define_strings! {
     ExtractingN => "extracting {n} items",
     AddingN => "adding {n} items",
     Testing => "testing {archive}",
+    TestingArchives => "testing {n} archives",
     MovingN => "moving {n} items",
     CopyingN => "copying {n} items",
     DeletingN => "deleting {n} items",
     ChooseDest => "choose a destination first",
     NothingSelected => "nothing selected",
+    SelectFiles => "You must select one or more files",
     NoArchiveOpen => "no archive open",
     ChooseArchivePath => "choose an archive path first",
     PasswordsDoNotMatch => "passwords do not match",
@@ -749,6 +752,9 @@ static PT_BR: [&str; Str::COUNT] = table(&[
     (Str::CreatedFileStatus, "arquivo criado"),
     (Str::CreatingFile, "criando arquivo"),
     (Str::ErrorCreatingFile, "Erro ao criar arquivo"),
+    (Str::TestingArchives, "testando {n} arquivos"),
+    (Str::ProgressTesting, "Testando"),
+    (Str::SelectFiles, "Você deve selecionar um ou mais arquivos"),
 ]);
 
 static ES: [&str; Str::COUNT] = table(&[
@@ -1112,6 +1118,9 @@ static ES: [&str; Str::COUNT] = table(&[
     (Str::CreatedFileStatus, "archivo creado"),
     (Str::CreatingFile, "creando archivo"),
     (Str::ErrorCreatingFile, "Error al crear el archivo"),
+    (Str::TestingArchives, "probando {n} archivos"),
+    (Str::ProgressTesting, "Probando"),
+    (Str::SelectFiles, "Debe seleccionar uno o más archivos"),
 ]);
 
 static ZH_CN: [&str; Str::COUNT] = table(&[
@@ -1394,6 +1403,9 @@ static ZH_CN: [&str; Str::COUNT] = table(&[
     (Str::CreatedFileStatus, "已创建文件"),
     (Str::CreatingFile, "正在创建文件"),
     (Str::ErrorCreatingFile, "创建文件错误"),
+    (Str::TestingArchives, "正在测试 {n} 个存档"),
+    (Str::ProgressTesting, "正在测试"),
+    (Str::SelectFiles, "您必须选择一个或多个文件"),
 ]);
 
 static RU: [&str; Str::COUNT] = table(&[
@@ -1724,6 +1736,12 @@ static RU: [&str; Str::COUNT] = table(&[
     (Str::CreatedFileStatus, "файл создан"),
     (Str::CreatingFile, "создание файла"),
     (Str::ErrorCreatingFile, "Ошибка создания файла"),
+    (Str::TestingArchives, "тестирование {n} архивов"),
+    (Str::ProgressTesting, "Тестирование"),
+    (
+        Str::SelectFiles,
+        "Необходимо выбрать один или несколько файлов",
+    ),
 ]);
 
 static DE: [&str; Str::COUNT] = table(&[
@@ -2075,6 +2093,12 @@ static DE: [&str; Str::COUNT] = table(&[
     (Str::CreatedFileStatus, "Datei erstellt"),
     (Str::CreatingFile, "Datei wird erstellt"),
     (Str::ErrorCreatingFile, "Fehler beim Erstellen der Datei"),
+    (Str::TestingArchives, "teste {n} Archive"),
+    (Str::ProgressTesting, "Testen"),
+    (
+        Str::SelectFiles,
+        "Sie müssen eine oder mehrere Dateien auswählen",
+    ),
 ]);
 
 static FR: [&str; Str::COUNT] = table(&[
@@ -2455,5 +2479,11 @@ static FR: [&str; Str::COUNT] = table(&[
     (
         Str::ErrorCreatingFile,
         "Erreur lors de la création du fichier",
+    ),
+    (Str::TestingArchives, "test de {n} archives"),
+    (Str::ProgressTesting, "Test"),
+    (
+        Str::SelectFiles,
+        "Vous devez sélectionner un ou plusieurs fichiers",
     ),
 ]);

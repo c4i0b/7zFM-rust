@@ -1,6 +1,8 @@
 mod common;
 
-use sevenz_fm_core::{StreamItem, sevenz_stream, test_archive};
+use sevenz_fm_core::{
+    AddOptions, Level, StreamItem, add, sevenz_stream, test_archive, test_archive_entries,
+};
 use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -25,6 +27,62 @@ fn collect_lines(stream: &mut sevenz_fm_core::SevenzStream, deadline: Duration) 
 #[test]
 fn tests_fixture_archive_with_real_7zz_parity_cli_t() {
     test_archive(&fixture_archive()).expect("7zz t");
+}
+
+#[test]
+fn test_entries_with_real_7zz_selects_only_the_named_members_parity_cli_t() {
+    let root = common::TempDir::new("test-entries");
+    let good = root.join("good.txt");
+    let bad = root.join("bad.txt");
+    let dash = root.join("-dash.txt");
+    let star = root.join("star*.txt");
+    std::fs::write(&good, b"GOODCONTENT").expect("write good member");
+    std::fs::write(&bad, b"BADCONTENTX").expect("write bad member");
+    std::fs::write(&dash, b"DASHCONTENT").expect("write dash member");
+    std::fs::write(&star, b"STARDATA").expect("write wildcard-named member");
+    let archive = root.join("arc.7z");
+    add(&AddOptions {
+        archive: archive.display().to_string(),
+        paths: vec![
+            good.display().to_string(),
+            bad.display().to_string(),
+            dash.display().to_string(),
+            star.display().to_string(),
+        ],
+        level: Level::Store,
+        ..AddOptions::default()
+    })
+    .expect("7zz a");
+    let mut bytes = std::fs::read(&archive).expect("read archive");
+    let offset = bytes
+        .windows(b"BADCONTENTX".len())
+        .position(|window| window == b"BADCONTENTX")
+        .expect("stored bad member");
+    bytes[offset..offset + b"BADCONTENTX".len()].copy_from_slice(b"XXXXXXXXXXX");
+    std::fs::write(&archive, bytes).expect("corrupt bad member");
+
+    test_archive_entries(&archive, &["good.txt".to_owned()], None).expect("good member passes");
+    test_archive_entries(&archive, &["-dash.txt".to_owned()], None)
+        .expect("a dash-named member must pass after the separator");
+    test_archive_entries(&archive, &["star*.txt".to_owned()], None)
+        .expect("a wildcard-named member must be literal with -spd");
+    assert!(
+        test_archive_entries(&archive, &["bad.txt".to_owned()], None).is_err(),
+        "a corrupted named member must fail"
+    );
+    assert!(
+        test_archive_entries(
+            &archive,
+            &["good.txt".to_owned(), "bad.txt".to_owned()],
+            None
+        )
+        .is_err(),
+        "the corrupted member must fail when named with a good one"
+    );
+    assert!(
+        test_archive(&archive).is_err(),
+        "the whole archive must fail with a corrupted member"
+    );
 }
 
 #[test]

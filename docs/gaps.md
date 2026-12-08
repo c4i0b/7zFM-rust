@@ -1,6 +1,6 @@
 # Parity gaps (live)
 
-Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **236 items, 31 gaps (13.1%)** plus 13 cited intentional differences (5.5%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test. T16 wired eight of the sixteen rows in cluster 3 and recorded citations for the other eight; T17 wired six of the eight rows in cluster 4 and recorded citations for the other two; T23 wired nine View rows and the columns row from clusters 1 and 2; T24 wired seven keyboard/menu rows and the four Create File strings from cluster 2.
+Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **237 items, 31 gaps (13.1%)** plus 13 cited intentional differences (5.5%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test. T16 wired eight of the sixteen rows in cluster 3 and recorded citations for the other eight; T17 wired six of the eight rows in cluster 4 and recorded citations for the other two; T23 wired nine View rows and the columns row from clusters 1 and 2; T24 wired seven keyboard/menu rows and the four Create File strings from cluster 2.
 
 ## Ranked work
 
@@ -103,6 +103,11 @@ Window drops no longer open archives. Upstream `FM.cpp:1154-1156`/`Panel.cpp:153
 ### Progress dialog fields
 
 Upstream `ProgressDialog2a.rc` exposes Background, Pause, Cancel and Elapsed/Remaining/Files/Errors/Total size/Speed/Processed/Compressed size/Ratio fields plus the current filename and progress bar. This build streams lines with one Cancel button; several fields have no counterpart in 7zz's text output and are not invented. The derivable subset and the cited Pause/Background decision belong to T36.
+
+## T35 decisions for Test-operation parity
+
+- **Context menu**: upstream's panel popup is built from the File menu (`PanelMenu.cpp:1083-1160`, `MyLoadMenu.cpp:588-739`) and has no `IDM_TEST`; Test stays absent there and is offered only through the upstream toolbar button (`App.cpp:197`, `FM.cpp:891`) and File menu. The populated rows are the toolbar/button caption `IDS_TEST` (`resource.rc:252`), the progress title `IDS_PROGRESS_TESTING` (`resourceGui.rc:7`) and the no-target error `IDS_SELECT_FILES` (`Panel.cpp:1171-1174`, `resource.rc:201`, defined at `CPP/7zip/UI/Explorer/resource2.rc:16`). `S-SELECT-FILES` is no longer an untriaged non-applicable row: it is wired in all seven locale tables with a kittest pin.
+- **Legacy archive view**: upstream has one browsing surface per panel (`Panel.cpp`, `PanelItemOpen.cpp`). This build keeps the legacy archive view beside the panels; T35 resolves Test targets from the focused panel and retains the legacy open archive only as a fallback when that panel has no target. The two-view deviation and its deferred unification stay recorded in `docs/decisions.md` and `docs/parity.md`.
 
 ## What would change the estimate
 

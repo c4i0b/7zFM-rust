@@ -1,7 +1,7 @@
 use eframe::egui;
 use sevenz_fm_core::{
     AddOptions, BackendDecision, CopyInfo, Entry, Format, InfoValue, Level, Method, OverwriteMode,
-    PathMode, UpdateMode,
+    PathMode, UpdateMode, child_path, is_archive_candidate, mount_join,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -111,6 +111,12 @@ fn toolbar_button(
     response
 }
 
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct TestTarget {
+    pub archive: String,
+    pub paths: Vec<String>,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub enum Op {
     Extract {
@@ -122,7 +128,7 @@ pub enum Op {
     },
     Add(AddOptions),
     Test {
-        archive: String,
+        targets: Vec<TestTarget>,
         password: Option<String>,
     },
 }
@@ -145,9 +151,9 @@ impl fmt::Debug for Op {
                 .field("overwrite", overwrite)
                 .finish(),
             Op::Add(options) => f.debug_tuple("Add").field(options).finish(),
-            Op::Test { archive, password } => f
+            Op::Test { targets, password } => f
                 .debug_struct("Test")
-                .field("archive", archive)
+                .field("targets", targets)
                 .field("password", &password.as_ref().map(|_| "<redacted>"))
                 .finish(),
         }
@@ -498,43 +504,59 @@ fn real_mount() -> MountProvider {
 
 fn real_op_runner() -> OpRunnerProvider {
     Arc::new(|op: Op, mut control: OpControl| {
-        let args = match &op {
+        let arg_sets: Vec<Vec<String>> = match &op {
             Op::Extract {
                 archive,
                 paths,
                 dest,
                 password,
                 overwrite,
-            } => sevenz_fm_core::extract_command(&sevenz_fm_core::ExtractOptions {
-                archive: PathBuf::from(archive),
-                paths: paths.clone(),
-                dest: PathBuf::from(dest),
-                password: password.clone(),
-                overwrite: *overwrite,
-                path_mode: control.path_mode(),
-            }),
+            } => vec![sevenz_fm_core::extract_command(
+                &sevenz_fm_core::ExtractOptions {
+                    archive: PathBuf::from(archive),
+                    paths: paths.clone(),
+                    dest: PathBuf::from(dest),
+                    password: password.clone(),
+                    overwrite: *overwrite,
+                    path_mode: control.path_mode(),
+                },
+            )],
             Op::Add(options) => {
                 sevenz_fm_core::validate_add_options(options)?;
-                sevenz_fm_core::add_command(options)
+                vec![sevenz_fm_core::add_command(options)]
             }
-            Op::Test { archive, password } => {
-                sevenz_fm_core::test_command_with_password(Path::new(archive), password.as_deref())
-            }
+            Op::Test { targets, password } => targets
+                .iter()
+                .map(|target| {
+                    sevenz_fm_core::test_command_with_paths(
+                        Path::new(&target.archive),
+                        &target.paths,
+                        password.as_deref(),
+                    )
+                })
+                .collect(),
         };
-        let mut stream = sevenz_fm_core::sevenz_stream(&args)?;
-        loop {
+        for args in &arg_sets {
             if control.cancel_requested() {
-                stream.cancel()?;
                 return Ok(OpOutcome::Cancelled);
             }
-            match stream.try_recv() {
-                Some(sevenz_fm_core::StreamItem::Line(line)) => control.emit_line(line),
-                Some(sevenz_fm_core::StreamItem::Closed) => {
-                    return stream.finish().map(|()| OpOutcome::Completed);
+            let mut stream = sevenz_fm_core::sevenz_stream(args)?;
+            loop {
+                if control.cancel_requested() {
+                    stream.cancel()?;
+                    return Ok(OpOutcome::Cancelled);
                 }
-                None => std::thread::sleep(Duration::from_millis(10)),
+                match stream.try_recv() {
+                    Some(sevenz_fm_core::StreamItem::Line(line)) => control.emit_line(line),
+                    Some(sevenz_fm_core::StreamItem::Closed) => {
+                        stream.finish()?;
+                        break;
+                    }
+                    None => std::thread::sleep(Duration::from_millis(10)),
+                }
             }
         }
+        Ok(OpOutcome::Completed)
     })
 }
 
@@ -726,7 +748,7 @@ enum PasswordRetry {
     },
     Extract(ExtractJob),
     Test {
-        archive: String,
+        targets: Vec<TestTarget>,
     },
     Mount {
         panel: usize,
@@ -739,7 +761,7 @@ impl PasswordRetry {
         match self {
             Self::Open { path } => path,
             Self::Extract(job) => &job.archive,
-            Self::Test { archive } => archive,
+            Self::Test { targets } => &targets[0].archive,
             Self::Mount { request, .. } => &request.logical,
         }
     }
@@ -2023,31 +2045,79 @@ impl App {
         );
     }
 
+    fn test_targets(&self, panel: usize) -> Vec<TestTarget> {
+        let panel = &self.panels[panel];
+        if let Some(frame) = panel.archives.last() {
+            let paths = panel
+                .selection
+                .operated_names()
+                .into_iter()
+                .map(|name| mount_join(std::path::Path::new(&frame.inner), &name))
+                .map(|path| path.display().to_string())
+                .collect();
+            return vec![TestTarget {
+                archive: frame.source.clone(),
+                paths,
+            }];
+        }
+        panel
+            .selection
+            .operated_names()
+            .into_iter()
+            .filter(|name| is_archive_candidate(name))
+            .map(|name| TestTarget {
+                archive: child_path(&panel.path, &name),
+                paths: Vec::new(),
+            })
+            .collect()
+    }
+
     fn request_test(&mut self) {
-        let Some(archive) = self.archive.clone() else {
-            self.error = Some(Str::NoArchiveOpen.text(self.locale).to_owned());
-            return;
-        };
         if self.reject_running(OpKind::Test) {
             return;
         }
-        let password = self.password_for(&archive);
-        self.start_test(archive, password, false);
+        let mut targets = self.test_targets(self.focused_panel);
+        if targets.is_empty()
+            && let Some(archive) = self.archive.clone()
+        {
+            targets.push(TestTarget {
+                archive,
+                paths: Vec::new(),
+            });
+        }
+        if targets.is_empty() {
+            self.error = Some(Str::SelectFiles.text(self.locale).to_owned());
+            self.idle_status();
+            return;
+        }
+        let password = self.password_for(&targets[0].archive);
+        self.start_test(targets, password, false);
     }
 
-    fn start_test(&mut self, archive: String, password: Option<String>, remember_password: bool) {
-        let status = Str::Testing.fmt(self.locale, &[("{archive}", &archive)]);
+    fn start_test(
+        &mut self,
+        targets: Vec<TestTarget>,
+        password: Option<String>,
+        remember_password: bool,
+    ) {
+        let status = if targets.len() == 1 {
+            Str::Testing.fmt(self.locale, &[("{archive}", &targets[0].archive)])
+        } else {
+            Str::TestingArchives.fmt(self.locale, &[("{n}", &targets.len().to_string())])
+        };
         self.status = Some(status.clone());
         self.error = None;
         let retry = Retry::Password(PasswordRetry::Test {
-            archive: archive.clone(),
+            targets: targets.clone(),
         });
         let remember = if remember_password {
-            password.clone().map(|password| (archive.clone(), password))
+            password
+                .clone()
+                .map(|password| (targets[0].archive.clone(), password))
         } else {
             None
         };
-        let op = Op::Test { archive, password };
+        let op = Op::Test { targets, password };
         let running = self.spawn_op(
             OpKind::Test,
             op,
@@ -2760,7 +2830,7 @@ impl App {
                 job.password = Some(password);
                 self.start_extract_job(job, None, true);
             }
-            PasswordRetry::Test { archive } => self.start_test(archive, Some(password), true),
+            PasswordRetry::Test { targets } => self.start_test(targets, Some(password), true),
             PasswordRetry::Mount { panel, mut request } => {
                 request.password = Some(password);
                 self.mount_panel_archive(panel, *request);
@@ -3363,7 +3433,12 @@ impl App {
         if let Some(ops) = &self.ops {
             for (kind, op) in ops {
                 let id = format!("progress-{kind:?}");
-                egui::Window::new(Str::Progress.text(locale))
+                let title = if *kind == OpKind::Test {
+                    Str::ProgressTesting.text(locale)
+                } else {
+                    Str::Progress.text(locale)
+                };
+                egui::Window::new(title)
                     .id(egui::Id::unique(id))
                     .collapsible(false)
                     .show(ctx, |ui| {

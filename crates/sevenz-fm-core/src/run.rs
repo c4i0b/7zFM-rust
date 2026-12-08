@@ -9,6 +9,7 @@ use crate::Entry;
 use crate::command::{
     add_command, benchmark_command, delete_command, extract_command, format_info_command,
     hash_command, list_command, rename_command, test_command_with_password,
+    test_command_with_paths,
 };
 use crate::options::{
     AddOptions, BenchmarkOptions, ExtractOptions, HashOptions, validate_add_options,
@@ -226,6 +227,14 @@ pub fn test_archive(archive: &Path) -> std::io::Result<()> {
 
 pub fn test_archive_with_password(archive: &Path, password: Option<&str>) -> std::io::Result<()> {
     run_sevenz(&test_command_with_password(archive, password))
+}
+
+pub fn test_archive_entries(
+    archive: &Path,
+    paths: &[String],
+    password: Option<&str>,
+) -> std::io::Result<()> {
+    run_sevenz(&test_command_with_paths(archive, paths, password))
 }
 
 pub fn extract(options: &ExtractOptions) -> std::io::Result<()> {

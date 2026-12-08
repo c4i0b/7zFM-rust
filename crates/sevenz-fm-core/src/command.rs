@@ -102,10 +102,22 @@ pub fn test_command(archive: &Path) -> Vec<String> {
 }
 
 pub fn test_command_with_password(archive: &Path, password: Option<&str>) -> Vec<String> {
+    test_command_with_paths(archive, &[], password)
+}
+
+pub fn test_command_with_paths(
+    archive: &Path,
+    paths: &[String],
+    password: Option<&str>,
+) -> Vec<String> {
     let mut args = vec!["t".to_owned()];
     push_password(&mut args, password);
+    if !paths.is_empty() {
+        args.push("-spd".to_owned());
+    }
     args.push("--".to_owned());
     args.push(archive.display().to_string());
+    args.extend(paths.iter().cloned());
     args
 }
 

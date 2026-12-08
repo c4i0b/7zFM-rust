@@ -2,7 +2,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{
     App, Column, Command, DialogKind, FileOverwrite, FsEntry, FsOp, HELP_URL, Locale, Op,
-    OpOutcome, OptionsPage, SortKey, ViewMode, ViewOption, WorkFolderMode,
+    OpOutcome, OptionsPage, SortKey, TestTarget, ViewMode, ViewOption, WorkFolderMode,
 };
 use sevenz_fm_core::OverwriteMode;
 use std::io;
@@ -1047,7 +1047,10 @@ fn test_toolbar_button_dispatches_request_test_and_shows_the_progress_dialog_par
         assert_eq!(
             op,
             Op::Test {
-                archive: "sample.7z".to_owned(),
+                targets: vec![TestTarget {
+                    archive: "sample.7z".to_owned(),
+                    paths: Vec::new(),
+                }],
                 password: None,
             }
         );
@@ -1060,10 +1063,189 @@ fn test_toolbar_button_dispatches_request_test_and_shows_the_progress_dialog_par
     start_test(&mut harness);
     assert_eq!(harness.state().last_command(), Some(&Command::RequestTest));
     assert_eq!(harness.state().status.as_deref(), Some("testing sample.7z"));
-    let window = harness.root().get_by_label("Progress");
+    let window = harness.root().get_by_label("Testing");
     window.get_by_label_contains("testing sample.7z");
     window.get_by_label("Cancel");
     assert!(harness.state().error.is_none());
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("tested OK")
+    });
+}
+
+#[test]
+fn test_progress_window_uses_the_upstream_testing_caption_parity_s_progress_testing() {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let mut app = app();
+    app.op_runner = Arc::new(move |_op, control| {
+        control.emit_line("working".to_owned());
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    harness
+        .root()
+        .get_by_label("Testing")
+        .get_by_label("Cancel");
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("tested OK")
+    });
+}
+
+fn test_panel_app() -> App {
+    let mut app = App::new(None);
+    app.fs_lister = Arc::new(|path: String| {
+        Ok(match path.as_str() {
+            "/fake/root" => vec![
+                fs_entry("one.7z", false, Some(100), None),
+                fs_entry("two.7z", false, Some(100), None),
+                fs_entry("note.txt", false, Some(5), None),
+            ],
+            _ => Vec::new(),
+        })
+    });
+    app.panels[0].path = "/fake/root".to_owned();
+    app.panel_count = 1;
+    app
+}
+
+fn recording_test_app() -> (App, Arc<Mutex<Vec<Op>>>, mpsc::Sender<()>) {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<Op>::new()));
+    let recorded = seen.clone();
+    let mut app = test_panel_app();
+    app.op_runner = Arc::new(move |op, control| {
+        recorded.lock().unwrap().push(op.clone());
+        control.emit_line("working".to_owned());
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    (app, seen, release)
+}
+
+#[test]
+fn test_dispatches_every_selected_archive_from_the_focused_panel_parity_tb_test() {
+    let (app, seen, release) = recording_test_app();
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "one.7z".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "two.7z".to_owned(),
+        ctrl: true,
+        shift: false,
+    });
+    harness.run();
+    harness.root().get_by_label("Test").click();
+    harness.run();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[Op::Test {
+            targets: vec![
+                TestTarget {
+                    archive: "/fake/root/one.7z".to_owned(),
+                    paths: Vec::new(),
+                },
+                TestTarget {
+                    archive: "/fake/root/two.7z".to_owned(),
+                    paths: Vec::new(),
+                },
+            ],
+            password: None,
+        }]
+    );
+    assert_eq!(
+        harness.state().status.as_deref(),
+        Some("testing 2 archives")
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("tested OK")
+    });
+}
+
+#[test]
+fn test_uses_the_focused_item_when_nothing_is_selected_parity_tb_test() {
+    let (app, seen, release) = recording_test_app();
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().panels[0].selection.focused_row = Some("two.7z".to_owned());
+    harness.run();
+    harness.root().get_by_label("Test").click();
+    harness.run();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[Op::Test {
+            targets: vec![TestTarget {
+                archive: "/fake/root/two.7z".to_owned(),
+                paths: Vec::new(),
+            }],
+            password: None,
+        }]
+    );
+    assert_eq!(
+        harness.state().status.as_deref(),
+        Some("testing /fake/root/two.7z")
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("tested OK")
+    });
+}
+
+#[test]
+fn test_tests_selected_entries_inside_a_mounted_archive_parity_cli_t() {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<Op>::new()));
+    let recorded = seen.clone();
+    let mut app = archive_panel_app();
+    app.op_runner = Arc::new(move |op, control| {
+        recorded.lock().unwrap().push(op.clone());
+        control.emit_line("working".to_owned());
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    enter_dir(&mut harness, "dir");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == "/fake/root/arc.7z/dir"
+    });
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "nested.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness.root().get_by_label("Test").click();
+    harness.run();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[Op::Test {
+            targets: vec![TestTarget {
+                archive: "/fake/root/arc.7z".to_owned(),
+                paths: vec!["dir/nested.txt".to_owned()],
+            }],
+            password: None,
+        }]
+    );
     let _ = release.send(());
     wait_for(&mut harness, |app| {
         app.status.as_deref() == Some("tested OK")
@@ -1086,7 +1268,7 @@ fn test_operation_streams_lines_into_the_progress_dialog() {
     harness.run();
     start_test(&mut harness);
     wait_for_rendered(&mut harness, "Everything is Ok");
-    let window = harness.root().get_by_label("Progress");
+    let window = harness.root().get_by_label("Testing");
     window.get_by_label("Testing archive: sample.7z");
     window.get_by_label("Everything is Ok");
     let _ = release.send(());
@@ -1115,7 +1297,7 @@ fn cancelling_a_test_reports_cancelled_and_closes_the_dialog() {
     });
     assert!(cancelled.load(Ordering::SeqCst));
     assert!(harness.state().error.is_none());
-    assert!(harness.root().query_by_label("Progress").is_none());
+    assert!(harness.root().query_by_label("Testing").is_none());
     start_test(&mut harness);
     assert_eq!(
         harness.state().status.as_deref(),
@@ -1138,7 +1320,7 @@ fn a_completed_test_reports_tested_ok_and_closes_the_dialog() {
         app.status.as_deref() == Some("tested OK")
     });
     assert!(harness.state().error.is_none());
-    assert!(harness.root().query_by_label("Progress").is_none());
+    assert!(harness.root().query_by_label("Testing").is_none());
 }
 
 #[test]
@@ -1160,7 +1342,7 @@ fn a_failed_test_lands_in_the_error_banner_and_closes_the_dialog() {
         )
     );
     assert!(harness.state().status.is_none());
-    assert!(harness.root().query_by_label("Progress").is_none());
+    assert!(harness.root().query_by_label("Testing").is_none());
     assert!(harness.state().password_prompt.open);
     assert!(
         harness
@@ -1172,16 +1354,18 @@ fn a_failed_test_lands_in_the_error_banner_and_closes_the_dialog() {
 }
 
 #[test]
-fn test_button_without_an_archive_open_fails_loud_and_starts_nothing() {
+fn test_without_a_target_shows_the_upstream_select_files_error_parity_s_select_files() {
     let mut app = App::from_entries(None, Vec::new());
     app.op_runner = Arc::new(|_op, _control| panic!("no operation may start"));
     let mut harness = state_harness(app);
     harness.run();
     start_test(&mut harness);
     assert_eq!(harness.state().last_command(), Some(&Command::RequestTest));
-    harness.root().get_by_label_contains("no archive open");
+    harness
+        .root()
+        .get_by_label_contains("You must select one or more files");
     assert!(harness.state().status.is_none());
-    assert!(harness.root().query_by_label("Progress").is_none());
+    assert!(harness.root().query_by_label("Testing").is_none());
 }
 
 #[test]
@@ -1193,7 +1377,10 @@ fn second_test_while_one_runs_is_rejected_and_the_first_still_lands() {
         assert_eq!(
             op,
             Op::Test {
-                archive: "sample.7z".to_owned(),
+                targets: vec![TestTarget {
+                    archive: "sample.7z".to_owned(),
+                    paths: Vec::new(),
+                }],
                 password: None,
             }
         );
@@ -3090,7 +3277,10 @@ fn password_prompt_and_ops_debug_never_leak_the_password() {
     assert!(extract_debug.contains("<redacted>"), "{extract_debug}");
 
     let test = Op::Test {
-        archive: "a.7z".to_owned(),
+        targets: vec![TestTarget {
+            archive: "a.7z".to_owned(),
+            paths: Vec::new(),
+        }],
         password: Some("hunter2".to_owned()),
     };
     let test_debug = format!("{test:?}");
@@ -4300,6 +4490,8 @@ fn right_clicking_a_panel_row_opens_the_upstream_file_entries_parity_ctx_open_in
         "Create File",
         "Columns",
         "System",
+        "Test",
+        "Test archive",
     ];
     let absent_before: Vec<usize> = absent
         .iter()

@@ -1,20 +1,20 @@
 # Upstream parity assessment (live)
 
-<!-- parity-counts: applicable=236; catalogued=0; wired=154; effect-pinned=38; intentional-diff=13; gap=31; total=502 -->
+<!-- parity-counts: applicable=237; catalogued=0; wired=155; effect-pinned=38; intentional-diff=13; gap=31; total=502 -->
 
 This is the authoritative assessment of how closely this build matches the original 7zFM. It is derived from the pinned upstream source, not from resemblance or memory. Upstream: ip7z/7zip commit `d3296e39e1f1f92c7b41c0c3848e65640428d42d` (tag 26.06). Engine: 7zz 26.06, the version in the Containerfile ARG. The source of truth for each item is `parity/catalog.toml`; `docs/parity-checklist.md` is generated from it and checked in CI.
 
 ## Denominator and reading the numbers
 
-The catalog has **502 rows**, one per upstream item extracted from `resource.rc`, `resource.h`, the included dialog `.rc` files, `CPP/7zip/UI/FileManager` C++ sources, the toolbar/bitmap resources and `7zz -h`, plus the statically enumerable panel-context-menu entries curated from those same sources. **236 rows are applicable** to this build's Linux/CLI scope; this is the denominator for every percentage below. A row is `wired` when a command or widget exists, `effect-pinned` when a real integration test asserts the effect, `intentional-diff` when the deviation is decided and cited, and `gap` when no implementation exists. `wired` is an upper bound, never a pass: it says the surface exists, not that it behaves like upstream.
+The catalog has **502 rows**, one per upstream item extracted from `resource.rc`, `resource.h`, the included dialog `.rc` files, `CPP/7zip/UI/FileManager` C++ sources, the toolbar/bitmap resources and `7zz -h`, plus the statically enumerable panel-context-menu entries curated from those same sources. **237 rows are applicable** to this build's Linux/CLI scope; this is the denominator for every percentage below. A row is `wired` when a command or widget exists, `effect-pinned` when a real integration test asserts the effect, `intentional-diff` when the deviation is decided and cited, and `gap` when no implementation exists. `wired` is an upper bound, never a pass: it says the surface exists, not that it behaves like upstream.
 
 | Measure | Count | Denominator | Percentage |
-| Wired | 154 | 236 | 65.3% |
-| Effect-pinned | 38 | 236 | 16.1% |
-| Wired or effect-pinned (upper bound) | 192 | 236 | 81.4% |
-| Intentional difference | 13 | 236 | 5.5% |
-| Gap | 31 | 236 | 13.1% |
-| Catalogued but untriaged | 0 | 236 | 0.0% |
+| Wired | 155 | 237 | 65.4% |
+| Effect-pinned | 38 | 237 | 16.0% |
+| Wired or effect-pinned (upper bound) | 193 | 237 | 81.4% |
+| Intentional difference | 13 | 237 | 5.5% |
+| Gap | 31 | 237 | 13.1% |
+| Catalogued but untriaged | 0 | 237 | 0.0% |
 | Not applicable (excluded from denominator) | 266 | 502 | — |
 The 38 effect-pinned rows are split across dialogs (2), CLI commands (10), CLI switches (12) and file-manager menus (14): the add/extract/list/test pipeline and the switch map, including password, overwrite, split, solid, level, method, threads, dictionary, `-spd` and `--`, plus benchmark, delete/rename in an archive, hash algorithms and format info from T18. They are effect-tested against 7zz 26.06 in the core integration suite; each cited test name carries the catalog row ID and CI checks the name against `cargo test -- --list`. The T18 commands are core builders and runners only; their GUI call sites stay a documented follow-up (tasks.md T18b).
 
@@ -28,11 +28,11 @@ Weights are judgments about what matters for an exact replica of the file manage
 | File-manager menus, keys and panel behavior | 35% | "~most browsing behavior replicated" | 63 wired + 14 effect-pinned of 103 applicable (74.8%); 20 gap, 6 intentional-diff (keyboard area: 15 wired, 8 gap, 3 intentional-diff of 26) | 74.8% | `resource.rc` menu tree, `PanelKey.cpp`, `MyLoadMenu.cpp`; rows `M-*`, `K-*`, `CFG-*`; UI dispatch tests and the core hash/benchmark effects |
 | Dialogs and their exact strings/order | 20% | "upstream-shaped dialogs replicated" | 11 wired + 2 effect-pinned of 21 (61.9%); 5 gap, 3 intentional-diff | 61.9% | dialog `.rc` includes in `resource.rc`, `PasswordDialog.cpp`, `OverwriteDialog.cpp`, `CopyDialog.cpp`; rows `D-*` |
 | Toolbar, bitmaps and spacing | 10% | "icons and order match" | 14 wired of 14 (100%); 0 gap, `CFG-TOOLBAR-SPACING` wired with numeric gaps | 100% | `App.cpp:185-197` button tables, `resource.rc` bitmaps; rows `TB-*`, `BM-*`, `CFG-TOOLBAR-SPACING` |
-| Strings and exact captions | 10% | "all labels translated through the table" | 58 wired of 65 (89.2%); 5 gap, 2 intentional-diff | 89.2% | `STRINGTABLE` in upstream `.rc` files, `sevenz-fm-core::i18n`; rows `S-*` |
+| Strings and exact captions | 10% | "all labels translated through the table" | 59 wired of 66 (89.4%); 5 gap, 2 intentional-diff | 89.4% | `STRINGTABLE` in upstream `.rc` files, `sevenz-fm-core::i18n`; rows `S-*` |
 | Engine commands and switches | 20% | "add/extract/list/test switch map effect-tested" | 22 effect-pinned of 23 (95.7%); 0 gap, 1 intentional-diff | 95.7% | `7zz -h` 26.06, core integration suites; rows `CLI-*` |
 | Visual layout and icon metrics | 5% | "24x24 icons and order match" | numeric icon dimensions/order and `Rect` gaps pass for both toolbar groups; no image baseline and no Windows frame comparison | numeric only | `toolbar_renders_upstream_icons_for_add_extract_and_test_in_order_parity_bm_add2_parity_bm_extract2_parity_bm_test2`, `standard_toolbar_renders_upstream_bitmap_icons_in_copy_move_delete_info_order_parity_bm_copy2_parity_bm_move2_parity_bm_delete2_parity_bm_info2`, `standard_toolbar_button_rect_gaps_are_numeric_parity_cfg_toolbar_spacing` |
 
-Weighted exact-replica estimate, using the measured column and treating `wired` as half credit because it lacks effect evidence (and the visual dimension as half credit because only numeric assertions exist): about **54%** of the intended target. Counting wiring as full credit raises that to about **79%**; both numbers use the same 236-item denominator. Neither is a claim of replication: the honest claim is 38 effect-pinned rows (16.1% of applicable), 154 wired rows (65.3%), 31 gaps (13.1%) and 13 intentional differences (5.5%).
+Weighted exact-replica estimate, using the measured column and treating `wired` as half credit because it lacks effect evidence (and the visual dimension as half credit because only numeric assertions exist): about **54%** of the intended target. Counting wiring as full credit raises that to about **79%**; both numbers use the same 237-item denominator. Neither is a claim of replication: the honest claim is 38 effect-pinned rows (16.0% of applicable), 155 wired rows (65.4%), 31 gaps (13.1%) and 13 intentional differences (5.5%).
 
 ## T23: view modes, toolbar toggles and column visibility (2026-12-08)
 
@@ -41,6 +41,10 @@ View > Large Icons/Small Icons now switches the panel list to 80px/44px icon row
 ## T24: keyboard navigation and selection bindings (2026-12-08)
 
 Shift+Left/Right extend the panel selection through the existing `MovePanelFocus` command (`PanelKey.cpp:208,216`, `PanelSelect.cpp:43-75`); Alt+Left/Right point the other panel at the focused folder (or its parent for `..`) via a new `NavigateOtherPanel` command (`PanelKey.cpp:208,216`, `App.cpp:867-908`); Insert toggles the focused row and advances focus (`PanelKey.cpp:172,186-190`, `PanelSelect.cpp:77-107`); PageDown moves focus one adapted 10-row page (`PanelKey.cpp:224` falls through to native list-view page-down); F1 and Help > Contents open documentation through a host-browser seam because no `7-zip.chm` ships here (`resource.rc:10,156`, `MyLoadMenu.cpp:921`, `HelpUtils.cpp:40-43`); File > Create File and Ctrl+N open an upstream-captioned dialog (`resource.rc:73,228-234`, `PanelOperations.cpp:426-464`) whose worker creates the empty file through `core::create_file` (`FSFolder.cpp:1053` uses `Create_NEW`). Four rows stay decided gaps: `K-SHIFT` (native marker only), `K-DELETE-2` (commented duplicate of the wired `VK_DELETE`), `K-MULTIPLY` (egui 0.38 cannot express numpad `*`), `K-DIVIDE` (commented `OpenDrivesFolder` upstream). Counts 148→154 wired, 37→38 effect-pinned, 38→31 gaps, same 236-item denominator.
+
+## T35: Test-operation target parity (2026-12-08)
+
+Test now resolves its target through the focused panel as upstream `CPanel::TestArchives` does (`CPP/7zip/UI/FileManager/Panel.cpp:1103-1179`): all selected archive files in a filesystem panel (`GetFilePaths` at `Panel.cpp:990-1005`, `::TestArchives(paths)` at `Panel.cpp:1176`), the focused item when nothing is selected (`Get_ItemIndices_OperSmart`/`Get_ItemIndices_Operated` at `PanelItems.cpp:984-1020`), and selected archive entries inside a mounted virtual folder through `CopyTo` with `testMode=true`/`streamMode=true` (`Panel.cpp:1111-1117`). With no target it shows upstream's `IDS_SELECT_FILES "You must select one or more files"` (`Panel.cpp:1171-1174`, `resource.rc:201`, defined at `CPP/7zip/UI/Explorer/resource2.rc:16`). The toolbar stays upstream's `App.cpp:197`/`FM.cpp:891` entry with `IDS_TEST "Test"` (`resource.rc:252`); the progress window title is `IDS_PROGRESS_TESTING "Testing"` (`resourceGui.rc:7`). Test is absent from the panel context menu because upstream builds that menu from the File menu only (`PanelMenu.cpp:1083-1160`, `MyLoadMenu.cpp:588-739`) and no `IDM_TEST` exists. One real-7zz 26.06 effect test in `crates/sevenz-fm-core/tests/test.rs` proves `t -spd -- <archive> <entry>` tests only the named members (a corrupted member fails only when named, dash- and wildcard-named members stay literal); the four target modes, the caption and the context-menu absence are pinned in `crates/sevenz-fm/tests/ui.rs`. Counts 154→155 wired, 236→237 applicable, same 31 gaps; `TB-TEST`, `CLI-T`, `S-TEST`, `S-PROGRESS-TESTING` and `S-SELECT-FILES` carry the evidence.
 
 ## Owner-observed divergences, resolved
 
@@ -52,7 +56,7 @@ Shift+Left/Right extend the panel selection through the existing `MovePanelFocus
 The two previously open owner decisions were revisited with this comparison:
 
 - **Tree pane.** Upstream 26.06 has no tree pane in `CPP/7zip/UI/FileManager` (the named `TreeView.cpp`/`PanelTree.cpp` files do not exist there); the pane is this build's extension. Decision for the as-is release: keep it, because removing a working navigation surface is a feature change outside this audit. Recorded in `docs/decisions.md` with the source search.
-- **Dual browsing model (F2).** Upstream `App.cpp`/`Panel.cpp` model is one browsing surface per panel, with an archive opened inside the panel (`PanelItemOpen.cpp`). This build keeps a legacy archive view beside the panels; T7 routed panel Add/Extract through the same op pipeline but Test still runs on the legacy view. Decision: keep the archive view as the archive-work surface for the as-is release and defer unification to a post-release task with its own DoD. Recorded in `docs/decisions.md`.
+- **Dual browsing model (F2).** Upstream `App.cpp`/`Panel.cpp` model is one browsing surface per panel, with an archive opened inside the panel (`PanelItemOpen.cpp`). This build keeps a legacy archive view beside the panels; T7 routed panel Add/Extract through the same op pipeline and T35 made Test resolve panel targets too, with the legacy open archive retained as a fallback for that view. Decision: keep the archive view as the archive-work surface for the as-is release and defer unification to a post-release task with its own DoD. Recorded in `docs/decisions.md`.
 
 ## Not compared
 
@@ -66,6 +70,7 @@ The two previously open owner decisions were revisited with this comparison:
 
 ## Revision history
 
+- 2026-12-08 (T35): Test targets follow upstream `Panel.cpp:1103-1179` (selected archive files, focused item, mounted archive entries, upstream `IDS_SELECT_FILES` error), the Test progress title uses `IDS_PROGRESS_TESTING`, and Test stays absent from the context menu as upstream has no `IDM_TEST`. One real-7zz 26.06 effect test pins per-entry testing; five UI pins cover the target modes, caption, error and absence. Counts 154→155 wired, 236→237 applicable (the formerly non-applicable `S-SELECT-FILES` row is now surfaced), same 38 effect-pinned, 31 gaps and 13 intentional differences; `just parity` regenerates the checklist.
 - 2026-12-08 (T29): window file drops now open the upstream-shaped Add dialog instead of dispatching `OpenArchive`, the X11/XWayland backend is the default when `DISPLAY` is available with a `SEVENZ_FM_WAYLAND=1` opt-in and a native-Wayland notice, and OS-level drag-out stays a cited limitation. No catalog row changes: counts stay 154 wired / 38 effect-pinned / 31 gaps over the same 236-item denominator; `just parity` regenerates a byte-identical checklist.
 - 2026-12-08 (T24): wired seven keyboard/menu rows and the four upstream Create File strings: Shift/Alt Left and Right, Insert, PageDown, F1/Help > Contents and the Create File dialog with a real-filesystem effect pin. `K-SHIFT`, `K-DELETE-2`, `K-MULTIPLY` and `K-DIVIDE` keep cited gap decisions. Counts 148→154 wired, 37→38 effect-pinned, 38→31 gaps, same 236-item denominator.
 - 2026-12-08 (T23): wired ten view/toolbar/column rows: icon view modes, View > Type/Unsorted through the core comparator, the four Toolbars toggles with independent archive/standard group visibility and numeric button metrics, and the column-header visibility popup with Name grayed (`resource.rc:97-122`, `MyLoadMenu.cpp:861-907`, `PanelMenu.cpp:1083-1089`, `PanelItems.cpp:1396-1443`, `App.cpp:221-272`, `PanelSort.cpp:256-275`). Upstream captions are translated through all seven keyed tables, and each row carries a kittest pin tagged with its row ID. Counts 138→148 wired, 48→38 gaps, same 236-item denominator.

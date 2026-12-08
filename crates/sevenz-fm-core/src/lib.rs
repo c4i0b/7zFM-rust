@@ -11,6 +11,7 @@ mod run;
 pub use command::{
     add_command, benchmark_command, delete_command, extract_command, format_info_command,
     hash_command, list_command, rename_command, test_command, test_command_with_password,
+    test_command_with_paths,
 };
 pub use fsops::{
     ConflictInfo, CopyRequest, FileInfo, FileOpOutcome, FileOverwrite, auto_rename_path,
@@ -38,5 +39,5 @@ pub use run::{
     SevenzStream, StreamItem, add, benchmark, delete_from_archive, extract, format_info, hash,
     is_overwrite_error, is_password_error, list_archive, list_archive_with_password, list_entries,
     list_entries_with_password, rename_in_archive, sevenz_binary, sevenz_stream, test_archive,
-    test_archive_with_password,
+    test_archive_entries, test_archive_with_password,
 };

@@ -577,7 +577,7 @@ DoD: exact launch command and observed evidence in the docs, cited decision for 
 
 ### T35: Test-operation parity (P1, released-user-visible)
 
-Status: open. Blocks: none. Moved ahead of T25–T28 with T29 because the released Test action only tests the open archive.
+Status: done (four target-mode kittest pins, one core real-7zz per-entry effect pin, upstream error/caption/context-menu pins, `just check` green; see roadmap Done). Blocks: none. Landed ahead of T25–T28 with T29 because the released Test action only tested the open archive.
 
 Evidence: upstream `CPP/7zip/UI/FileManager/Panel.cpp:1103-1179` `CPanel::TestArchives` resolves targets with `Get_ItemIndices_OperSmart` (selected items, else the focused item). Inside an archive folder it tests selected ARCHIVE ENTRIES through `CopyTo` with `testMode=true`/`streamMode=true`; in a filesystem folder it calls `::TestArchives(paths)` on ALL selected archive files (multi-selection). With nothing selected or focused it shows `IDS_SELECT_FILES "You must select one or more files"` (`resource.rc:201`). The toolbar entry is `App.cpp:197`, `FM.cpp:891`, caption `IDS_TEST "Test"` (`resource.rc:252`) and the progress title is `IDS_PROGRESS_TESTING "Testing"` (`resourceGui.rc:7`). Our T2 op tests only the open archive, so selected/multi/virtual-entry testing is missing. Verify from upstream whether Test belongs in the context menu before adding it there; T13 did not include it.
 
@@ -605,7 +605,7 @@ Scope: add a short "Development workflow" section in `docs/development.md` with 
 
 DoD: `docs/development.md` and `docs/tasks.md` updated, no code/CI changes, `just check` green, one commit, pushed.
 
-T30–T37 are recorded but not started. T35 is P1 (released-user-visible bug) and precedes T25–T28; T36/T37 are P2. T29 landed. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
+T30–T37 are recorded but not started except T35. T36/T37 are P2. T29 and T35 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
 
 ## Done
 
@@ -645,3 +645,4 @@ T30–T37 are recorded but not started. T35 is P1 (released-user-visible bug) an
 - T10: as-is release (Linux v0.2.0 asset published and smoke-verified in CI and in the 7zfm-rust distrobox; Windows asset deferred to T28)
 - T23: view modes, toolbar toggles and column visibility (ten `gap → wired` rows with tagged kittest pins; see roadmap Done)
 - T24: keyboard navigation and selection bindings (seven rows wired/effect-pinned with tagged kittest and core pins; four unbindable keys stay decided gaps; see roadmap Done)
+- T35: Test-operation parity (panel selection/multi/focused/mounted-entry targets, upstream `IDS_SELECT_FILES` error and `IDS_PROGRESS_TESTING` title, no context-menu entry; `S-SELECT-FILES` wired, 236→237 applicable denominator; see roadmap Done)
