@@ -10,6 +10,7 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 - Push to `origin main` when the DoD is met
 - Update `docs/roadmap.md` (and the doc the task touches) in the same commit
 - Never start a post-hardening roadmap feature while hardening tasks remain open here
+- Refactor-wave rule (until R4-R9 land): a T task started before all R tasks finished gets a validator agent scoped to its diff (guardrails not bypassed, pins preserved); it fixes violations in its own focused commit or reports clean. No validator for R tasks — they are the fix
 
 ## Open
 
@@ -141,13 +142,20 @@ Pure logic currently lives in the GUI with no unit layer at all (GUI has no `#[c
 
 DoD: move that logic to core (no egui dependency) with unit tests covering dirs-first, case-insensitivity, first-click-descending and tie reversal, shift range excluding `..`, ctrl toggle, select-all/invert, tree reveal/toggle/cache/fail, timestamp round-trip, path join/parent/ancestor, copy-info sizes, invalid folder names; remove the now-duplicated pure assertions from `ui.rs` keeping dispatch/render/pending/reject pins; split the blocking `streaming_runner` fake into `emit_then_complete` and `cancelable` so non-cancel tests never leave a blocked worker; replace fixed `/tmp/sevenz-fm-*` dirs in core tests with RAII unique dirs (std only); add the real-7zz streaming password test (none/wrong/right, mapped error, no password echo) replacing the deleted `process_errors.rs`; `just check` green three times (flake check); one commit; pushed.
 
-### R8: GUI modularity — split lib.rs, one op slot, unified retry prompts
+### R8: one op slot + unified retry state
 
-Status: open. Blocks: T7 (feature work resumes on the new layout).
+Status: open. Blocks: T7, T8. Assumes R6 landed (pure domain logic moved out of the GUI).
 
-`sevenz-fm/src/lib.rs` is 3,175 lines mixing providers, DTOs, retry state, worker slots, validation, 46-command dispatch, 9 drains and 9 dialogs; the worker-slot pattern is copied 8 times; password and archive-overwrite retry flows duplicate ~250 lines.
+The measured pain, not file size: three streaming slots named at 24 lines of lib.rs; a 4th streaming op currently touches 10 grouped sites; the password and archive-overwrite retry flows duplicate payload/state and transitions for ~250 lines. The 9-module split proposed by the audit is DROPPED: it fixes no measured failure, moves ~3k lines across 9 files and risks 458 UI test touchpoints on public App/Panel fields. Revisit only with a measurable trigger after R6+R8 (a file still over ~600 lines, split along one named seam).
 
-DoD: split into `app`, `actions/{archive,files,panel}`, `workers`, `prompts`, `providers`, `mounting`, `view/{shell,archive_view,add_dialog,icons}` with `pub use` preserving every crate-root name and every `App`/`Panel` field the tests read (UI suite must pass without edits); one `OpSlot` replaces the three streaming slots (delete `take_finished` and the three result drains; a 4th streaming op must need ≤4 edit sites, listed in the commit body); unify password/archive-overwrite retry state and cancel path while keeping two render functions (masked field vs six buttons) and the fs overwrite separate (different semantics; share strings only); no file above 600 lines except `view/` leaves; architecture module map updated; `just check` green; one commit; pushed.
+Scope:
+- replace `extract_op`/`add_op`/`test_op` with one `Option<BTreeMap<OpKind, RunningOp>>` (keep the per-kind reject policy and the three existing reject messages — cross-kind overlap stays allowed, per the current contract from H4)
+- one `drain_op`, one progress render loop, one cancel dispatch arm; move `done_status`/reject strings onto `OpKind`; delete `take_finished` and the three result drains
+- share ONLY the retry transitions (offer/take/clear) and collapse the duplicated retry payload; keep both dialog render functions byte-identical and keep the filesystem overwrite flow separate (different semantics)
+- add the two-encrypted-archives memory pin (the current implementation has a single `Option<(archive, password)>` slot) and fix if it fails
+- update architecture.md data-flow wording; no `Command` changes beyond what the slot requires
+
+DoD: `crates/sevenz-fm/tests/ui.rs` passes with ZERO edits (new tests allowed, none about slot internals); grep shows no `extract_op|add_op|test_op`; a 4th streaming op needs <=4 sites, listed in the commit body; debug redaction pin green; two encrypted archives remembered independently; password and overwrite retry tests pass untouched; `just check` green; roadmap/tasks/architecture updated; one commit, pushed.
 
 ### R9: encode the anti-recurrence rules in the docs
 
