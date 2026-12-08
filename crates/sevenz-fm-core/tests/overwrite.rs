@@ -137,8 +137,6 @@ fn the_ask_default_reports_the_overwrite_error_and_writes_nothing() {
         text.contains("destination file already exists"),
         "error must name the cause: {text}"
     );
-    assert!(sevenz_fm_core::is_overwrite_error(&text), "{text}");
-    assert!(!sevenz_fm_core::is_password_error(&text), "{text}");
     assert_eq!(read(&dest.join("a.txt")), "old-a\n");
     assert!(
         !dest.join("only.txt").exists(),
@@ -193,14 +191,4 @@ fn the_overwrite_switch_stays_a_switch_and_the_entry_name_literal() {
     )
     .expect("extract the literal dash-prefixed entry");
     assert_eq!(read(&dest.join("-aoa")), "new\n");
-}
-
-#[test]
-fn overwrite_error_detection_does_not_match_unrelated_failures() {
-    assert!(!sevenz_fm_core::is_overwrite_error(
-        "7zz exited with 2: cannot open"
-    ));
-    assert!(!sevenz_fm_core::is_overwrite_error(
-        "password required: 7zz prompted for a password, which cannot be answered without a terminal"
-    ));
 }

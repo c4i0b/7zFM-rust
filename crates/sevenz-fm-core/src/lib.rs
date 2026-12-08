@@ -615,7 +615,7 @@ pub fn slt_timestamp(value: &str) -> Option<u64> {
     Some(days as u64 * 86400 + hour * 3600 + minute * 60 + second)
 }
 
-pub fn add(options: &AddOptions) -> std::io::Result<()> {
+pub fn validate_add_options(options: &AddOptions) -> std::io::Result<()> {
     if options.paths.is_empty() {
         return Err(std::io::Error::other("no files selected"));
     }
@@ -630,6 +630,11 @@ pub fn add(options: &AddOptions) -> std::io::Result<()> {
              silently creates the archive unencrypted",
         ));
     }
+    Ok(())
+}
+
+pub fn add(options: &AddOptions) -> std::io::Result<()> {
+    validate_add_options(options)?;
     run_sevenz(&add_command(options))
 }
 
@@ -646,6 +651,72 @@ mod tests {
         let debug = format!("{options:?}");
         assert!(!debug.contains("hunter2"), "{debug}");
         assert!(debug.contains("<redacted>"), "{debug}");
+    }
+
+    #[test]
+    fn add_validation_accepts_a_complete_request() {
+        let options = AddOptions {
+            archive: "/tmp/out.7z".to_owned(),
+            paths: vec!["a.txt".to_owned()],
+            ..AddOptions::default()
+        };
+        validate_add_options(&options).expect("complete request");
+    }
+
+    #[test]
+    fn add_validation_refuses_an_empty_path_list() {
+        let error = validate_add_options(&AddOptions::default()).expect_err("bare 7zz adds cwd");
+        assert!(error.to_string().contains("no files selected"), "{error}");
+    }
+
+    #[test]
+    fn add_validation_refuses_an_empty_password() {
+        let options = AddOptions {
+            paths: vec!["a.txt".to_owned()],
+            password: Some(String::new()),
+            ..AddOptions::default()
+        };
+        let error = validate_add_options(&options).expect_err("empty -p waits on a TTY");
+        assert!(
+            error.to_string().contains("password must not be empty"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn add_validation_refuses_encrypt_filenames_without_a_password() {
+        let options = AddOptions {
+            paths: vec!["a.txt".to_owned()],
+            encrypt_filenames: true,
+            ..AddOptions::default()
+        };
+        let error = validate_add_options(&options).expect_err("encryption needs a password");
+        assert!(error.to_string().contains("password"), "{error}");
+    }
+
+    #[test]
+    fn password_error_detection_routes_only_password_failures() {
+        assert!(is_password_error(
+            "password required: 7zz prompted for a password"
+        ));
+        assert!(is_password_error(
+            "wrong password: Cannot open encrypted archive. Wrong password?"
+        ));
+        assert!(!is_password_error("7zz exited with 2: cannot open"));
+        assert!(!is_password_error(
+            "destination file already exists: 7zz asked whether to overwrite"
+        ));
+    }
+
+    #[test]
+    fn overwrite_error_detection_routes_only_overwrite_failures() {
+        assert!(is_overwrite_error(
+            "destination file already exists: 7zz asked whether to overwrite"
+        ));
+        assert!(!is_overwrite_error("7zz exited with 2: cannot open"));
+        assert!(!is_overwrite_error(
+            "password required: 7zz prompted for a password"
+        ));
     }
 
     const FIXTURE: &str = include_str!("../../../tests/fixtures/sample.slt.txt");

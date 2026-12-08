@@ -11,6 +11,18 @@ fn lists_fixture_archive_with_real_7zz() {
 }
 
 #[test]
+fn the_committed_slt_fixture_agrees_with_real_7zz() {
+    let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
+    let live = sevenz_fm_core::list_archive(&archive).expect("7zz list");
+    let committed = include_str!("../../../tests/fixtures/sample.slt.txt");
+    assert_eq!(
+        sevenz_fm_core::parse_slt(&live),
+        sevenz_fm_core::parse_slt(committed),
+        "the committed fixture must match the real 7zz listing of the committed archive"
+    );
+}
+
+#[test]
 fn extracts_selected_paths_with_real_7zz() {
     let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
     let dest = std::env::temp_dir().join("sevenz-fm-extract-test");
@@ -21,20 +33,25 @@ fn extracts_selected_paths_with_real_7zz() {
 }
 
 #[test]
-fn child_navigation_filters_the_real_listing_of_an_archive() {
+fn real_7zz_lists_explicit_directory_entries() {
     let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
     let entries = sevenz_fm_core::list_entries(&archive).expect("7zz list");
-    let root: Vec<String> = sevenz_fm_core::child_entries(&entries, "")
-        .into_iter()
-        .map(|entry| entry.path)
-        .collect();
-    assert!(root.contains(&"dir".to_owned()), "{root:?}");
-    assert!(root.contains(&"hello.txt".to_owned()), "{root:?}");
-    assert!(!root.contains(&"dir/nested.txt".to_owned()), "{root:?}");
-    let dir = sevenz_fm_core::child_entries(&entries, "dir");
-    assert_eq!(dir.len(), 1, "7zz 26.06 lists dir/nested.txt: {dir:?}");
-    assert_eq!(dir[0].path, "nested.txt");
-    assert!(sevenz_fm_core::child_entries(&entries, "empty").is_empty());
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.path == "dir" && entry.is_dir()),
+        "7zz 26.06 lists the directory itself: {entries:?}"
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.path == "empty" && entry.is_dir()),
+        "even an empty directory is an explicit entry: {entries:?}"
+    );
+    assert!(
+        entries.iter().any(|entry| entry.path == "dir/nested.txt"),
+        "the file inside it is listed separately: {entries:?}"
+    );
 }
 
 #[test]

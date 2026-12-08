@@ -24,16 +24,3 @@ fn adds_files_to_a_new_archive_with_real_7zz() {
         "one.txt in {entries:?}"
     );
 }
-
-#[test]
-fn add_without_paths_fails_loud_without_touching_7zz() {
-    let root = std::env::temp_dir().join("sevenz-fm-add-empty");
-    let _ = std::fs::remove_dir_all(&root);
-    let result = sevenz_fm_core::add(&AddOptions {
-        archive: root.join("empty.7z").display().to_string(),
-        ..AddOptions::default()
-    });
-    let error = result.expect_err("bare 7zz a adds the whole cwd, the runner must refuse");
-    assert!(error.to_string().contains("no files selected"), "{error}");
-    assert!(!root.join("empty.7z").exists());
-}

@@ -2,16 +2,16 @@
 
 ## Pyramid
 
-- Unit: pure functions in the core crate against committed fixtures. The parser tests parse the captured `-slt` listing, not synthesized strings. Anything that needs no process and no window belongs here
-- Integration: the process runner layer, real `7zz` on a real archive (the image provides the binary, CI installs it via `tools/ci-setup.sh`)
-- UI headless: the GUI crate's render and behavior, tested with egui_kittest against the widget tree. No display, it runs in the tooling container and CI. It asserts rendering and interaction only, parser and command behavior stay at their layers (no overlap)
+- Unit: pure functions in the core crate against committed fixtures. The parser tests parse the captured `-slt` listing, not synthesized strings; the pure error predicates (`is_password_error`, `is_overwrite_error`), `validate_add_options` and `child_entries` filtering are pinned here too. Anything that needs no process and no window belongs here
+- Integration: the process runner layer, real `7zz` on a real archive (the image provides the binary, CI installs it via `tools/ci-setup.sh`). This layer owns 7zz effects: the `-ao` modes, password success/failure through both runners (including the streaming mapping in `process_errors.rs`), explicit directory entries in the listing, and the add-dialog switch effects. argv equality in a unit test pins construction only, never an effect
+- UI headless: the GUI crate's render and behavior, tested with egui_kittest against the widget tree. No display, it runs in the tooling container and CI. It asserts dispatch, dialogs, status, worker slots and rendered state only. File operations run through a recording `fs_ops` fake that captures the `FsOp` and the chosen `FileOverwrite` instead of touching disk; exactly one real-FS smoke per family (copy, delete) pins the real provider wiring. File contents, pure predicates, validation and `child_entries` filtering are not asserted here
 - Manual: the GUI, exercised with `just run path/to/archive.7z`
 
-A behavior is pinned at the cheapest layer that can observe it. Nothing is tested twice on purpose.
+A behavior is pinned at the cheapest layer that can observe it. No behavior is tested twice on purpose: each real-FS effect has one core integration pin, each pure check one core unit pin, and each UI-only claim one kittest pin.
 
 ## Commands at the UI layer
 
-The command registry (architecture.md) has landed: kittest tests in `crates/sevenz-fm/tests/ui.rs` assert that a widget interaction dispatched the expected command (`App::last_command`) and that its effect rendered. Dispatch and rendering are pinned at this layer; parser and command behavior stay at their layers.
+The command registry (architecture.md) has landed: kittest tests in `crates/sevenz-fm/tests/ui.rs` assert that a widget interaction dispatched the expected command (`App::last_command`) and that its effect rendered. Dispatch and rendering are pinned at this layer; parser and command behavior stay at their layers. File-operation tests drive the same registry through the recording `fs_ops` fake, so they pin the dispatched `FsOp`, the overwrite choice, the dialog, status and slot without duplicating the core filesystem effects.
 
 ## Guardrails
 
@@ -31,3 +31,4 @@ Each guardrail is a rule the codebase already enforces somewhere; this section s
 - Fixtures are captured from real 7zz output, never invented and never hand-edited. Regenerate with `just fixture`
 - The capture runs the image's 7zz, so the fixture matches the engine version under test. When the image's 7zz version changes, regenerate and re-review the parser: format changes surface here first
 - The listing fixture is committed, so parser tests run offline and on any machine without 7zz
+- `crates/sevenz-fm-core/tests/list.rs` pins agreement between the committed text fixture and the real 7zz listing of the committed archive: `parse_slt(list_archive(sample.7z))` must equal `parse_slt(sample.slt.txt)` (header paths differ by invocation, entry fields must not). Drift fails there first; regenerate with `just fixture`, never by hand

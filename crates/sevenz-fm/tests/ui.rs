@@ -1,6 +1,6 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use sevenz_fm::{App, Command, DialogKind, FsEntry, Op, OpOutcome, SortKey};
+use sevenz_fm::{App, Command, DialogKind, FileOverwrite, FsEntry, FsOp, Op, OpOutcome, SortKey};
 use sevenz_fm_core::OverwriteMode;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -126,7 +126,7 @@ fn new_archive_button_dispatches_open_add_dialog_and_renders_it() {
 }
 
 #[test]
-fn add_dialog_requires_archive_path_then_files() {
+fn add_dialog_requires_an_archive_path_before_starting() {
     let mut harness = state_harness(app());
     harness.run();
     harness.root().get_by_label("New archive…").click();
@@ -137,14 +137,6 @@ fn add_dialog_requires_archive_path_then_files() {
     harness
         .root()
         .get_by_label_contains("choose an archive path first");
-    harness.state_mut().add.archive_path = std::env::temp_dir()
-        .join("sevenz-fm-ui-add-made.7z")
-        .display()
-        .to_string();
-    harness.run();
-    harness.root().get_by_label("Add").click();
-    harness.run();
-    harness.root().get_by_label_contains("no files selected");
 }
 
 #[test]
@@ -323,38 +315,16 @@ fn add_dialog_debug_never_leaks_the_passwords() {
 
 #[test]
 fn request_add_clears_the_password_fields_after_dispatch() {
-    let root = std::env::temp_dir().join("sevenz-fm-pw-clear");
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).expect("create temp dir");
-    std::fs::write(root.join("f.txt"), "data").expect("write file");
-    let archive = root.join("arc.7z").display().to_string();
-
     let mut app = App::new(None);
     app.op_runner = Arc::new(|_op, _control| Ok(OpOutcome::Completed));
     app.add.open = true;
-    app.add.archive_path = archive;
-    app.add.paths = vec![root.join("f.txt").display().to_string()];
+    app.add.archive_path = "/tmp/arc.7z".to_owned();
+    app.add.paths = vec!["/tmp/f.txt".to_owned()];
     app.add.password = "secret".to_owned();
     app.add.password_repeat = "secret".to_owned();
     app.dispatch(Command::RequestAdd);
     assert!(app.add.password.is_empty(), "password must be cleared");
     assert!(app.add.password_repeat.is_empty(), "repeat must be cleared");
-}
-
-#[test]
-fn request_add_rejects_encrypt_filenames_without_password() {
-    let mut app = App::new(None);
-    app.add.open = true;
-    app.add.archive_path = "/tmp/out.7z".to_owned();
-    app.add.paths = vec!["/tmp/f.txt".to_owned()];
-    app.add.encrypt_filenames = true;
-    app.dispatch(Command::RequestAdd);
-    let error = app.error.expect("must reject");
-    assert!(error.to_lowercase().contains("password"), "{error}");
-    assert!(
-        app.status.is_none(),
-        "no operation may be started (no status set)"
-    );
 }
 
 #[test]
@@ -2332,16 +2302,6 @@ fn enter_on_an_archive_mounts_it_and_lists_the_top_level_asynchronously() {
     );
     let _ = release.send(());
     wait_for_mount(&mut harness, "/fake/root/arc.7z");
-    let names: Vec<String> = harness.state().panels[0]
-        .rows()
-        .into_iter()
-        .map(|entry| entry.name)
-        .collect();
-    assert_eq!(
-        names,
-        vec!["dir", "hello.txt", "nested.7z"],
-        "directories come first and the paths are relative to the archive root"
-    );
     let root = harness.root();
     root.get_by_label("hello.txt");
     root.get_by_label("dir");
@@ -2353,7 +2313,7 @@ fn enter_on_an_archive_mounts_it_and_lists_the_top_level_asynchronously() {
 }
 
 #[test]
-fn entering_an_archive_subfolder_shows_its_children_from_the_flat_listing() {
+fn entering_an_archive_subfolder_renders_locally_without_remounting() {
     let seen = Arc::new(Mutex::new(Vec::<sevenz_fm::MountRequest>::new()));
     let recorded = seen.clone();
     let mut app = archive_panel_app();
@@ -2379,12 +2339,6 @@ fn entering_an_archive_subfolder_shows_its_children_from_the_flat_listing() {
         "navigating inside the archive filters the loaded listing locally"
     );
     assert_eq!(harness.state().panels[0].path, "/fake/root/arc.7z/dir");
-    let names: Vec<String> = harness.state().panels[0]
-        .rows()
-        .into_iter()
-        .map(|entry| entry.name)
-        .collect();
-    assert_eq!(names, vec!["nested.txt"]);
     harness.root().get_by_label("nested.txt");
     assert_eq!(seen.lock().unwrap().len(), 1, "one mount, no re-listing");
     assert!(harness.state().error.is_none());
@@ -3170,20 +3124,12 @@ fn press_key(harness: &mut Harness<'static, App>, key: egui::Key) {
     harness.run();
 }
 
-fn copy_fixture(name: &str, conflict: bool) -> (TempTree, PathBuf, PathBuf, Harness<'static, App>) {
-    let root = TempTree::new(name);
-    let src = root.path().join("src");
-    let dest = root.path().join("dest");
-    std::fs::create_dir_all(&src).expect("src dir");
-    std::fs::create_dir_all(&dest).expect("dest dir");
-    std::fs::write(src.join("alpha.txt"), "incoming\n").expect("source file");
-    if conflict {
-        std::fs::write(dest.join("alpha.txt"), "existing\n").expect("dest file");
-    }
-    let mut harness = state_harness(real_panel_app(&src, &dest));
+fn copy_conflict_harness(records: &Arc<Mutex<Vec<RecordedFsOp>>>) -> Harness<'static, App> {
+    let mut app = panel_app();
+    app.fs_ops = recording_fs_ops(records, 1);
+    let mut harness = state_harness(app);
     harness.run();
-    wait_panel_ready(&mut harness, 0);
-    wait_panel_ready(&mut harness, 1);
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.state_mut().dispatch(Command::SelectPanelRow {
         panel: 0,
         name: "alpha.txt".to_owned(),
@@ -3193,11 +3139,61 @@ fn copy_fixture(name: &str, conflict: bool) -> (TempTree, PathBuf, PathBuf, Harn
     harness.run();
     press_key(&mut harness, egui::Key::F5);
     harness.root().get_by_label("OK").click();
-    (root, src, dest, harness)
+    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+    harness
 }
 
 fn read_file(path: &Path) -> String {
     std::fs::read_to_string(path).expect("read file")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RecordedFsOp {
+    op: FsOp,
+    choices: Vec<FileOverwrite>,
+}
+
+fn recording_fs_ops(
+    records: &Arc<Mutex<Vec<RecordedFsOp>>>,
+    conflicts: usize,
+) -> sevenz_fm::FsOpsProvider {
+    let records = records.clone();
+    Arc::new(move |op, control| {
+        let mut choices = Vec::new();
+        for _ in 0..conflicts {
+            let question = match &op {
+                FsOp::Copy { sources, dest, .. } => sevenz_fm::ConflictInfo {
+                    source: sources.first().cloned().unwrap_or_default(),
+                    destination: dest.clone(),
+                    existing_size: Some(9),
+                    existing_modified: None,
+                    new_size: Some(9),
+                },
+                FsOp::Delete { paths } => sevenz_fm::ConflictInfo {
+                    source: paths.first().cloned().unwrap_or_default(),
+                    destination: "/fake/other".to_owned(),
+                    existing_size: None,
+                    existing_modified: None,
+                    new_size: None,
+                },
+                FsOp::CreateFolder { path } => sevenz_fm::ConflictInfo {
+                    source: path.clone(),
+                    destination: path.clone(),
+                    existing_size: None,
+                    existing_modified: None,
+                    new_size: None,
+                },
+            };
+            choices.push(control.ask(&question));
+        }
+        let cancelled = choices.contains(&FileOverwrite::Cancel);
+        records.lock().unwrap().push(RecordedFsOp { op, choices });
+        if cancelled {
+            Ok(OpOutcome::Cancelled)
+        } else {
+            Ok(OpOutcome::Completed)
+        }
+    })
 }
 
 #[test]
@@ -3237,17 +3233,13 @@ fn copy_dialog_prefills_the_other_panel_and_copies_the_selection() {
 }
 
 #[test]
-fn move_removes_the_source_and_lands_the_destination() {
-    let root = TempTree::new("move-flow");
-    let src = root.path().join("src");
-    let dest = root.path().join("dest");
-    std::fs::create_dir_all(&src).expect("src dir");
-    std::fs::create_dir_all(&dest).expect("dest dir");
-    std::fs::write(src.join("alpha.txt"), "moved\n").expect("source file");
-    let mut harness = state_harness(real_panel_app(&src, &dest));
+fn f6_dispatches_a_move_of_the_selected_sources() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = panel_app();
+    app.fs_ops = recording_fs_ops(&records, 0);
+    let mut harness = state_harness(app);
     harness.run();
-    wait_panel_ready(&mut harness, 0);
-    wait_panel_ready(&mut harness, 1);
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.state_mut().dispatch(Command::SelectPanelRow {
         panel: 0,
         name: "alpha.txt".to_owned(),
@@ -3263,14 +3255,23 @@ fn move_removes_the_source_and_lands_the_destination() {
     assert!(harness.state().copy_prompt.move_mode);
     harness.root().get_by_label("OK").click();
     wait_for(&mut harness, |app| app.status.as_deref() == Some("moved"));
-    assert!(!src.join("alpha.txt").exists());
-    assert_eq!(read_file(&dest.join("alpha.txt")), "moved\n");
+    assert_eq!(
+        records.lock().unwrap().clone(),
+        vec![RecordedFsOp {
+            op: FsOp::Copy {
+                sources: vec!["/fake/root/alpha.txt".to_owned()],
+                dest: "/fake/other".to_owned(),
+                move_mode: true,
+            },
+            choices: Vec::new(),
+        }]
+    );
 }
 
 #[test]
-fn copy_overwrite_yes_replaces_the_existing_file() {
-    let (_root, _src, dest, mut harness) = copy_fixture("copy-overwrite-yes", true);
-    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+fn copy_overwrite_yes_dispatches_the_choice_and_finishes() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut harness = copy_conflict_harness(&records);
     let window = harness.root().get_by_label("Confirm File Replace");
     window.get_by_label_contains("Destination folder already contains processed file.");
     window.get_by_label_contains("Would you like to replace the existing file");
@@ -3293,48 +3294,60 @@ fn copy_overwrite_yes_replaces_the_existing_file() {
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::SubmitFileOverwrite {
-            choice: sevenz_fm::FileOverwrite::Yes
+            choice: FileOverwrite::Yes
         })
     );
-    assert_eq!(read_file(&dest.join("alpha.txt")), "incoming\n");
+    assert_eq!(
+        records.lock().unwrap().clone(),
+        vec![RecordedFsOp {
+            op: FsOp::Copy {
+                sources: vec!["/fake/root/alpha.txt".to_owned()],
+                dest: "/fake/other".to_owned(),
+                move_mode: false,
+            },
+            choices: vec![FileOverwrite::Yes],
+        }]
+    );
     assert!(!harness.state().file_overwrite_prompt.open);
 }
 
 #[test]
-fn copy_overwrite_no_keeps_the_existing_file() {
-    let (_root, _src, dest, mut harness) = copy_fixture("copy-overwrite-no", true);
-    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+fn copy_overwrite_no_dispatches_the_choice_and_finishes() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut harness = copy_conflict_harness(&records);
     harness.root().get_by_label("No").click();
     wait_for(&mut harness, |app| app.status.as_deref() == Some("copied"));
-    assert_eq!(read_file(&dest.join("alpha.txt")), "existing\n");
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::SubmitFileOverwrite {
-            choice: sevenz_fm::FileOverwrite::No
+            choice: FileOverwrite::No
         })
     );
+    assert_eq!(records.lock().unwrap()[0].choices, vec![FileOverwrite::No]);
 }
 
 #[test]
-fn copy_overwrite_auto_rename_keeps_the_existing_and_renames_the_new_file() {
-    let (_root, _src, dest, mut harness) = copy_fixture("copy-overwrite-rename", true);
-    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+fn copy_overwrite_auto_rename_dispatches_the_choice_and_finishes() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut harness = copy_conflict_harness(&records);
     harness.root().get_by_label("Auto Rename").click();
     wait_for(&mut harness, |app| app.status.as_deref() == Some("copied"));
-    assert_eq!(read_file(&dest.join("alpha.txt")), "existing\n");
-    assert_eq!(read_file(&dest.join("alpha_1.txt")), "incoming\n");
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::SubmitFileOverwrite {
-            choice: sevenz_fm::FileOverwrite::AutoRename
+            choice: FileOverwrite::AutoRename
         })
+    );
+    assert_eq!(
+        records.lock().unwrap()[0].choices,
+        vec![FileOverwrite::AutoRename]
     );
 }
 
 #[test]
-fn copy_overwrite_cancel_stops_without_replacing_the_file() {
-    let (_root, _src, dest, mut harness) = copy_fixture("copy-overwrite-cancel", true);
-    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+fn copy_overwrite_cancel_stops_the_operation() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut harness = copy_conflict_harness(&records);
     harness
         .root()
         .get_by_label("Confirm File Replace")
@@ -3343,7 +3356,16 @@ fn copy_overwrite_cancel_stops_without_replacing_the_file() {
     wait_for(&mut harness, |app| {
         app.status.as_deref() == Some("cancelled")
     });
-    assert_eq!(read_file(&dest.join("alpha.txt")), "existing\n");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SubmitFileOverwrite {
+            choice: FileOverwrite::Cancel
+        })
+    );
+    assert_eq!(
+        records.lock().unwrap()[0].choices,
+        vec![FileOverwrite::Cancel]
+    );
     assert!(!harness.state().file_overwrite_prompt.open);
     assert!(harness.state().error.is_none());
 }
@@ -3387,17 +3409,13 @@ fn delete_key_confirms_and_removes_the_selected_file() {
 }
 
 #[test]
-fn delete_on_a_directory_removes_its_tree() {
-    let root = TempTree::new("delete-tree");
-    let src = root.path().join("src");
-    let dest = root.path().join("dest");
-    std::fs::create_dir_all(src.join("sub/nested")).expect("tree");
-    std::fs::write(src.join("sub/nested/beta.txt"), "data\n").expect("file");
-    std::fs::create_dir_all(&dest).expect("dest dir");
-    let mut harness = state_harness(real_panel_app(&src, &dest));
+fn delete_on_a_directory_dispatches_one_delete_for_the_folder() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = panel_app();
+    app.fs_ops = recording_fs_ops(&records, 0);
+    let mut harness = state_harness(app);
     harness.run();
-    wait_panel_ready(&mut harness, 0);
-    wait_panel_ready(&mut harness, 1);
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.root().get_by_label("sub").click();
     harness.run();
     press_key(&mut harness, egui::Key::Delete);
@@ -3405,22 +3423,25 @@ fn delete_on_a_directory_removes_its_tree() {
     window.get_by_label_contains("delete the folder 'sub/' and all its contents");
     harness.root().get_by_label("Yes").click();
     wait_for(&mut harness, |app| app.status.as_deref() == Some("deleted"));
-    assert!(!src.join("sub").exists());
+    assert_eq!(
+        records.lock().unwrap().clone(),
+        vec![RecordedFsOp {
+            op: FsOp::Delete {
+                paths: vec!["/fake/root/sub".to_owned()],
+            },
+            choices: Vec::new(),
+        }]
+    );
 }
 
 #[test]
-fn multi_selection_delete_confirms_the_count_and_removes_every_item() {
-    let root = TempTree::new("delete-many");
-    let src = root.path().join("src");
-    let dest = root.path().join("dest");
-    std::fs::create_dir_all(&src).expect("src dir");
-    std::fs::create_dir_all(&dest).expect("dest dir");
-    std::fs::write(src.join("alpha.txt"), "a\n").expect("a");
-    std::fs::write(src.join("beta.txt"), "b\n").expect("b");
-    let mut harness = state_harness(real_panel_app(&src, &dest));
+fn multi_selection_delete_confirms_the_count_and_dispatches_every_path() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = panel_app();
+    app.fs_ops = recording_fs_ops(&records, 0);
+    let mut harness = state_harness(app);
     harness.run();
-    wait_panel_ready(&mut harness, 0);
-    wait_panel_ready(&mut harness, 1);
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.state_mut().dispatch(Command::SelectPanelRow {
         panel: 0,
         name: "alpha.txt".to_owned(),
@@ -3440,22 +3461,28 @@ fn multi_selection_delete_confirms_the_count_and_removes_every_item() {
     window.get_by_label_contains("Are you sure you want to delete these 2 items?");
     harness.root().get_by_label("Yes").click();
     wait_for(&mut harness, |app| app.status.as_deref() == Some("deleted"));
-    assert!(!src.join("alpha.txt").exists());
-    assert!(!src.join("beta.txt").exists());
+    assert_eq!(
+        records.lock().unwrap().clone(),
+        vec![RecordedFsOp {
+            op: FsOp::Delete {
+                paths: vec![
+                    "/fake/root/alpha.txt".to_owned(),
+                    "/fake/root/beta.txt".to_owned(),
+                ],
+            },
+            choices: Vec::new(),
+        }]
+    );
 }
 
 #[test]
-fn delete_cancel_keeps_the_file() {
-    let root = TempTree::new("delete-cancel");
-    let src = root.path().join("src");
-    let dest = root.path().join("dest");
-    std::fs::create_dir_all(&src).expect("src dir");
-    std::fs::create_dir_all(&dest).expect("dest dir");
-    std::fs::write(src.join("alpha.txt"), "keep\n").expect("file");
-    let mut harness = state_harness(real_panel_app(&src, &dest));
+fn delete_cancel_dispatches_nothing() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = panel_app();
+    app.fs_ops = recording_fs_ops(&records, 0);
+    let mut harness = state_harness(app);
     harness.run();
-    wait_panel_ready(&mut harness, 0);
-    wait_panel_ready(&mut harness, 1);
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.state_mut().dispatch(Command::SelectPanelRow {
         panel: 0,
         name: "alpha.txt".to_owned(),
@@ -3468,28 +3495,19 @@ fn delete_cancel_keeps_the_file() {
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::CancelDelete));
     assert!(!harness.state().delete_prompt.open);
-    assert!(src.join("alpha.txt").exists());
+    assert!(harness.state().status.is_none());
     assert!(harness.state().error.is_none());
+    assert!(records.lock().unwrap().is_empty());
 }
 
 #[test]
-fn alt_enter_opens_properties_with_the_real_file_fields() {
-    let root = TempTree::new("info-fields");
-    let src = root.path().join("src");
-    let dest = root.path().join("dest");
-    std::fs::create_dir_all(&src).expect("src dir");
-    std::fs::create_dir_all(&dest).expect("dest dir");
-    std::fs::write(src.join("alpha.txt"), "12345").expect("file");
-    let mut harness = state_harness(real_panel_app(&src, &dest));
+fn alt_enter_opens_properties_with_the_listing_fields() {
+    let mut harness = state_harness(archive_panel_app());
     harness.run();
-    wait_panel_ready(&mut harness, 0);
-    wait_panel_ready(&mut harness, 1);
-    harness.state_mut().dispatch(Command::SelectPanelRow {
-        panel: 0,
-        name: "alpha.txt".to_owned(),
-        ctrl: false,
-        shift: false,
-    });
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    harness.root().get_by_label("hello.txt").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::ALT, egui::Key::Enter);
     harness.run();
@@ -3499,33 +3517,6 @@ fn alt_enter_opens_properties_with_the_real_file_fields() {
     );
     wait_for(&mut harness, |app| app.info_dialog.open);
     let rows = &harness.state().info_dialog.rows;
-    assert!(rows.contains(&("Name".to_owned(), "alpha.txt".to_owned())));
-    assert!(rows.contains(&(
-        "Path".to_owned(),
-        src.join("alpha.txt").display().to_string()
-    )));
-    assert!(rows.contains(&("Type".to_owned(), "File".to_owned())));
-    assert!(rows.contains(&("Size".to_owned(), "5".to_owned())));
-    assert!(rows.contains(&("Attributes".to_owned(), "A".to_owned())));
-    assert!(rows.iter().any(|(label, _)| label == "Modified"));
-    harness.root().get_by_label("Close").click();
-    harness.run();
-    assert!(!harness.state().info_dialog.open);
-}
-
-#[test]
-fn info_on_an_archive_entry_shows_the_listing_fields() {
-    let mut harness = state_harness(archive_panel_app());
-    harness.run();
-    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
-    enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
-    harness.root().get_by_label("hello.txt").click();
-    harness.run();
-    harness.state_mut().dispatch(Command::ShowInfo { panel: 0 });
-    harness.run();
-    assert!(harness.state().info_dialog.open);
-    let rows = &harness.state().info_dialog.rows;
     assert!(rows.contains(&("Name".to_owned(), "hello.txt".to_owned())));
     assert!(rows.contains(&("Path".to_owned(), "/fake/root/arc.7z/hello.txt".to_owned())));
     assert!(rows.contains(&("Size".to_owned(), "23".to_owned())));
@@ -3533,19 +3524,17 @@ fn info_on_an_archive_entry_shows_the_listing_fields() {
     assert!(rows.contains(&("Modified".to_owned(), "2026-12-08 10:00:00".to_owned())));
     harness.root().get_by_label("Close").click();
     harness.run();
+    assert!(!harness.state().info_dialog.open);
 }
 
 #[test]
-fn new_folder_key_creates_the_named_folder() {
-    let root = TempTree::new("new-folder");
-    let src = root.path().join("src");
-    let dest = root.path().join("dest");
-    std::fs::create_dir_all(&src).expect("src dir");
-    std::fs::create_dir_all(&dest).expect("dest dir");
-    let mut harness = state_harness(real_panel_app(&src, &dest));
+fn new_folder_key_dispatches_a_create_folder_for_the_named_path() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = panel_app();
+    app.fs_ops = recording_fs_ops(&records, 0);
+    let mut harness = state_harness(app);
     harness.run();
-    wait_panel_ready(&mut harness, 0);
-    wait_panel_ready(&mut harness, 1);
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     press_key(&mut harness, egui::Key::F7);
     assert_eq!(
         harness.state().last_command(),
@@ -3560,7 +3549,15 @@ fn new_folder_key_creates_the_named_folder() {
     wait_for(&mut harness, |app| {
         app.status.as_deref() == Some("created folder")
     });
-    assert!(src.join("created").is_dir());
+    assert_eq!(
+        records.lock().unwrap().clone(),
+        vec![RecordedFsOp {
+            op: FsOp::CreateFolder {
+                path: "/fake/root/created".to_owned(),
+            },
+            choices: Vec::new(),
+        }]
+    );
     assert!(!harness.state().new_folder.open);
 }
 
@@ -3640,51 +3637,6 @@ fn a_failed_file_operation_lands_in_the_error_banner() {
     harness
         .root()
         .get_by_label_contains("Permission denied (os error 13)");
-}
-
-#[test]
-fn a_missing_source_lands_in_the_error_banner() {
-    let root = TempTree::new("delete-missing");
-    let src = root.path().join("src");
-    let dest = root.path().join("dest");
-    std::fs::create_dir_all(&src).expect("src dir");
-    std::fs::create_dir_all(&dest).expect("dest dir");
-    std::fs::write(src.join("alpha.txt"), "gone\n").expect("file");
-    let mut harness = state_harness(real_panel_app(&src, &dest));
-    harness.run();
-    wait_panel_ready(&mut harness, 0);
-    wait_panel_ready(&mut harness, 1);
-    single_panel(&mut harness);
-    harness.run();
-    harness.state_mut().dispatch(Command::SelectPanelRow {
-        panel: 0,
-        name: "alpha.txt".to_owned(),
-        ctrl: false,
-        shift: false,
-    });
-    harness.run();
-    assert!(
-        !harness.state().panels[0].selected.is_empty(),
-        "row must be selected before delete"
-    );
-    std::fs::remove_file(src.join("alpha.txt")).expect("remove behind the panel");
-    press_key(&mut harness, egui::Key::Delete);
-    assert!(
-        harness.state().delete_prompt.open,
-        "delete prompt must open"
-    );
-    harness.root().get_by_label("Yes").click();
-    wait_for(&mut harness, |app| app.error.is_some());
-    let error = harness.state().error.clone().expect("error expected");
-    assert!(error.contains("alpha.txt"), "{error}");
-    assert!(harness.state().status.is_none());
-    assert!(
-        harness
-            .root()
-            .query_all_by_label_contains("alpha.txt")
-            .count()
-            >= 1
-    );
 }
 
 #[test]
@@ -3812,6 +3764,40 @@ fn panel_operation_commands_open_their_dialogs() {
     assert_eq!(harness.state().delete_prompt.title, "Confirm File Delete");
     harness.state_mut().dispatch(Command::CancelDelete);
     assert!(!harness.state().delete_prompt.open);
+}
+
+#[test]
+fn recording_fs_ops_records_the_dispatched_op_and_the_chosen_overwrite() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = panel_app();
+    app.fs_ops = recording_fs_ops(&records, 1);
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::F5);
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+    harness.root().get_by_label("Yes to All").click();
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("copied"));
+    let recorded = records.lock().unwrap().clone();
+    assert_eq!(
+        recorded,
+        vec![RecordedFsOp {
+            op: FsOp::Copy {
+                sources: vec!["/fake/root/alpha.txt".to_owned()],
+                dest: "/fake/other".to_owned(),
+                move_mode: false,
+            },
+            choices: vec![FileOverwrite::YesToAll],
+        }]
+    );
 }
 
 #[test]

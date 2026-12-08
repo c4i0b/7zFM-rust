@@ -66,7 +66,6 @@ fn listing_without_a_password_reports_password_required() {
         text.to_lowercase().contains("password required"),
         "error must name the cause: {text}"
     );
-    assert!(sevenz_fm_core::is_password_error(&text), "{text}");
 }
 
 #[test]
@@ -76,7 +75,6 @@ fn listing_with_the_wrong_password_reports_wrong_password_without_echoing_it() {
     let err = sevenz_fm_core::list_entries_with_password(&archive, Some("not-the-password"))
         .expect_err("wrong password must fail");
     let text = err.to_string();
-    assert!(sevenz_fm_core::is_password_error(&text), "{text}");
     assert!(
         text.contains("Wrong password?"),
         "the 7zz message must be surfaced: {text}"
@@ -110,7 +108,6 @@ fn extracting_with_the_wrong_password_reports_wrong_password_and_writes_nothing(
     let err = sevenz_fm_core::extract_with_password(&archive, &[], &dest, Some("not-the-password"))
         .expect_err("wrong password must fail");
     let text = err.to_string();
-    assert!(sevenz_fm_core::is_password_error(&text), "{text}");
     assert!(!text.contains("not-the-password"), "{text}");
     assert!(
         find_named(&dest, "file.txt").is_none(),
@@ -133,17 +130,6 @@ fn testing_with_the_wrong_password_reports_wrong_password() {
     let err = sevenz_fm_core::test_archive_with_password(&archive, Some("not-the-password"))
         .expect_err("wrong password must fail");
     let text = err.to_string();
-    assert!(sevenz_fm_core::is_password_error(&text), "{text}");
     assert!(text.contains("Wrong password?"), "{text}");
     assert!(!text.contains("not-the-password"), "{text}");
-}
-
-#[test]
-fn password_error_detection_does_not_match_unrelated_failures() {
-    assert!(!sevenz_fm_core::is_password_error(
-        "7zz exited with 2: cannot open"
-    ));
-    assert!(!sevenz_fm_core::is_password_error(
-        "destination file already exists: 7zz asked whether to overwrite, which cannot be answered without a terminal"
-    ));
 }

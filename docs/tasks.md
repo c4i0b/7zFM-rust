@@ -119,7 +119,7 @@ DoD: builders emit every switch, then `--`, then archive, then paths where 7zz a
 
 ### R5: test pyramid cleanup — remove duplicate pins, move pure checks down
 
-Status: open. Blocks: R6 (the fake recorder added here is reused).
+Status: done (see roadmap Done for what landed). Blocks: none (the fake recorder is available for R6).
 
 Same-claim duplicates measured: file-op effects pinned in both core `fileops.rs` and UI; `process_errors.rs` fully duplicated by `password_prompt.rs`/`overwrite.rs`; `is_password_error`/`is_overwrite_error`/add-validation pinned at the integration layer; `child_entries` at three layers; `request_add_rejects_encrypt_filenames_without_password` duplicating the core guard.
 
@@ -182,8 +182,8 @@ Specific findings that do not fit a single task block above. The task that owns 
 ### Adapters that must gain a cheap pin (owner: R6)
 `mount_join` (`..` cannot escape the base), `split_archive_target` (prefix/suffix/malformed), `format_modified` (round-trip on fixture timestamps), `real_lister` mapping, `real_mount`, and the streaming `real_op_runner` password/classification path (replaces the deleted `process_errors.rs` duplicates).
 
-### Fixture discipline (owner: R5)
-No test asserts `parse_slt(list_archive(sample.7z))` equals `sample.slt.txt`, so the two committed fixtures can drift silently. UI mount entries and the CRLF input are synthetic by design; keep them labeled as such.
+### Fixture discipline (owner: R5; closed)
+`crates/sevenz-fm-core/tests/list.rs` asserts `parse_slt(list_archive(sample.7z))` equals `parse_slt(sample.slt.txt)`, so the two committed fixtures can no longer drift silently. UI mount entries and the CRLF input are synthetic by design; keep them labeled as such.
 
 ### Owner decision required: the dual browsing model (F2)
 `App` still carries the legacy archive view (`archive`, `entries`, `selected`, `dest`) beside the panel model, and panels have no extract/test path; extract/test/add still run against the legacy view. This is a product decision, not a mechanical refactor: either panels become the only browsing surface (legacy view retired, panel extract/test/add implemented once) or the archive view stays as the archive-work surface and panels stay filesystem-only. Record the decision in decisions.md, then do the mechanical first step (extract `ArchiveView` into its own struct) regardless of the outcome.
@@ -250,3 +250,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - O1: pre-commit gate freshness marker (see roadmap Done for what landed)
 - T5: virtual folder navigation into archives (see roadmap Done for what landed)
 - T6: panel operations — Copy, Move, Delete, Info + dialogs (see roadmap Done for what landed)
+- R5: test pyramid cleanup — remove duplicate pins, move pure checks down (see roadmap Done for what landed)
