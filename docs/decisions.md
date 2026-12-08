@@ -95,3 +95,10 @@ Upstream's panel opens an archive inside the panel (`CPP/7zip/UI/FileManager/Pan
 ## T15: default panel count
 
 Owner decision (2026-12-08): **match upstream with one panel on startup**, recorded as an intentional match, not a deviation. Upstream `CPP/7zip/UI/FileManager/FM.cpp:129` sets `kNumDefaultPanels = 1`; `FM.cpp:315-326` applies it when no saved window info exists and clamps an invalid saved count. This build had started two panels since T4. `App::empty` now starts one; F9 still toggles to two and back via `Command::TogglePanels` (upstream `PanelKey.cpp:78` and `App.cpp::SwitchOnOffOnePanel`, menu item `resource.rc:109`). The kittest pin is `fresh_app_starts_with_one_panel_t11_cfg_panel_default`; catalog row `CFG-PANEL-DEFAULT` moved from `gap` to `wired` with this decision cited.
+## T9c decision: GUI startup under wine (2026-12-08)
+
+Decision: GUI startup and rendering under wine are **out of scope** for the as-is release. The Windows acceptance floor is the headless `--smoke`, not a GUI frame.
+
+Evidence: T9b's pinned wine 11.0 container (image digest in `tools/wine-smoke.sh`) ran the shipped `.exe` against the official 7z.exe from the Containerfile-pinned 26.06 release and printed `smoke ok: add, list, extract, test` with exit 0. Launching that binary under Xvfb, both without and with a throwaway lavapipe Vulkan ICD plus `LIBGL_ALWAYS_SOFTWARE=1`, panics before any egui/wgpu frame: winit's window creation (`window.rs:1194`) asserts `RegisterDragDrop(...) == S_OK` and wine returns `E_NOINTERFACE` (0x80004002). `xwininfo` shows only 1x1 and 116x27 helper windows, never the 900x600 viewport.
+
+Reason: wine's drag-and-drop/OLE surface fails winit's window setup; this is not a measured failure of this build's render path, and software rendering does not change it. It is a third-party platform gap, so no build-time change or app behavior workaround is added for it. The headless smoke stays the Windows gate, GUI behavior is pinned by the headless UI suite and exercised in native sessions, and a headless pass is never claimed as GUI parity.

@@ -126,3 +126,7 @@ The Windows application surface, for the browsing side:
 - dialogs: Copy/Move, Overwrite (extraction and filesystem copy), Delete confirmation, Properties, Create Folder, Password, Test/progress (implemented); Split, Link, Edit, Messages remain upstream-only for now
 - sort, select and key bindings per panel (implemented: browsing with T4, file operations with T6)
 - settings pages: system, folders, edit, menu, view (upstream-only, not implemented); the language entry is implemented here as Tools > Language for the session (static tables, no external `Lang/` files)
+
+## Runtime targets
+
+Windows acceptance is headless: the shipped `.exe` runs `--smoke` in the pinned wine 11.0 container (development.md) and must print `smoke ok: add, list, extract, test` with exit 0. GUI startup and rendering under wine are **out of scope for the as-is release** (decision in docs/decisions.md): wine returns `E_NOINTERFACE` (0x80004002) to winit's `RegisterDragDrop` assertion at `window.rs:1194` before egui/wgpu renders, with Xvfb and software rendering (lavapipe) as well as without. No GUI frame or GUI parity is claimed from the headless pass; the GUI is pinned by the headless UI suite and exercised in native sessions.
