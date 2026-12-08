@@ -25,6 +25,8 @@ On commit the hook recomputes the digest. Identical means the full gate already 
 
 `SEVENZ_FM_GATE_CMD` overrides the gate command (default `just check`). `tools/test_gate_freshness.sh` uses it to inject a fake gate into throwaway repositories; it is a test seam, not part of the normal workflow.
 
+The test script unsets `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR` and `GIT_CONFIG` before creating those repositories: a pre-commit hook inherits repository-location variables (a linked worktree sets `GIT_DIR` and `GIT_INDEX_FILE`), so an inherited `GIT_DIR` would make its `git init` and `git config` rewrite the host repo's config instead of the throwaway one. `tools/test_gate_freshness_git_env.sh`, wired into the tools tests, reruns it with all of those variables pointed at the host repository read-only and at a throwaway surrogate, and fails if either config changes. Its `SEVENZ_FM_T19_HOST_GITDIR` and `SEVENZ_FM_T19_HOST_WORKTREE` overrides redirect that host target to a surrogate so the red half of the regression can be run without touching the live config.
+
 ## 7zz single source
 
 The 7zz version and digest live only in the Containerfile ARGs (`SEVENZ_VERSION`, `SEVENZ_SHA256`). `tools/install-7zz.sh` parses them, so CI installs the exact same binary the image bakes. Never transcribe the version or digest into another file: a second copy is drift scheduled.
