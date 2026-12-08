@@ -21,4 +21,5 @@ pub enum Command {
     AddFilesToAddDialog { paths: Vec<String> },
     AddFolderToAddDialog { path: String },
     RequestCancel,
+    RequestTest,
 }

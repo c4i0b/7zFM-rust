@@ -19,6 +19,9 @@ pub enum Op {
         dest: String,
     },
     Add(AddOptions),
+    Test {
+        archive: String,
+    },
 }
 
 pub type DialogsProvider = Arc<dyn Fn(DialogKind) -> Option<Vec<PathBuf>> + Send + Sync>;
@@ -88,6 +91,7 @@ fn real_op_runner() -> OpRunnerProvider {
                 dest,
             } => sevenz_fm_core::extract_command(Path::new(archive), paths, Path::new(dest)),
             Op::Add(options) => sevenz_fm_core::add_command(options),
+            Op::Test { archive } => sevenz_fm_core::test_command(Path::new(archive)),
         };
         let mut stream = sevenz_fm_core::sevenz_stream(&args)?;
         loop {
@@ -283,6 +287,7 @@ pub struct App {
     list_rx: Option<mpsc::Receiver<io::Result<Vec<Entry>>>>,
     extract_op: Option<RunningOp>,
     add_op: Option<RunningOp>,
+    test_op: Option<RunningOp>,
     dispatched: Option<Command>,
     ctx: Option<egui::Context>,
     pending_open: Option<String>,
@@ -306,6 +311,7 @@ impl App {
             list_rx: None,
             extract_op: None,
             add_op: None,
+            test_op: None,
             dispatched: None,
             ctx: None,
             pending_open: None,
@@ -354,7 +360,11 @@ impl App {
                 if let Some(op) = &self.add_op {
                     op.request_cancel();
                 }
+                if let Some(op) = &self.test_op {
+                    op.request_cancel();
+                }
             }
+            Command::RequestTest => self.request_test(),
         }
     }
 
@@ -488,6 +498,22 @@ impl App {
         self.add_op = Some(self.spawn_op(op, status, "add worker died without reporting"));
     }
 
+    fn request_test(&mut self) {
+        let Some(archive) = self.archive.clone() else {
+            self.error = Some("no archive open".to_owned());
+            return;
+        };
+        if self.test_op.is_some() {
+            self.error = Some("a test is already running".to_owned());
+            return;
+        }
+        let status = format!("testing {archive}");
+        self.status = Some(status.clone());
+        self.error = None;
+        let op = Op::Test { archive };
+        self.test_op = Some(self.spawn_op(op, status, "test worker died without reporting"));
+    }
+
     fn open_dropped_archives(&mut self, ctx: &egui::Context) {
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(path) = dropped {
@@ -502,6 +528,7 @@ impl App {
             && self.list_rx.is_none()
             && self.extract_op.is_none()
             && self.add_op.is_none()
+            && self.test_op.is_none()
         {
             self.status = None;
         }
@@ -606,11 +633,20 @@ impl App {
         }
     }
 
+    fn drain_test_result(&mut self) {
+        let outcome = self.test_op.as_mut().map(RunningOp::pump);
+        if let Some(result) = outcome.flatten() {
+            self.test_op = None;
+            self.finish_op(result, "tested OK");
+        }
+    }
+
     fn render_progress(&mut self, ctx: &egui::Context) {
         let mut cancel = false;
         for (id, op) in [
             ("progress-extract", &mut self.extract_op),
             ("progress-add", &mut self.add_op),
+            ("progress-test", &mut self.test_op),
         ] {
             if let Some(op) = op {
                 egui::Window::new("Progress")
@@ -798,10 +834,12 @@ impl App {
         self.drain_listing();
         self.drain_extract_result();
         self.drain_add_result();
+        self.drain_test_result();
         if self.dialog_rx.is_some()
             || self.list_rx.is_some()
             || self.extract_op.is_some()
             || self.add_op.is_some()
+            || self.test_op.is_some()
         {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
@@ -818,6 +856,9 @@ impl App {
                 }
                 if ui.button("New archive…").clicked() {
                     self.dispatch(Command::OpenAddDialog);
+                }
+                if ui.button("Test").clicked() {
+                    self.dispatch(Command::RequestTest);
                 }
                 ui.strong("Archive:");
                 ui.monospace(

@@ -27,7 +27,7 @@ DoD: kittest tests pin dispatch of an operation showing the progress state, stre
 
 ### T2: test operation UI
 
-Status: open. Blocks: none.
+Status: done (see roadmap Done for what landed). Blocks: none.
 
 `7zz t` behind a toolbar action using the progress dialog (T1); result ("OK" / errors) surfaced. DoD: kittest pins dispatch + progress reuse; real-7zz integration coverage for test success/failure already exists in core — do not duplicate, assert effects at the UI layer through the seams only; `just check` green, one commit, docs updated, pushed.
 
@@ -130,3 +130,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - H7: documentation and guardrails (see roadmap hardening 7)
 - H8: architectural proposal, docs/decisions.md (see roadmap hardening 8)
 - T1: progress and cancel UI (see roadmap Done for what landed)
+- T2: test operation UI (see roadmap Done for what landed)

@@ -27,6 +27,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - hardening 7: documentation and guardrails — docs reconciled with the code as it is (test status stated per claim, stale planned/verified wording fixed, CI actions pinned by commit SHA), the eight guardrails recorded as one-liners in AGENTS.md with full statements and enforcement pointers in docs/testing.md
 - hardening 8: architectural proposal — docs/decisions.md compares CLI-only, library FFI and hybrid backends for the planned File Manager surface (upstream facts read from ip7z/7zip); proposal only, no decision recorded, nothing implemented
 - progress and cancel UI — extract/add stream 7zz output line by line (core `sevenz_stream` through the op-runner seam) into a Progress dialog (operation description, last 10 output lines, Cancel button shaped on upstream `ProgressDialog2`); cancel kills and reaps the 7zz child, finish/error land in status/error as before, one slot per op kind unchanged
+- test operation UI — a toolbar Test action on the open archive dispatches `RequestTest` and runs `7zz t` through the op pipeline: streaming progress dialog, cancel, "tested OK" status or the 7zz error in the banner; no archive open or a running test is rejected visibly (real-7zz effect coverage stays in the core crate's `tests/test.rs`)
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -34,10 +35,9 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Planned (in order, after hardening)
 
-1. test operation UI — `7zz t` behind a toolbar action, reuses the progress dialog
-2. language switch — TR/EN, the dialog strings only
-3. Windows port — eframe already runs there, mostly packaging and path checks
-4. file manager surface — dual panels, virtual folder navigation into archives, copy/move/delete, dialogs and settings; the whole 7zFM browsing side, last because it is the biggest and the dialogs must be solid first
+1. language switch — TR/EN, the dialog strings only
+2. Windows port — eframe already runs there, mostly packaging and path checks
+3. file manager surface — dual panels, virtual folder navigation into archives, copy/move/delete, dialogs and settings; the whole 7zFM browsing side, last because it is the biggest and the dialogs must be solid first
 
 ## Out of scope
 

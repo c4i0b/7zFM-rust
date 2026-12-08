@@ -17,12 +17,16 @@ fn app() -> App {
 }
 
 fn harness(app: &mut App) -> Harness<'_, ()> {
-    let builder = Harness::builder().with_size([500.0, 400.0]);
+    let builder = Harness::builder()
+        .with_size([500.0, 400.0])
+        .with_max_steps(16);
     builder.build_ui(move |ui| app.render(ui))
 }
 
 fn state_harness(app: App) -> Harness<'static, App> {
-    let builder = Harness::builder().with_size([500.0, 400.0]);
+    let builder = Harness::builder()
+        .with_size([500.0, 400.0])
+        .with_max_steps(16);
     builder.build_ui_state(|ui, app: &mut App| app.render(ui), app)
 }
 
@@ -683,6 +687,7 @@ fn second_extract_while_one_runs_is_rejected_and_the_first_still_lands() {
             }
         }
         Op::Add(_) => panic!("unexpected add"),
+        Op::Test { .. } => panic!("unexpected test"),
     });
     let mut harness = state_harness(app);
     harness.run();
@@ -984,4 +989,168 @@ fn error_completion_shows_the_error_banner_and_closes_the_dialog() {
     assert!(harness.state().status.is_none());
     assert!(harness.root().query_by_label("Progress").is_none());
     harness.root().get_by_label_contains("7zz exited with 2");
+}
+
+fn start_test(harness: &mut Harness<'static, App>) {
+    harness.root().get_by_label("Test").click();
+    harness.run();
+}
+
+#[test]
+fn test_button_dispatches_request_test_and_shows_the_progress_dialog() {
+    let mut app = app();
+    app.op_runner = Arc::new(|op, mut control| {
+        assert_eq!(
+            op,
+            Op::Test {
+                archive: "sample.7z".to_owned()
+            }
+        );
+        control.emit_line("Testing archive: sample.7z".to_owned());
+        control.wait_for_cancel();
+        Ok(OpOutcome::Cancelled)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    assert_eq!(harness.state().last_command(), Some(&Command::RequestTest));
+    assert_eq!(harness.state().status.as_deref(), Some("testing sample.7z"));
+    let window = harness.root().get_by_label("Progress");
+    window.get_by_label_contains("testing sample.7z");
+    window.get_by_label("Cancel");
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn test_operation_streams_lines_into_the_progress_dialog() {
+    let mut app = app();
+    app.op_runner = streaming_runner(
+        vec![
+            "Testing archive: sample.7z".to_owned(),
+            "Everything is Ok".to_owned(),
+        ],
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    wait_for_rendered(&mut harness, "Everything is Ok");
+    let window = harness.root().get_by_label("Progress");
+    window.get_by_label("Testing archive: sample.7z");
+    window.get_by_label("Everything is Ok");
+}
+
+#[test]
+fn cancelling_a_test_reports_cancelled_and_closes_the_dialog() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut app = app();
+    app.op_runner = streaming_runner(vec!["working".to_owned()], cancelled.clone());
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    wait_for_rendered(&mut harness, "working");
+    harness.root().get_by_label("Cancel").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCancel)
+    );
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("cancelled")
+    });
+    assert!(cancelled.load(Ordering::SeqCst));
+    assert!(harness.state().error.is_none());
+    assert!(harness.root().query_by_label("Progress").is_none());
+    start_test(&mut harness);
+    assert_eq!(
+        harness.state().status.as_deref(),
+        Some("testing sample.7z"),
+        "the op slot must be free again after cancel"
+    );
+}
+
+#[test]
+fn a_completed_test_reports_tested_ok_and_closes_the_dialog() {
+    let mut app = app();
+    app.op_runner = Arc::new(|_op, control| {
+        control.emit_line("Everything is Ok".to_owned());
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("tested OK")
+    });
+    assert!(harness.state().error.is_none());
+    assert!(harness.root().query_by_label("Progress").is_none());
+}
+
+#[test]
+fn a_failed_test_lands_in_the_error_banner_and_closes_the_dialog() {
+    let mut app = app();
+    app.op_runner = Arc::new(|_op, _control| {
+        Err(io::Error::other(
+            "password required: 7zz prompted for a password, which cannot be answered without a terminal",
+        ))
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    wait_for(&mut harness, |app| app.error.is_some());
+    assert_eq!(
+        harness.state().error.as_deref(),
+        Some(
+            "password required: 7zz prompted for a password, which cannot be answered without a terminal"
+        )
+    );
+    assert!(harness.state().status.is_none());
+    assert!(harness.root().query_by_label("Progress").is_none());
+    harness.root().get_by_label_contains("password required");
+}
+
+#[test]
+fn test_button_without_an_archive_open_fails_loud_and_starts_nothing() {
+    let mut app = App::from_entries(None, Vec::new());
+    app.op_runner = Arc::new(|_op, _control| panic!("no operation may start"));
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    assert_eq!(harness.state().last_command(), Some(&Command::RequestTest));
+    harness.root().get_by_label_contains("no archive open");
+    assert!(harness.state().status.is_none());
+    assert!(harness.root().query_by_label("Progress").is_none());
+}
+
+#[test]
+fn second_test_while_one_runs_is_rejected_and_the_first_still_lands() {
+    let (release, gate) = mpsc::channel::<Result<(), String>>();
+    let gate = Mutex::new(gate);
+    let mut app = app();
+    app.op_runner = Arc::new(move |op, control| {
+        assert_eq!(
+            op,
+            Op::Test {
+                archive: "sample.7z".to_owned()
+            }
+        );
+        control.emit_line("Testing archive: sample.7z".to_owned());
+        match gate.lock().unwrap().recv().unwrap() {
+            Ok(()) => Ok(OpOutcome::Completed),
+            Err(message) => Err(io::Error::other(message)),
+        }
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    assert_eq!(harness.state().status.as_deref(), Some("testing sample.7z"));
+    harness.state_mut().dispatch(Command::RequestTest);
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("a test is already running");
+    let _ = release.send(Ok(()));
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("tested OK")
+    });
 }
