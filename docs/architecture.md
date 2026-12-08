@@ -21,10 +21,11 @@ Where 7zz comes from:
 Passwords travel to 7zz through argv (`-p<password>`), because 7zz 26.06 offers no safe non-argv channel: with a non-TTY stdin it never reads a password from a pipe (verified: `printf pw | 7zz a -mhe ...` silently created an unencrypted archive), `-p` with an empty value blocks on a TTY prompt, and `-p@file` is not a file-read syntax. Consequences, stated plainly:
 
 - the password is visible to process inspection (`ps`) for the lifetime of the 7zz child; this is a real exposure, not a theoretical one
-- `Debug` for `AddOptions` and `AddDialog` prints `<redacted>` instead of the password; secrets never reach errors, logs or status text
-- the GUI clears the dialog's password fields as soon as the options are dispatched to the worker
+- `Debug` for `AddOptions`, `AddDialog`, the GUI `Op` enum and the password prompt prints `<redacted>` instead of the password; secrets never reach errors, logs or status text
+- the GUI clears the dialog's password fields and the password prompt's field as soon as the operation is dispatched to the worker
+- a failed open, extract or test that reports a password error opens the password prompt with that failure text; a submitted password retries the same operation through the centralized builders with `-p<password>`, a wrong password re-prompts with the 7zz message, and Cancel aborts without retrying; the password that opened an archive is remembered in memory for that archive for the session, upstream's per-archive behavior
 - `add()` refuses `encrypt_filenames` without a password: 7zz 26.06 with null stdin silently creates an unencrypted archive in that case, which would silently defeat the user's intent
-- memory: no zeroization. Rust `String`s move and reallocate, so wiping them is not guaranteed without unsafe code or a new dependency; the password stays in memory until the owning value is dropped. If this becomes unacceptable, a dedicated secret type with an unsafe zero-on-drop implementation is the next step, as an explicit decision
+- memory: no zeroization. Rust `String`s move and reallocate, so wiping them is not guaranteed without unsafe code or a new dependency; the password stays in memory (and the remembered per-archive copy does too) until the owning value is dropped. If this becomes unacceptable, a dedicated secret type with an unsafe zero-on-drop implementation is the next step, as an explicit decision
 
 ## Path safety in command construction
 
@@ -33,7 +34,7 @@ Archive entry names are untrusted input and can look like options (`-aoa`), list
 - `-spd` disables wildcard matching for user paths
 - `--` separates switches from positional paths, so leading `-`/`@` names are literal
 
-`extract_command` emits `x -spd <archive> -o<dest> -- <paths>`; `add_command` emits `a -spd <switches> <archive> -- <paths>`; `list_archive` emits `l -slt -- <archive>`; `test_command` emits `t -- <archive>`. New operations must build commands through the same builders — never assemble archive-derived or user paths into argv directly. Known limitation (pinned by tests, not an exception): `-spd` disables wildcard selection for the user too; selecting by pattern is not supported through these builders.
+`extract_command` emits `x -spd <archive> -o<dest> -- <paths>`; `add_command` emits `a -spd <switches> <archive> -- <paths>`; `list_archive` emits `l -slt -- <archive>`; `test_command` emits `t -- <archive>`. The password variants insert `-p<password>` among the switches, before `--`. New operations must build commands through the same builders — never assemble archive-derived or user paths into argv directly. Known limitation (pinned by tests, not an exception): `-spd` disables wildcard selection for the user too; selecting by pattern is not supported through these builders.
 
 ## Data flow
 

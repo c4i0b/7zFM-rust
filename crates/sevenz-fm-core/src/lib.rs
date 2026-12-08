@@ -225,11 +225,17 @@ pub fn sevenz_binary() -> String {
     std::env::var("SEVENZ_FM_7ZZ").unwrap_or_else(|_| "7zz".to_owned())
 }
 
+pub fn is_password_error(message: &str) -> bool {
+    message.starts_with("password required") || message.starts_with("wrong password")
+}
+
 fn classify_failure(status: &ExitStatus, stdout: &str, stderr: &str) -> String {
     if stdout.contains("Enter password") {
         "password required: 7zz prompted for a password, which cannot be answered \
           without a terminal"
             .to_owned()
+    } else if stdout.contains("Wrong password") || stderr.contains("Wrong password") {
+        format!("wrong password: {}", stderr.trim())
     } else if stdout.contains("Would you like to replace the existing file") {
         "destination file already exists: 7zz asked whether to overwrite, which cannot \
           be answered without a terminal"
@@ -306,13 +312,25 @@ impl SevenzStream {
     }
 }
 
+fn push_password(args: &mut Vec<String>, password: Option<&str>) {
+    if let Some(password) = password {
+        args.push(format!("-p{password}"));
+    }
+}
+
 pub fn list_archive(archive: &Path) -> std::io::Result<String> {
-    let output = Command::new(sevenz_binary())
-        .arg("l")
-        .arg("-slt")
-        .arg("--")
-        .arg(archive)
-        .output()?;
+    list_archive_with_password(archive, None)
+}
+
+pub fn list_archive_with_password(
+    archive: &Path,
+    password: Option<&str>,
+) -> std::io::Result<String> {
+    let mut args = vec!["l".to_owned(), "-slt".to_owned()];
+    push_password(&mut args, password);
+    args.push("--".to_owned());
+    args.push(archive.display().to_string());
+    let output = Command::new(sevenz_binary()).args(&args).output()?;
     if !output.status.success() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -326,35 +344,68 @@ pub fn list_archive(archive: &Path) -> std::io::Result<String> {
 }
 
 pub fn list_entries(archive: &Path) -> std::io::Result<Vec<Entry>> {
-    Ok(parse_slt(&list_archive(archive)?))
+    list_entries_with_password(archive, None)
+}
+
+pub fn list_entries_with_password(
+    archive: &Path,
+    password: Option<&str>,
+) -> std::io::Result<Vec<Entry>> {
+    Ok(parse_slt(&list_archive_with_password(archive, password)?))
 }
 
 pub fn extract_command(archive: &Path, paths: &[String], dest: &Path) -> Vec<String> {
-    let mut args = vec![
-        "x".to_owned(),
-        "-spd".to_owned(),
-        archive.display().to_string(),
-        format!("-o{}", dest.display()),
-        "--".to_owned(),
-    ];
+    extract_command_with_password(archive, paths, dest, None)
+}
+
+pub fn extract_command_with_password(
+    archive: &Path,
+    paths: &[String],
+    dest: &Path,
+    password: Option<&str>,
+) -> Vec<String> {
+    let mut args = vec!["x".to_owned(), "-spd".to_owned()];
+    push_password(&mut args, password);
+    args.push(archive.display().to_string());
+    args.push(format!("-o{}", dest.display()));
+    args.push("--".to_owned());
     args.extend(paths.iter().cloned());
     args
 }
 
 pub fn test_command(archive: &Path) -> Vec<String> {
-    vec![
-        "t".to_owned(),
-        "--".to_owned(),
-        archive.display().to_string(),
-    ]
+    test_command_with_password(archive, None)
+}
+
+pub fn test_command_with_password(archive: &Path, password: Option<&str>) -> Vec<String> {
+    let mut args = vec!["t".to_owned()];
+    push_password(&mut args, password);
+    args.push("--".to_owned());
+    args.push(archive.display().to_string());
+    args
 }
 
 pub fn test_archive(archive: &Path) -> std::io::Result<()> {
-    run_sevenz(&test_command(archive))
+    test_archive_with_password(archive, None)
+}
+
+pub fn test_archive_with_password(archive: &Path, password: Option<&str>) -> std::io::Result<()> {
+    run_sevenz(&test_command_with_password(archive, password))
 }
 
 pub fn extract(archive: &Path, paths: &[String], dest: &Path) -> std::io::Result<()> {
-    run_sevenz(&extract_command(archive, paths, dest))
+    extract_with_password(archive, paths, dest, None)
+}
+
+pub fn extract_with_password(
+    archive: &Path,
+    paths: &[String],
+    dest: &Path,
+    password: Option<&str>,
+) -> std::io::Result<()> {
+    run_sevenz(&extract_command_with_password(
+        archive, paths, dest, password,
+    ))
 }
 
 pub fn add(options: &AddOptions) -> std::io::Result<()> {
@@ -643,6 +694,46 @@ mod tests {
                 "hello.txt".to_owned(),
                 "dir".to_owned()
             ]
+        );
+    }
+
+    #[test]
+    fn password_switches_are_placed_before_the_separator() {
+        let extract = extract_command_with_password(
+            Path::new("/tmp/a.7z"),
+            &["hello.txt".to_owned()],
+            Path::new("/tmp/out"),
+            Some("secret"),
+        );
+        assert_eq!(
+            extract,
+            vec![
+                "x".to_owned(),
+                "-spd".to_owned(),
+                "-psecret".to_owned(),
+                "/tmp/a.7z".to_owned(),
+                "-o/tmp/out".to_owned(),
+                "--".to_owned(),
+                "hello.txt".to_owned()
+            ]
+        );
+        let test = test_command_with_password(Path::new("/tmp/a.7z"), Some("secret"));
+        assert_eq!(
+            test,
+            vec![
+                "t".to_owned(),
+                "-psecret".to_owned(),
+                "--".to_owned(),
+                "/tmp/a.7z".to_owned()
+            ]
+        );
+        assert_eq!(
+            extract_command_with_password(Path::new("/tmp/a.7z"), &[], Path::new("/tmp/out"), None),
+            extract_command(Path::new("/tmp/a.7z"), &[], Path::new("/tmp/out"))
+        );
+        assert_eq!(
+            test_command_with_password(Path::new("/tmp/a.7z"), None),
+            test_command(Path::new("/tmp/a.7z"))
         );
     }
 }

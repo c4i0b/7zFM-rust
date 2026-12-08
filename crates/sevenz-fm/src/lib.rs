@@ -41,21 +41,49 @@ fn toolbar_icon(
     .clone()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Op {
     Extract {
         archive: String,
         paths: Vec<String>,
         dest: String,
+        password: Option<String>,
     },
     Add(AddOptions),
     Test {
         archive: String,
+        password: Option<String>,
     },
 }
 
+impl fmt::Debug for Op {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Op::Extract {
+                archive,
+                paths,
+                dest,
+                password,
+            } => f
+                .debug_struct("Extract")
+                .field("archive", archive)
+                .field("paths", paths)
+                .field("dest", dest)
+                .field("password", &password.as_ref().map(|_| "<redacted>"))
+                .finish(),
+            Op::Add(options) => f.debug_tuple("Add").field(options).finish(),
+            Op::Test { archive, password } => f
+                .debug_struct("Test")
+                .field("archive", archive)
+                .field("password", &password.as_ref().map(|_| "<redacted>"))
+                .finish(),
+        }
+    }
+}
+
 pub type DialogsProvider = Arc<dyn Fn(DialogKind) -> Option<Vec<PathBuf>> + Send + Sync>;
-pub type ListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<Entry>> + Send + Sync>;
+pub type ListerProvider =
+    Arc<dyn Fn(String, Option<String>) -> io::Result<Vec<Entry>> + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpOutcome {
@@ -109,7 +137,9 @@ fn real_dialogs() -> DialogsProvider {
 }
 
 fn real_lister() -> ListerProvider {
-    Arc::new(|path: String| sevenz_fm_core::list_entries(Path::new(&path)))
+    Arc::new(|path: String, password: Option<String>| {
+        sevenz_fm_core::list_entries_with_password(Path::new(&path), password.as_deref())
+    })
 }
 
 fn real_op_runner() -> OpRunnerProvider {
@@ -119,9 +149,17 @@ fn real_op_runner() -> OpRunnerProvider {
                 archive,
                 paths,
                 dest,
-            } => sevenz_fm_core::extract_command(Path::new(archive), paths, Path::new(dest)),
+                password,
+            } => sevenz_fm_core::extract_command_with_password(
+                Path::new(archive),
+                paths,
+                Path::new(dest),
+                password.as_deref(),
+            ),
             Op::Add(options) => sevenz_fm_core::add_command(options),
-            Op::Test { archive } => sevenz_fm_core::test_command(Path::new(archive)),
+            Op::Test { archive, password } => {
+                sevenz_fm_core::test_command_with_password(Path::new(archive), password.as_deref())
+            }
         };
         let mut stream = sevenz_fm_core::sevenz_stream(&args)?;
         loop {
@@ -148,13 +186,67 @@ fn notify(ctx: &Option<egui::Context>) {
 
 const PROGRESS_LINES: usize = 10;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PasswordRetry {
+    Open {
+        path: String,
+    },
+    Extract {
+        archive: String,
+        paths: Vec<String>,
+        dest: String,
+    },
+    Test {
+        archive: String,
+    },
+}
+
+impl PasswordRetry {
+    fn archive(&self) -> &str {
+        match self {
+            PasswordRetry::Open { path } => path,
+            PasswordRetry::Extract { archive, .. } | PasswordRetry::Test { archive } => archive,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct PasswordPrompt {
+    pub open: bool,
+    pub archive: String,
+    pub password: String,
+    pub show_password: bool,
+    pub message: Option<String>,
+    retry: Option<PasswordRetry>,
+}
+
+impl fmt::Debug for PasswordPrompt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasswordPrompt")
+            .field("open", &self.open)
+            .field("archive", &self.archive)
+            .field("password", &"<redacted>")
+            .field("show_password", &self.show_password)
+            .field("message", &self.message)
+            .finish()
+    }
+}
+
 struct RunningOp {
     description: String,
     lines: Vec<String>,
     worker: &'static str,
     rx: mpsc::Receiver<OpEvent>,
     cancel_tx: mpsc::Sender<()>,
+    retry: Option<PasswordRetry>,
+    remember: Option<(String, String)>,
 }
+
+type FinishedOp = (
+    io::Result<OpOutcome>,
+    Option<PasswordRetry>,
+    Option<(String, String)>,
+);
 
 impl RunningOp {
     fn request_cancel(&self) {
@@ -309,6 +401,7 @@ pub struct App {
     pub dest: String,
     pub status: Option<String>,
     pub add: AddDialog,
+    pub password_prompt: PasswordPrompt,
     pub dialog_pending: Option<DialogKind>,
     pub dialogs: DialogsProvider,
     pub lister: ListerProvider,
@@ -322,6 +415,8 @@ pub struct App {
     dispatched: Option<Command>,
     ctx: Option<egui::Context>,
     pending_open: Option<String>,
+    remembered_password: Option<(String, String)>,
+    list_attempt: Option<(String, String)>,
     pub panels: [panel::Panel; 2],
     pub panel_count: usize,
     pub focused_panel: usize,
@@ -346,6 +441,7 @@ impl App {
             dest: String::new(),
             status: None,
             add: AddDialog::default(),
+            password_prompt: PasswordPrompt::default(),
             dialog_pending: None,
             dialogs: real_dialogs(),
             lister: real_lister(),
@@ -359,6 +455,8 @@ impl App {
             dispatched: None,
             ctx: None,
             pending_open: None,
+            remembered_password: None,
+            list_attempt: None,
             panels: [panel::Panel::new(start.clone()), panel::Panel::new(start)],
             panel_count: 2,
             focused_panel: 0,
@@ -414,6 +512,8 @@ impl App {
                 }
             }
             Command::RequestTest => self.request_test(),
+            Command::SubmitPassword => self.submit_password(),
+            Command::CancelPassword => self.cancel_password(),
             Command::TogglePanels => {
                 self.panel_count = if self.panel_count == 2 { 1 } else { 2 };
             }
@@ -498,6 +598,11 @@ impl App {
     }
 
     fn open_archive(&mut self, path: &str) {
+        let password = self.password_for(path);
+        self.open_archive_with_password(path, password);
+    }
+
+    fn open_archive_with_password(&mut self, path: &str, password: Option<String>) {
         if self.list_rx.is_some() {
             self.error = Some("a listing is already running".to_owned());
             return;
@@ -512,13 +617,20 @@ impl App {
         let ctx = self.ctx.clone();
         let path = path.to_owned();
         std::thread::spawn(move || {
-            let result = lister(path);
+            let result = lister(path, password);
             let _ = tx.send(result);
             notify(&ctx);
         });
     }
 
-    fn spawn_op(&mut self, op: Op, description: String, worker: &'static str) -> RunningOp {
+    fn spawn_op(
+        &mut self,
+        op: Op,
+        description: String,
+        worker: &'static str,
+        retry: Option<PasswordRetry>,
+        remember: Option<(String, String)>,
+    ) -> RunningOp {
         let (event_tx, event_rx) = mpsc::channel();
         let (cancel_tx, cancel_rx) = mpsc::channel();
         let runner = self.op_runner.clone();
@@ -539,6 +651,8 @@ impl App {
             worker,
             rx: event_rx,
             cancel_tx,
+            retry,
+            remember,
         }
     }
 
@@ -555,21 +669,50 @@ impl App {
             self.error = Some("no archive open".to_owned());
             return;
         };
-        let dest = self.dest.clone();
         if self.extract_op.is_some() {
             self.error = Some("an extract is already running".to_owned());
             return;
         }
+        let dest = self.dest.clone();
+        let password = self.password_for(&archive);
+        self.start_extract(archive, paths, dest, password, false);
+    }
+
+    fn start_extract(
+        &mut self,
+        archive: String,
+        paths: Vec<String>,
+        dest: String,
+        password: Option<String>,
+        remember_password: bool,
+    ) {
         let count = paths.len();
         let status = format!("extracting {count} items");
         self.status = Some(status.clone());
+        self.error = None;
+        let retry = PasswordRetry::Extract {
+            archive: archive.clone(),
+            paths: paths.clone(),
+            dest: dest.clone(),
+        };
+        let remember = if remember_password {
+            password.clone().map(|password| (archive.clone(), password))
+        } else {
+            None
+        };
         let op = Op::Extract {
             archive,
             paths,
             dest,
+            password,
         };
-        self.error = None;
-        self.extract_op = Some(self.spawn_op(op, status, "extract worker died without reporting"));
+        self.extract_op = Some(self.spawn_op(
+            op,
+            status,
+            "extract worker died without reporting",
+            Some(retry),
+            remember,
+        ));
     }
 
     fn request_add(&mut self) {
@@ -602,7 +745,8 @@ impl App {
         self.error = None;
         self.add.open = false;
         let op = Op::Add(options);
-        self.add_op = Some(self.spawn_op(op, status, "add worker died without reporting"));
+        self.add_op =
+            Some(self.spawn_op(op, status, "add worker died without reporting", None, None));
     }
 
     fn request_test(&mut self) {
@@ -614,11 +758,99 @@ impl App {
             self.error = Some("a test is already running".to_owned());
             return;
         }
+        let password = self.password_for(&archive);
+        self.start_test(archive, password, false);
+    }
+
+    fn start_test(&mut self, archive: String, password: Option<String>, remember_password: bool) {
         let status = format!("testing {archive}");
         self.status = Some(status.clone());
         self.error = None;
-        let op = Op::Test { archive };
-        self.test_op = Some(self.spawn_op(op, status, "test worker died without reporting"));
+        let retry = PasswordRetry::Test {
+            archive: archive.clone(),
+        };
+        let remember = if remember_password {
+            password.clone().map(|password| (archive.clone(), password))
+        } else {
+            None
+        };
+        let op = Op::Test { archive, password };
+        self.test_op = Some(self.spawn_op(
+            op,
+            status,
+            "test worker died without reporting",
+            Some(retry),
+            remember,
+        ));
+    }
+
+    fn password_for(&self, archive: &str) -> Option<String> {
+        self.remembered_password
+            .as_ref()
+            .filter(|(remembered, _)| remembered == archive)
+            .map(|(_, password)| password.clone())
+    }
+
+    fn remember_password(&mut self, attempt: Option<(String, String)>) {
+        if let Some((archive, password)) = attempt {
+            self.remembered_password = Some((archive, password));
+        }
+    }
+
+    fn forget_password(&mut self) {
+        self.list_attempt = None;
+        self.remembered_password = None;
+    }
+
+    fn offer_password_prompt(&mut self, message: &str, retry: Option<PasswordRetry>) -> bool {
+        let Some(retry) = retry else {
+            return false;
+        };
+        if !sevenz_fm_core::is_password_error(message) {
+            return false;
+        }
+        self.forget_password();
+        self.password_prompt = PasswordPrompt {
+            open: true,
+            archive: retry.archive().to_owned(),
+            password: String::new(),
+            show_password: false,
+            message: Some(message.to_owned()),
+            retry: Some(retry),
+        };
+        true
+    }
+
+    fn submit_password(&mut self) {
+        let password = std::mem::take(&mut self.password_prompt.password);
+        if password.is_empty() {
+            self.password_prompt.message = Some("enter a password".to_owned());
+            return;
+        }
+        let Some(retry) = self.password_prompt.retry.take() else {
+            return;
+        };
+        self.password_prompt.open = false;
+        self.password_prompt.message = None;
+        self.error = None;
+        match retry {
+            PasswordRetry::Open { path } => {
+                self.list_attempt = Some((path.clone(), password.clone()));
+                self.open_archive_with_password(&path, Some(password));
+            }
+            PasswordRetry::Extract {
+                archive,
+                paths,
+                dest,
+            } => self.start_extract(archive, paths, dest, Some(password), true),
+            PasswordRetry::Test { archive } => self.start_test(archive, Some(password), true),
+        }
+    }
+
+    fn cancel_password(&mut self) {
+        self.password_prompt = PasswordPrompt::default();
+        self.error = None;
+        self.idle_status();
     }
 
     fn open_dropped_archives(&mut self, ctx: &egui::Context) {
@@ -692,12 +924,22 @@ impl App {
                 self.list_rx = None;
                 self.entries = entries;
                 self.error = None;
+                let attempt = self.list_attempt.take();
+                self.remember_password(attempt);
                 self.idle_status();
             }
             Ok(Err(e)) => {
                 self.list_rx = None;
                 self.entries.clear();
-                self.error = Some(e.to_string());
+                self.list_attempt = None;
+                let message = e.to_string();
+                if let Some(archive) = self.archive.clone() {
+                    self.offer_password_prompt(
+                        &message,
+                        Some(PasswordRetry::Open { path: archive }),
+                    );
+                }
+                self.error = Some(message);
                 self.idle_status();
             }
             Err(mpsc::TryRecvError::Empty) => {}
@@ -796,41 +1038,52 @@ impl App {
         }
     }
 
-    fn finish_op(&mut self, result: io::Result<OpOutcome>, done_status: &str) {
+    fn finish_op(
+        &mut self,
+        result: io::Result<OpOutcome>,
+        done_status: &str,
+        retry: Option<PasswordRetry>,
+        remember: Option<(String, String)>,
+    ) {
         match result {
-            Ok(OpOutcome::Completed) => self.status = Some(done_status.to_owned()),
+            Ok(OpOutcome::Completed) => {
+                self.remember_password(remember);
+                self.status = Some(done_status.to_owned());
+            }
             Ok(OpOutcome::Cancelled) => {
                 self.status = Some("cancelled".to_owned());
                 self.error = None;
             }
             Err(e) => {
-                self.error = Some(e.to_string());
+                let message = e.to_string();
+                self.offer_password_prompt(&message, retry);
+                self.error = Some(message);
                 self.idle_status();
             }
         }
     }
 
+    fn take_finished(slot: &mut Option<RunningOp>) -> Option<FinishedOp> {
+        let result = slot.as_mut().map(RunningOp::pump)??;
+        let running = slot.take()?;
+        Some((result, running.retry, running.remember))
+    }
+
     fn drain_extract_result(&mut self) {
-        let outcome = self.extract_op.as_mut().map(RunningOp::pump);
-        if let Some(result) = outcome.flatten() {
-            self.extract_op = None;
-            self.finish_op(result, "extracted");
+        if let Some((result, retry, remember)) = Self::take_finished(&mut self.extract_op) {
+            self.finish_op(result, "extracted", retry, remember);
         }
     }
 
     fn drain_add_result(&mut self) {
-        let outcome = self.add_op.as_mut().map(RunningOp::pump);
-        if let Some(result) = outcome.flatten() {
-            self.add_op = None;
-            self.finish_op(result, "added");
+        if let Some((result, retry, remember)) = Self::take_finished(&mut self.add_op) {
+            self.finish_op(result, "added", retry, remember);
         }
     }
 
     fn drain_test_result(&mut self) {
-        let outcome = self.test_op.as_mut().map(RunningOp::pump);
-        if let Some(result) = outcome.flatten() {
-            self.test_op = None;
-            self.finish_op(result, "tested OK");
+        if let Some((result, retry, remember)) = Self::take_finished(&mut self.test_op) {
+            self.finish_op(result, "tested OK", retry, remember);
         }
     }
 
@@ -863,6 +1116,45 @@ impl App {
         }
         if cancel {
             self.dispatch(Command::RequestCancel);
+        }
+    }
+
+    fn render_password_prompt(&mut self, ctx: &egui::Context) {
+        if !self.password_prompt.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        let message = self.password_prompt.message.clone();
+        egui::Window::new("Enter password")
+            .collapsible(false)
+            .show(ctx, |ui| {
+                if let Some(message) = &message {
+                    ui.colored_label(egui::Color32::RED, message);
+                }
+                ui.horizontal(|ui| {
+                    ui.strong("Enter password:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.password_prompt.password)
+                            .password(!self.password_prompt.show_password)
+                            .hint_text("password"),
+                    );
+                    ui.checkbox(&mut self.password_prompt.show_password, "Show password");
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("OK").clicked() {
+                        submit = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if submit {
+            self.dispatch(Command::SubmitPassword);
+        }
+        if cancel {
+            self.dispatch(Command::CancelPassword);
         }
     }
 
@@ -1053,6 +1345,7 @@ impl App {
             self.render_add_dialog(ui.ctx());
         }
         self.render_progress(ui.ctx());
+        self.render_password_prompt(ui.ctx());
         self.icons_rendered.clear();
         egui::Panel::top("menubar").show(ui, |ui| {
             let mut command: Option<Command> = None;

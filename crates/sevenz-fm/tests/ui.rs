@@ -5,7 +5,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -247,7 +247,8 @@ fn extract_without_destination_or_selection_fails_loud() {
 #[test]
 fn dispatch_open_archive_reports_listing_failure_when_the_lister_fails() {
     let mut app = App::from_entries(None, Vec::new());
-    app.lister = Arc::new(|_path| Err(io::Error::other("7zz exited with 2: cannot open")));
+    app.lister =
+        Arc::new(|_path, _password| Err(io::Error::other("7zz exited with 2: cannot open")));
     let mut harness = state_harness(app);
     harness.run();
     harness.state_mut().dispatch(Command::OpenArchive {
@@ -424,7 +425,7 @@ fn open_dialog_outcome_starts_a_listing() {
     let gate = Mutex::new(gate);
     let mut app = App::from_entries(None, Vec::new());
     app.dialogs = Arc::new(|_kind| Some(vec![PathBuf::from("chosen.7z")]));
-    app.lister = Arc::new(move |path| {
+    app.lister = Arc::new(move |path, _password| {
         assert_eq!(path, "chosen.7z");
         let _ = gate.lock().unwrap().recv();
         Ok(Vec::new())
@@ -598,7 +599,7 @@ fn app_new_with_a_path_does_not_block_on_listing() {
     let expected = entries.clone();
     let mut app = App::new(Some("sample.7z".to_owned()));
     assert_eq!(app.entries, Vec::<sevenz_fm_core::Entry>::new());
-    app.lister = Arc::new(move |path| {
+    app.lister = Arc::new(move |path, _password| {
         assert_eq!(path, "sample.7z");
         let _ = gate.lock().unwrap().recv();
         Ok(expected.clone())
@@ -619,7 +620,7 @@ fn listing_runs_in_background_and_applies_entries_when_done() {
     let entries = sevenz_fm_core::parse_slt(FIXTURE);
     let expected = entries.clone();
     let mut app = App::from_entries(None, Vec::new());
-    app.lister = Arc::new(move |path| {
+    app.lister = Arc::new(move |path, _password| {
         assert_eq!(path, "sample.7z");
         let _ = gate.lock().unwrap().recv();
         Ok(expected.clone())
@@ -646,7 +647,7 @@ fn second_open_archive_while_listing_is_rejected_and_the_first_still_lands() {
     let entries = sevenz_fm_core::parse_slt(FIXTURE);
     let expected = entries.clone();
     let mut app = App::from_entries(None, Vec::new());
-    app.lister = Arc::new(move |path| {
+    app.lister = Arc::new(move |path, _password| {
         assert_eq!(path, "first.7z");
         let _ = gate.lock().unwrap().recv();
         Ok(expected.clone())
@@ -807,7 +808,7 @@ fn selection_made_while_an_extract_runs_survives_its_completion() {
 #[test]
 fn a_disconnected_listing_worker_surfaces_an_error() {
     let mut app = App::from_entries(None, Vec::new());
-    app.lister = Arc::new(|_path| panic!("listing worker died"));
+    app.lister = Arc::new(|_path, _password| panic!("listing worker died"));
     let mut harness = state_harness(app);
     harness.run();
     harness.state_mut().dispatch(Command::OpenArchive {
@@ -1003,7 +1004,8 @@ fn test_button_dispatches_request_test_and_shows_the_progress_dialog() {
         assert_eq!(
             op,
             Op::Test {
-                archive: "sample.7z".to_owned()
+                archive: "sample.7z".to_owned(),
+                password: None,
             }
         );
         control.emit_line("Testing archive: sample.7z".to_owned());
@@ -1106,7 +1108,14 @@ fn a_failed_test_lands_in_the_error_banner_and_closes_the_dialog() {
     );
     assert!(harness.state().status.is_none());
     assert!(harness.root().query_by_label("Progress").is_none());
-    harness.root().get_by_label_contains("password required");
+    assert!(harness.state().password_prompt.open);
+    assert!(
+        harness
+            .root()
+            .query_all_by_label_contains("password required")
+            .count()
+            >= 1
+    );
 }
 
 #[test]
@@ -1131,7 +1140,8 @@ fn second_test_while_one_runs_is_rejected_and_the_first_still_lands() {
         assert_eq!(
             op,
             Op::Test {
-                archive: "sample.7z".to_owned()
+                archive: "sample.7z".to_owned(),
+                password: None,
             }
         );
         control.emit_line("Testing archive: sample.7z".to_owned());
@@ -1900,4 +1910,282 @@ fn address_bar_navigation_errors_land_visibly() {
     wait_for(&mut harness, |app| app.error.is_some());
     harness.root().get_by_label_contains("error:");
     harness.root().get_by_label_contains("no such directory");
+}
+
+fn password_required_error() -> io::Error {
+    io::Error::other(
+        "password required: 7zz prompted for a password, which cannot be answered without a terminal",
+    )
+}
+
+fn wrong_password_error() -> io::Error {
+    io::Error::other(
+        "wrong password: ERROR: sample.7z : Cannot open encrypted archive. Wrong password?",
+    )
+}
+
+#[test]
+fn password_required_listing_opens_the_prompt_and_the_retry_lands() {
+    let seen = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+    let recorded = seen.clone();
+    let mut app = App::from_entries(None, Vec::new());
+    app.lister = Arc::new(move |_path, password| {
+        recorded.lock().unwrap().push(password.clone());
+        if password.is_none() {
+            Err(password_required_error())
+        } else {
+            Ok(sevenz_fm_core::parse_slt(FIXTURE))
+        }
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "enc.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    let window = harness.root().get_by_label("Enter password");
+    window.get_by_label_contains("password required");
+    window.get_by_label("OK");
+    window.get_by_label("Cancel");
+    harness.state_mut().password_prompt.password = "open-sesame".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| !app.entries.is_empty());
+    assert_eq!(
+        &*seen.lock().unwrap(),
+        &[None, Some("open-sesame".to_owned())]
+    );
+    assert!(!harness.state().password_prompt.open);
+    assert!(
+        harness.state().password_prompt.password.is_empty(),
+        "the prompt password must be cleared after dispatch"
+    );
+    assert!(harness.state().error.is_none());
+    harness.root().get_by_label("hello.txt");
+}
+
+#[test]
+fn password_required_extract_prompts_and_retries_with_the_password() {
+    let seen = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+    let recorded = seen.clone();
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = Arc::new(move |op, _control| {
+        let Op::Extract { password, .. } = op else {
+            panic!("unexpected op");
+        };
+        recorded.lock().unwrap().push(password.clone());
+        if password.is_none() {
+            Err(password_required_error())
+        } else {
+            Ok(OpOutcome::Completed)
+        }
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("Extract 1").click();
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    assert!(
+        harness
+            .state()
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("password required")
+    );
+    harness.state_mut().password_prompt.password = "secret".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+    assert_eq!(&*seen.lock().unwrap(), &[None, Some("secret".to_owned())]);
+    assert!(harness.state().password_prompt.password.is_empty());
+    assert!(
+        !harness
+            .state()
+            .status
+            .as_deref()
+            .unwrap()
+            .contains("secret"),
+        "the password never appears in status text"
+    );
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn a_wrong_password_reprompts_with_the_7zz_message() {
+    let seen = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+    let recorded = seen.clone();
+    let mut app = app();
+    app.op_runner = Arc::new(move |op, _control| {
+        let Op::Test { password, .. } = op else {
+            panic!("unexpected op");
+        };
+        recorded.lock().unwrap().push(password.clone());
+        match password.as_deref() {
+            None => Err(password_required_error()),
+            Some("wrong") => Err(wrong_password_error()),
+            Some(_) => Ok(OpOutcome::Completed),
+        }
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    harness.state_mut().password_prompt.password = "wrong".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| {
+        app.password_prompt.open && app.password_prompt.message.is_some()
+    });
+    let window = harness.root().get_by_label("Enter password");
+    window.get_by_label_contains("Wrong password?");
+    assert!(
+        harness.state().password_prompt.password.is_empty(),
+        "a re-prompt starts with an empty password field"
+    );
+    harness.state_mut().password_prompt.password = "right".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("tested OK")
+    });
+    assert_eq!(
+        &*seen.lock().unwrap(),
+        &[None, Some("wrong".to_owned()), Some("right".to_owned())]
+    );
+    assert!(!harness.state().password_prompt.open);
+}
+
+#[test]
+fn cancelling_the_password_prompt_does_not_retry_and_frees_the_slot() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let mut app = app();
+    app.op_runner = Arc::new(move |_op, _control| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Err(password_required_error())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    harness.root().get_by_label("Cancel").click();
+    harness.run();
+    assert!(!harness.state().password_prompt.open);
+    assert!(harness.state().error.is_none());
+    assert!(
+        harness.root().query_by_label("Enter password").is_none(),
+        "the prompt must be dismissed"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "cancel must not retry");
+    harness.state_mut().dispatch(Command::RequestTest);
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "the op slot is free again after cancel"
+    );
+}
+
+#[test]
+fn submitting_an_empty_password_keeps_the_prompt_open() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let mut app = app();
+    app.op_runner = Arc::new(move |_op, _control| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Err(password_required_error())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_test(&mut harness);
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    assert!(harness.state().password_prompt.open);
+    harness.root().get_by_label_contains("enter a password");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "empty submit must not retry"
+    );
+}
+
+#[test]
+fn a_successful_password_open_is_remembered_for_the_next_extract() {
+    let mut app = App::from_entries(None, Vec::new());
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    let seen = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+    let recorded = seen.clone();
+    app.lister = Arc::new(move |_path, password| {
+        recorded.lock().unwrap().push(password.clone());
+        if password.is_none() {
+            Err(password_required_error())
+        } else {
+            Ok(sevenz_fm_core::parse_slt(FIXTURE))
+        }
+    });
+    let op_seen = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+    let op_recorded = op_seen.clone();
+    app.op_runner = Arc::new(move |op, _control| {
+        let Op::Extract { password, .. } = op else {
+            panic!("unexpected op");
+        };
+        op_recorded.lock().unwrap().push(password);
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "enc.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    harness.state_mut().password_prompt.password = "secret".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| !app.entries.is_empty());
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("Extract 1").click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+    assert!(
+        !harness.state().password_prompt.open,
+        "the remembered password must not prompt again"
+    );
+    assert_eq!(&*op_seen.lock().unwrap(), &[Some("secret".to_owned())]);
+    assert_eq!(&*seen.lock().unwrap(), &[None, Some("secret".to_owned())]);
+}
+
+#[test]
+fn password_prompt_and_ops_debug_never_leak_the_password() {
+    let mut app = App::new(None);
+    app.password_prompt.open = true;
+    app.password_prompt.password = "hunter2".to_owned();
+    let prompt_debug = format!("{:?}", app.password_prompt);
+    assert!(!prompt_debug.contains("hunter2"), "{prompt_debug}");
+    assert!(prompt_debug.contains("<redacted>"), "{prompt_debug}");
+
+    let extract = Op::Extract {
+        archive: "a.7z".to_owned(),
+        paths: Vec::new(),
+        dest: "out".to_owned(),
+        password: Some("hunter2".to_owned()),
+    };
+    let extract_debug = format!("{extract:?}");
+    assert!(!extract_debug.contains("hunter2"), "{extract_debug}");
+    assert!(extract_debug.contains("<redacted>"), "{extract_debug}");
+
+    let test = Op::Test {
+        archive: "a.7z".to_owned(),
+        password: Some("hunter2".to_owned()),
+    };
+    let test_debug = format!("{test:?}");
+    assert!(!test_debug.contains("hunter2"), "{test_debug}");
+    assert!(test_debug.contains("<redacted>"), "{test_debug}");
 }

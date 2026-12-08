@@ -42,6 +42,8 @@ pub enum Command {
     },
     RequestCancel,
     RequestTest,
+    SubmitPassword,
+    CancelPassword,
     TogglePanels,
     FocusPanel {
         panel: usize,

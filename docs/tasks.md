@@ -65,7 +65,7 @@ DoD: kittest pins dual/single toggle, navigation into/out of directories, select
 
 ### R2: password prompt for encrypted archives
 
-Status: open. Blocks: T5, T7 (opening encrypted archives virtually and extracting them).
+Status: done (see roadmap Done for what landed). Blocks: none (T5 and T7 reuse the prompt).
 
 Hardening deliberately deferred password dialogs; the runner currently surfaces "password required" as an error. Build the prompt: a dialog shaped on the upstream 7zFM password dialog (read `CPP/7zip/UI/FileManager` password dialog source first, cite it), collected before the operation, passed through the existing argv channel with the documented exposure; retry-on-wrong-password per upstream behavior (7zz exit 2, "Wrong password?"); secrets never in Debug/logs/errors; redaction rules apply. Effects pinned with real 7zz (encrypted fixtures already exist in `process_errors.rs` patterns).
 
@@ -152,4 +152,5 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T3: shell layout — menu bar, icon toolbar, status bar (see roadmap Done for what landed)
 - T4: panel component — dual panels, filesystem browsing (see roadmap Done for what landed)
 - R1: effect-verify the add-dialog switches (see roadmap Done for what landed)
+- R2: password prompt for encrypted archives (see roadmap Done for what landed)
 - O1: pre-commit gate freshness marker (see roadmap Done for what landed)
