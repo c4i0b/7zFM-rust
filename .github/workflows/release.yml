@@ -4,7 +4,7 @@ name: release
 # notes (tools/release-notes.sh) and verified assets
 # (tools/publish-release.sh).
 #
-# MODULAR BY DESIGN: four jobs.
+# MODULAR BY DESIGN: five jobs.
 #   build         — the expensive part on Linux: the full `just check` gate,
 #                   then the Linux release binary. Publishes its outputs as
 #                   a run artifact. Never depends on GitHub release state.
@@ -12,6 +12,9 @@ name: release
 #                   publishes the Windows binary as a second artifact.
 #   linux-smoke   — runs the downloaded Linux artifact with `--smoke` against
 #                   real 7zz, with a bounded timeout; gates the release.
+#   windows-smoke — runs the downloaded Windows artifact under wine in a
+#                   container with `--smoke` against the official 7z.exe;
+#                   gates the release.
 #   release       — cheap: turns both artifacts into a PUBLISHED release and
 #                   re-verifies the shipped bytes. `gh run rerun --failed`
 #                   then recovers in minutes WITHOUT rebuilding. Idempotent:
@@ -153,6 +156,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
       asset: ${{ steps.resolve.outputs.asset }}
     env:
       PROJECT_DIRECT: "1"
@@ -215,9 +219,42 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  windows-smoke:
+    name: "run the packaged windows binary (--smoke, wine)"
+    needs: build-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      ASSET: ${{ needs.build-windows.outputs.asset }}
+      ARTIFACT: release-windows-${{ needs.build-windows.outputs.tag }}
+    steps:
+      - name: "checkout repo (installers and smoke tool)"
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+            Containerfile
+
+      - name: "setup just + 7zz"
+        run: bash tools/ci-setup.sh
+
+      - name: "download the windows artifact"
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: ${{ runner.temp }}/release-windows-smoke
+
+      - name: "run the shipped binary under wine with --smoke"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash tools/wine-smoke.sh "$RUNNER_TEMP/wine-smoke" "$RUNNER_TEMP/release-windows-smoke/$ASSET"
+
   release:
     name: "publish release from the artifacts"
-    needs: [build, build-windows, linux-smoke]
+    needs: [build, build-windows, linux-smoke, windows-smoke]
     if: ${{ inputs.dry_run != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

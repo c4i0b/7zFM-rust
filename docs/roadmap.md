@@ -46,6 +46,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - panel archive flows — Add and Extract from a panel's selection use the existing add dialog and a new upstream-shaped Extract dialog, pre-fill archive/destination names from the selection, and feed the same `start_extract_job`, op slot, progress, cancel and retry paths as the legacy archive view; "Store full paths" selects the centralized `x`/`e` builder with a real-7zz 26.06 effect pin, the legacy view and its flows stay unchanged, and the two models converge on one pipeline instead of duplicating it
 - language switch — one keyed table per language (EN source of truth, pt-BR, es, zh-CN, ru, de, fr) in `sevenz-fm-core::i18n`, with a completeness test that fails on any missing/incomplete key and no EN fallback for shipped locales; startup selects `LC_ALL`/`LC_MESSAGES`/`LANG` (unsupported or absent → EN) through an injection seam, Tools > Language overrides it for the session, and all GUI labels, dialogs, statuses and own errors go through the table; a CJK-capable embedded subset covers zh-CN without tofu (provenance in stack.md), while 7zz/OS output remains verbatim
 - Linux runtime smoke — `7zfm-rust --smoke` adds, lists, extracts and tests a real archive with 7zz in a unique temp dir, verifies the extracted bytes and prints one success line (any failure prints the error and exits non-zero); the CLI-layer test pins it, `release.yml` runs the downloaded Linux artifact under a bounded timeout before publishing, and the stripped release binary plus the verified 7zz run the same smoke inside the Debian trixie distrobox `7zfm-rust` with the GUI launch command recorded in development.md
+- Windows runtime acceptance — the same `--smoke` runs the shipped `.exe` under a pinned dedicated wine container against the official 7z.exe from the Containerfile-pinned release, with `WINEPATH` exercising PATH-based binary resolution, bounded timeouts and an exact stdout/exit assertion; `ci.yml` runs it on every PR/push against the uploaded Windows binary and `release.yml` gates publication on the packaged asset. GUI start under wine still fails in winit's drag-drop registration before egui/wgpu renders (evidence and follow-up T9c in tasks.md), so headless smoke remains the acceptance floor
 
 ## Hardening pass (blocking, before the planned items below)
 
@@ -53,9 +54,8 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Planned (in order, after hardening)
 
-1. Windows runtime acceptance — headless `--smoke` under wine in an ephemeral container against the shipped `.exe` and 7z.exe (tasks.md T9b), before the release
-2. split/link/edit/messages dialogs and settings pages (upstream-only, no task queued)
-3. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
+1. split/link/edit/messages dialogs and settings pages (upstream-only, no task queued)
+2. as-is release — features verified against what ships, accurate notes and both verified assets (tasks.md T10)
 
 ## Open owner decisions
 
