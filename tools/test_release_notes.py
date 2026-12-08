@@ -19,6 +19,17 @@ def git_sha() -> str:
                           check=True).stdout.strip()
 
 
+def containerfile_version() -> str:
+    text = (REPO / "Containerfile").read_text()
+    return re.search(r"^ARG SEVENZ_VERSION=(.+)$", text, re.M).group(1)
+
+
+def parity_counts() -> dict:
+    text = (REPO / "docs" / "parity.md").read_text()
+    counts = re.search(r"<!-- parity-counts: ([^>]+) -->", text).group(1)
+    return dict(item.split("=", 1) for item in counts.split("; "))
+
+
 def run_notes(tag: str, sha: str, asset: str, env: dict | None = None,
               extra: tuple[str, ...] = ()):
     full_env = {"PATH": "/usr/bin:/bin:/usr/local/bin"}
@@ -78,6 +89,34 @@ class ReleaseNotes(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError) as failure:
             run_notes("v0", "a" * 64, "asset", extra=("b" * 64,))
         self.assertIn("second asset needs both", failure.exception.stderr)
+
+    def test_notes_name_the_exact_7zz_version_from_the_containerfile(self):
+        version = containerfile_version()
+        out = run_notes("v0", "a" * 64, "asset")
+        self.assertIn(f"7zz {version}", out)
+        self.assertNotIn(f"7zz {version}", NOTES.read_text())
+
+    def test_notes_state_the_measured_parity_picture_from_parity_md(self):
+        counts = parity_counts()
+        out = run_notes("v0", "a" * 64, "asset")
+        self.assertIn(f"{counts['applicable']} applicable", out)
+        self.assertIn(f"{counts['effect-pinned']} effect-pinned", out)
+        self.assertIn(f"{counts['wired']} wired", out)
+        self.assertIn(f"{counts['intentional-diff']} intentional differences", out)
+        self.assertIn(f"{counts['gap']} gaps", out)
+        self.assertIn("upper bound", out)
+
+    def test_single_asset_notes_disclose_the_windows_gap(self):
+        out = run_notes("v0", "a" * 64, "linux-asset")
+        self.assertIn("Windows asset is not published", out)
+        dual = run_notes("v0", "a" * 64, "linux-asset",
+                         extra=("b" * 64, "windows-asset.exe"))
+        self.assertNotIn("Windows asset is not published", dual)
+
+    def test_notes_state_the_as_is_limitations(self):
+        out = run_notes("v0", "a" * 64, "asset")
+        self.assertIn("wine", out)
+        self.assertIn("core-only", out)
 
 
 if __name__ == "__main__":

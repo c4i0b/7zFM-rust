@@ -57,6 +57,33 @@ if [ -n "$asset2" ]; then
 EOF
 fi
 
+engine="$(sed -n 's/^ARG SEVENZ_VERSION=//p' "$REPO/Containerfile")"
+[ -n "$engine" ] || { echo "release-notes.sh: no 7zz version in Containerfile" >&2; exit 1; }
+counts="$(sed -n 's/^<!-- parity-counts: \(.*\) -->$/\1/p' "$REPO/docs/parity.md" | head -1)"
+[ -n "$counts" ] || { echo "release-notes.sh: no parity counts in docs/parity.md" >&2; exit 1; }
+count() {
+    printf '%s\n' "$counts" | tr ';' '\n' \
+        | sed -n "s/^ *$1=\([0-9][0-9]*\).*/\1/p"
+}
+
+cat <<EOF
+
+## Engine, parity and limitations
+
+The official engine is 7zz $engine, the version pinned in the Containerfile ARG. Every archive operation goes through it, with no archive logic reimplemented in Rust.
+
+Measured on the catalog denominator of $(count applicable) applicable upstream items (ip7z/7zip, 7zz $engine): $(count effect-pinned) effect-pinned, $(count wired) wired, $(count intentional-diff) intentional differences and $(count gap) gaps. Wired is an upper bound, not a behavioral pass. The evidence and citations live in \`docs/parity.md\` and \`docs/gaps.md\`.
+
+- GUI startup and rendering under wine are out of scope: the headless \`--smoke\` is the Windows acceptance floor, not GUI parity.
+- Benchmark, delete/rename in archive, hashing and format info are core-only APIs; their GUI call sites are not part of this wave.
+EOF
+
+if [ -z "$asset2" ]; then
+    cat <<EOF
+- Windows asset is not published in this release: the Windows UI test gate is still failing (tracked as T28). Only the verified Linux asset ships; a Windows asset is added only after its build and wine smoke pass.
+EOF
+fi
+
 cat <<EOF
 
 ## Install
