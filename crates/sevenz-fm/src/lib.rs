@@ -8,8 +8,10 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 mod command;
+mod panel;
 
 pub use command::{Command, DialogKind};
+pub use panel::{FsEntry, FsListerProvider, Panel, SortKey};
 
 pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
 pub const ICON_EXTRACT: &[u8] = include_bytes!("assets/extract2.rgba");
@@ -310,6 +312,7 @@ pub struct App {
     pub dialog_pending: Option<DialogKind>,
     pub dialogs: DialogsProvider,
     pub lister: ListerProvider,
+    pub fs_lister: FsListerProvider,
     pub op_runner: OpRunnerProvider,
     dialog_rx: Option<mpsc::Receiver<(DialogKind, Option<Vec<PathBuf>>)>>,
     list_rx: Option<mpsc::Receiver<io::Result<Vec<Entry>>>>,
@@ -319,12 +322,22 @@ pub struct App {
     dispatched: Option<Command>,
     ctx: Option<egui::Context>,
     pending_open: Option<String>,
+    pub panels: [panel::Panel; 2],
+    pub panel_count: usize,
+    pub focused_panel: usize,
     pub icons: Icons,
     pub icons_rendered: Vec<&'static str>,
 }
 
+fn start_folder() -> String {
+    std::env::current_dir()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "/".to_owned())
+}
+
 impl App {
     fn empty() -> Self {
+        let start = start_folder();
         Self {
             archive: None,
             entries: Vec::new(),
@@ -336,6 +349,7 @@ impl App {
             dialog_pending: None,
             dialogs: real_dialogs(),
             lister: real_lister(),
+            fs_lister: panel::real_fs_lister(),
             op_runner: real_op_runner(),
             dialog_rx: None,
             list_rx: None,
@@ -345,6 +359,9 @@ impl App {
             dispatched: None,
             ctx: None,
             pending_open: None,
+            panels: [panel::Panel::new(start.clone()), panel::Panel::new(start)],
+            panel_count: 2,
+            focused_panel: 0,
             icons: Icons::default(),
             icons_rendered: Vec::new(),
         }
@@ -397,6 +414,35 @@ impl App {
                 }
             }
             Command::RequestTest => self.request_test(),
+            Command::TogglePanels => {
+                self.panel_count = if self.panel_count == 2 { 1 } else { 2 };
+            }
+            Command::FocusPanel { panel } => self.focused_panel = panel,
+            Command::NavigatePanel { panel, path } => {
+                self.focused_panel = panel;
+                self.navigate_panel(panel, &path);
+            }
+            Command::SelectPanelRow {
+                panel,
+                name,
+                ctrl,
+                shift,
+            } => {
+                self.focused_panel = panel;
+                self.panels[panel].select_row(&name, ctrl, shift);
+            }
+            Command::SelectAllPanel { panel } => {
+                self.focused_panel = panel;
+                self.panels[panel].select_all();
+            }
+            Command::InvertPanelSelection { panel } => {
+                self.focused_panel = panel;
+                self.panels[panel].invert_selection();
+            }
+            Command::SortPanel { panel, key } => {
+                self.focused_panel = panel;
+                self.panels[panel].apply_sort(key);
+            }
         }
     }
 
@@ -418,6 +464,35 @@ impl App {
         std::thread::spawn(move || {
             let outcome = dialogs(kind);
             let _ = tx.send((kind, outcome));
+            notify(&ctx);
+        });
+    }
+
+    fn navigate_panel(&mut self, index: usize, path: &str) {
+        if self.panels[index].list_rx.is_some() {
+            self.error = Some("a listing is already running".to_owned());
+            return;
+        }
+        self.error = None;
+        self.begin_panel_listing(index, path);
+    }
+
+    fn begin_panel_listing(&mut self, index: usize, path: &str) {
+        let panel = &mut self.panels[index];
+        panel.path = path.to_owned();
+        panel.address_input = path.to_owned();
+        panel.selected.clear();
+        panel.entries.clear();
+        panel.anchor = None;
+        panel.focused_row = None;
+        let (tx, rx) = mpsc::channel();
+        panel.list_rx = Some(rx);
+        let lister = self.fs_lister.clone();
+        let ctx = self.ctx.clone();
+        let path = path.to_owned();
+        std::thread::spawn(move || {
+            let result = lister(path);
+            let _ = tx.send(result);
             notify(&ctx);
         });
     }
@@ -631,6 +706,92 @@ impl App {
                 self.entries.clear();
                 self.error = Some("listing worker died without reporting".to_owned());
                 self.idle_status();
+            }
+        }
+    }
+
+    fn drain_panel_listings(&mut self) {
+        for index in 0..2 {
+            let Some(rx) = &self.panels[index].list_rx else {
+                continue;
+            };
+            match rx.try_recv() {
+                Ok(Ok(entries)) => {
+                    let panel = &mut self.panels[index];
+                    panel.list_rx = None;
+                    panel.entries = entries;
+                    panel.listed_once = true;
+                }
+                Ok(Err(e)) => {
+                    let panel = &mut self.panels[index];
+                    panel.list_rx = None;
+                    panel.entries.clear();
+                    panel.listed_once = true;
+                    self.error = Some(e.to_string());
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    let panel = &mut self.panels[index];
+                    panel.list_rx = None;
+                    panel.entries.clear();
+                    panel.listed_once = true;
+                    self.error = Some("panel listing worker died without reporting".to_owned());
+                }
+            }
+        }
+    }
+
+    fn panel_key_command(&mut self, ctx: &egui::Context) -> Option<Command> {
+        if ctx.input(|i| {
+            i.key_pressed(egui::Key::F9)
+                && !i.modifiers.ctrl
+                && !i.modifiers.alt
+                && !i.modifiers.shift
+        }) {
+            Some(Command::TogglePanels)
+        } else if self.archive.is_some() {
+            None
+        } else {
+            let index = self.focused_panel;
+            let panel = &self.panels[index];
+            if ctx.input(|i| {
+                i.key_pressed(egui::Key::Enter)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                panel
+                    .focused_row
+                    .as_deref()
+                    .and_then(|name| {
+                        if name == panel::PARENT_NAME {
+                            panel::parent_path(&panel.path)
+                        } else {
+                            panel
+                                .entries
+                                .iter()
+                                .find(|e| e.name == name && e.is_dir)
+                                .map(|_| panel::child_path(&panel.path, name))
+                        }
+                    })
+                    .map(|path| Command::NavigatePanel { panel: index, path })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::Backspace)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                panel::parent_path(&panel.path)
+                    .map(|path| Command::NavigatePanel { panel: index, path })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::A)
+                    && i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::SelectAllPanel { panel: index })
+            } else {
+                None
             }
         }
     }
@@ -864,14 +1025,27 @@ impl App {
         self.open_dropped_archives(ui.ctx());
         self.drain_dialog();
         self.drain_listing();
+        self.drain_panel_listings();
         self.drain_extract_result();
         self.drain_add_result();
         self.drain_test_result();
+        for index in 0..2 {
+            if !self.panels[index].listed_once && self.panels[index].list_rx.is_none() {
+                let path = self.panels[index].path.clone();
+                self.begin_panel_listing(index, &path);
+            }
+        }
+        if !ui.ctx().egui_wants_keyboard_input()
+            && let Some(command) = self.panel_key_command(ui.ctx())
+        {
+            self.dispatch(command);
+        }
         if self.dialog_rx.is_some()
             || self.list_rx.is_some()
             || self.extract_op.is_some()
             || self.add_op.is_some()
             || self.test_op.is_some()
+            || self.panels.iter().any(|p| p.list_rx.is_some())
         {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
@@ -894,6 +1068,18 @@ impl App {
                     }
                     if ui.button("Test archive").clicked() {
                         command = Some(Command::RequestTest);
+                    }
+                });
+                egui::menu::MenuButton::new("Edit").ui(ui, |ui| {
+                    if ui.button("Select All").clicked() {
+                        command = Some(Command::SelectAllPanel {
+                            panel: self.focused_panel,
+                        });
+                    }
+                    if ui.button("Invert Selection").clicked() {
+                        command = Some(Command::InvertPanelSelection {
+                            panel: self.focused_panel,
+                        });
                     }
                 });
             });
@@ -951,13 +1137,22 @@ impl App {
         });
         egui::Panel::bottom("statusbar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.monospace(
-                    self.archive
-                        .as_deref()
-                        .unwrap_or("(none, pass a path as argument or drop one)"),
-                );
+                if self.archive.is_some() {
+                    ui.monospace(
+                        self.archive
+                            .as_deref()
+                            .unwrap_or("(none, pass a path as argument or drop one)"),
+                    );
+                } else {
+                    ui.monospace(&self.panels[self.focused_panel].path);
+                }
                 ui.separator();
-                ui.label(format!("{} object(s) selected", self.selected.len()));
+                let count = if self.archive.is_some() {
+                    self.selected.len()
+                } else {
+                    self.panels[self.focused_panel].selected.len()
+                };
+                ui.label(format!("{count} object(s) selected"));
                 if let Some(status) = &self.status {
                     ui.separator();
                     ui.label(status);
@@ -1010,37 +1205,70 @@ impl App {
             }
         });
         egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    egui::Grid::new("entries")
-                        .striped(true)
-                        .num_columns(3)
-                        .show(ui, |ui| {
-                            ui.strong("Name");
-                            ui.strong("Size");
-                            ui.strong("Modified");
-                            ui.end_row();
-                            let mut toggled: Option<String> = None;
-                            for entry in &self.entries {
-                                let selected = self.selected.contains(&entry.path);
-                                let response = ui.add(
-                                    egui::Button::selectable(selected, &entry.path)
-                                        .sense(egui::Sense::click_and_drag()),
-                                );
-                                if response.clicked() {
-                                    toggled = Some(entry.path.clone());
-                                }
-                                response.dnd_set_drag_payload(entry.path.clone());
-                                ui.label(entry.size.map(|s| s.to_string()).unwrap_or_default());
-                                ui.label(entry.modified.clone().unwrap_or_default());
+            if self.archive.is_some() {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        egui::Grid::new("entries")
+                            .striped(true)
+                            .num_columns(3)
+                            .show(ui, |ui| {
+                                ui.strong("Name");
+                                ui.strong("Size");
+                                ui.strong("Modified");
                                 ui.end_row();
-                            }
-                            if let Some(path) = toggled {
-                                self.dispatch(Command::ToggleSelection { path });
-                            }
-                        });
-                });
+                                let mut toggled: Option<String> = None;
+                                for entry in &self.entries {
+                                    let selected = self.selected.contains(&entry.path);
+                                    let response = ui.add(
+                                        egui::Button::selectable(selected, &entry.path)
+                                            .sense(egui::Sense::click_and_drag()),
+                                    );
+                                    if response.clicked() {
+                                        toggled = Some(entry.path.clone());
+                                    }
+                                    response.dnd_set_drag_payload(entry.path.clone());
+                                    ui.label(entry.size.map(|s| s.to_string()).unwrap_or_default());
+                                    ui.label(entry.modified.clone().unwrap_or_default());
+                                    ui.end_row();
+                                }
+                                if let Some(path) = toggled {
+                                    self.dispatch(Command::ToggleSelection { path });
+                                }
+                            });
+                    });
+            } else {
+                let mut commands = Vec::new();
+                if self.panel_count == 2 {
+                    let focused = self.focused_panel;
+                    let (left, right) = self.panels.split_at_mut(1);
+                    ui.columns(2, |columns| {
+                        panel::show(
+                            &mut columns[0],
+                            &mut left[0],
+                            0,
+                            focused == 0,
+                            &mut commands,
+                        );
+                        panel::show(
+                            &mut columns[1],
+                            &mut right[0],
+                            1,
+                            focused == 1,
+                            &mut commands,
+                        );
+                    });
+                } else {
+                    let index = self.focused_panel;
+                    let panel = &mut self.panels[index];
+                    ui.columns(1, |columns| {
+                        panel::show(&mut columns[0], panel, index, true, &mut commands);
+                    });
+                }
+                for command in commands {
+                    self.dispatch(command);
+                }
+            }
         });
     }
 }

@@ -1,6 +1,6 @@
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
-use sevenz_fm::{App, Command, DialogKind, Op, OpOutcome};
+use egui_kittest::kittest::{NodeT, Queryable};
+use sevenz_fm::{App, Command, DialogKind, FsEntry, Op, OpOutcome, SortKey};
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1166,7 +1166,8 @@ fn menu_bar_renders_the_file_menu_and_omits_menus_without_actions() {
     harness.run();
     let root = harness.root();
     root.get_by_label("File");
-    for dead in ["Edit", "View", "Favorites", "Tools", "Help"] {
+    root.get_by_label("Edit");
+    for dead in ["View", "Favorites", "Tools", "Help"] {
         assert!(
             root.query_by_label(dead).is_none(),
             "{dead} has no dispatchable command and must not be rendered"
@@ -1314,7 +1315,6 @@ fn no_dead_fkey_bindings_dispatch_any_command() {
         egui::Key::F5,
         egui::Key::F6,
         egui::Key::F7,
-        egui::Key::F9,
         egui::Key::Enter,
         egui::Key::Backspace,
     ] {
@@ -1324,6 +1324,580 @@ fn no_dead_fkey_bindings_dispatch_any_command() {
     }
     assert!(
         harness.state().last_command().is_none(),
-        "no accelerator may dispatch before its command exists"
+        "no accelerator without a command may dispatch in the archive view"
     );
+    harness.key_down(egui::Key::F9);
+    harness.key_up(egui::Key::F9);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::TogglePanels),
+        "F9 toggles the panels even while an archive is open"
+    );
+}
+
+fn fs_entry(name: &str, is_dir: bool, size: Option<u64>, modified: Option<u64>) -> FsEntry {
+    FsEntry {
+        name: name.to_owned(),
+        is_dir,
+        size,
+        modified,
+    }
+}
+
+fn root_entries() -> Vec<FsEntry> {
+    vec![
+        fs_entry("sub", true, None, Some(400)),
+        fs_entry("zdir", true, None, Some(100)),
+        fs_entry("alpha.txt", false, Some(100), Some(200)),
+        fs_entry("beta.txt", false, Some(50), Some(300)),
+        fs_entry("middle.txt", false, Some(75), Some(250)),
+    ]
+}
+
+fn sub_entries() -> Vec<FsEntry> {
+    vec![fs_entry("inner.txt", false, Some(10), Some(10))]
+}
+
+fn other_entries() -> Vec<FsEntry> {
+    vec![fs_entry("gamma.txt", false, Some(7), Some(7))]
+}
+
+fn fs_map() -> sevenz_fm::FsListerProvider {
+    Arc::new(|path: String| {
+        Ok(match path.as_str() {
+            "/fake/root" => root_entries(),
+            "/fake/root/sub" => sub_entries(),
+            "/fake/other" => other_entries(),
+            _ => panic!("unexpected listing path: {path}"),
+        })
+    })
+}
+
+fn panel_app() -> App {
+    let mut app = App::new(None);
+    app.fs_lister = fs_map();
+    app.panels[0].path = "/fake/root".to_owned();
+    app.panels[1].path = "/fake/other".to_owned();
+    app
+}
+
+fn single_panel(harness: &mut Harness<'static, App>) {
+    harness.state_mut().dispatch(Command::TogglePanels);
+    harness.run();
+}
+
+fn enter_dir(harness: &mut Harness<'static, App>, name: &str) {
+    harness.root().get_by_label(name).click();
+    harness.run();
+    harness.key_down(egui::Key::Enter);
+    harness.key_up(egui::Key::Enter);
+    harness.run();
+}
+
+#[test]
+fn panels_list_their_start_folders_asynchronously_and_render_rows() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let mut app = App::new(None);
+    app.fs_lister = Arc::new(move |path: String| {
+        let _ = gate.lock().unwrap().recv();
+        Ok(match path.as_str() {
+            "/fake/root" => root_entries(),
+            "/fake/other" => other_entries(),
+            _ => panic!("unexpected listing path: {path}"),
+        })
+    });
+    app.panels[0].path = "/fake/root".to_owned();
+    app.panels[1].path = "/fake/other".to_owned();
+    let mut harness = state_harness(app);
+    harness.run();
+    let root = harness.root();
+    root.get_by_label_contains("listing /fake/root");
+    root.get_by_label_contains("listing /fake/other");
+    assert!(harness.state().panels[0].entries.is_empty());
+    let _ = release.send(());
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        !app.panels[0].entries.is_empty() && !app.panels[1].entries.is_empty()
+    });
+    let root = harness.root();
+    assert_eq!(
+        root.query_all_by_label("/fake/root").count(),
+        2,
+        "the focused panel path appears in its header and the status bar"
+    );
+    root.get_by_label("/fake/other");
+    root.get_by_label("alpha.txt");
+    root.get_by_label("gamma.txt");
+    assert_eq!(
+        root.query_all_by_label("..").count(),
+        2,
+        "each panel shows the parent entry"
+    );
+}
+
+#[test]
+fn f9_toggles_between_dual_and_single_panel() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| {
+        !app.panels[0].entries.is_empty() && !app.panels[1].entries.is_empty()
+    });
+    assert_eq!(harness.state().panel_count, 2);
+    harness.root().get_by_label("gamma.txt");
+    harness.key_down(egui::Key::F9);
+    harness.key_up(egui::Key::F9);
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::TogglePanels));
+    assert_eq!(harness.state().panel_count, 1);
+    assert!(
+        harness.root().query_by_label("gamma.txt").is_none(),
+        "the unfocused panel is hidden in single-panel mode"
+    );
+    harness.root().get_by_label("alpha.txt");
+    harness.key_down(egui::Key::F9);
+    harness.key_up(egui::Key::F9);
+    harness.run();
+    assert_eq!(harness.state().panel_count, 2);
+    harness.root().get_by_label("gamma.txt");
+}
+
+#[test]
+fn enter_navigates_into_the_focused_directory_asynchronously() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let mut app = panel_app();
+    app.fs_lister = Arc::new(move |path: String| {
+        Ok(match path.as_str() {
+            "/fake/root" => root_entries(),
+            "/fake/root/sub" => {
+                let _ = gate.lock().unwrap().recv();
+                sub_entries()
+            }
+            "/fake/other" => other_entries(),
+            _ => panic!("unexpected listing path: {path}"),
+        })
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "sub");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root/sub".to_owned()
+        })
+    );
+    harness
+        .root()
+        .get_by_label_contains("listing /fake/root/sub");
+    assert!(harness.state().panels[0].entries.is_empty());
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        !app.panels[0].entries.is_empty() && app.panels[0].path == "/fake/root/sub"
+    });
+    harness.root().get_by_label("inner.txt");
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn backspace_navigates_to_the_parent_folder() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "sub");
+    wait_for(&mut harness, |app| app.panels[0].path == "/fake/root/sub");
+    harness.key_down(egui::Key::Backspace);
+    harness.key_up(egui::Key::Backspace);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root".to_owned()
+        })
+    );
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt");
+}
+
+#[test]
+fn the_parent_row_navigates_up_like_backspace() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "sub");
+    wait_for(&mut harness, |app| app.panels[0].path == "/fake/root/sub");
+    harness.root().get_by_label("..").click();
+    harness.run();
+    harness.key_down(egui::Key::Enter);
+    harness.key_up(egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root".to_owned()
+        })
+    );
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt");
+}
+
+#[test]
+fn second_navigation_while_a_panel_is_listing_is_rejected_and_the_first_lands() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let mut app = panel_app();
+    app.fs_lister = Arc::new(move |path: String| {
+        Ok(match path.as_str() {
+            "/fake/root" => root_entries(),
+            "/fake/root/sub" => {
+                let _ = gate.lock().unwrap().recv();
+                sub_entries()
+            }
+            "/fake/other" => other_entries(),
+            _ => panic!("unexpected listing path: {path}"),
+        })
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "sub");
+    assert!(harness.state().panels[0].list_rx.is_some());
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: "/fake/other".to_owned(),
+    });
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("a listing is already running");
+    assert_eq!(harness.state().panels[0].path, "/fake/root/sub");
+    let _ = release.send(());
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("inner.txt");
+}
+
+#[test]
+fn clicking_a_row_selects_it_alone_and_sets_the_anchor() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectPanelRow {
+            panel: 0,
+            name: "alpha.txt".to_owned(),
+            ctrl: false,
+            shift: false,
+        })
+    );
+    assert_eq!(
+        harness.state().panels[0]
+            .selected
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["alpha.txt".to_owned()]
+    );
+    harness.root().get_by_label("beta.txt").click();
+    harness.run();
+    assert_eq!(
+        harness.state().panels[0]
+            .selected
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["beta.txt".to_owned()]
+    );
+    harness.root().get_by_label("1 object(s) selected");
+}
+
+#[test]
+fn ctrl_click_toggles_a_row_without_losing_the_rest() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label("beta.txt")
+        .click_modifiers(egui::Modifiers::CTRL);
+    harness.run();
+    assert_eq!(
+        harness.state().panels[0]
+            .selected
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["alpha.txt".to_owned(), "beta.txt".to_owned()]
+    );
+    harness
+        .root()
+        .get_by_label("beta.txt")
+        .click_modifiers(egui::Modifiers::CTRL);
+    harness.run();
+    assert_eq!(
+        harness.state().panels[0]
+            .selected
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["alpha.txt".to_owned()]
+    );
+}
+
+#[test]
+fn shift_click_selects_exactly_the_range_from_the_anchor() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label("middle.txt")
+        .click_modifiers(egui::Modifiers::SHIFT);
+    harness.run();
+    assert_eq!(
+        harness.state().panels[0]
+            .selected
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![
+            "alpha.txt".to_owned(),
+            "beta.txt".to_owned(),
+            "middle.txt".to_owned()
+        ]
+    );
+    harness
+        .root()
+        .get_by_label("sub")
+        .click_modifiers(egui::Modifiers::SHIFT);
+    harness.run();
+    assert_eq!(
+        harness.state().panels[0]
+            .selected
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["alpha.txt".to_owned(), "sub".to_owned(), "zdir".to_owned()]
+    );
+    assert!(
+        !harness.state().panels[0].selected.contains(".."),
+        "the parent entry is never selected"
+    );
+}
+
+#[test]
+fn ctrl_a_selects_all_rows_except_the_parent() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::A);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectAllPanel { panel: 0 })
+    );
+    assert_eq!(
+        harness.state().panels[0]
+            .selected
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![
+            "alpha.txt".to_owned(),
+            "beta.txt".to_owned(),
+            "middle.txt".to_owned(),
+            "sub".to_owned(),
+            "zdir".to_owned()
+        ]
+    );
+    harness.root().get_by_label("5 object(s) selected");
+}
+
+#[test]
+fn edit_menu_invert_selection_flips_the_selection() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt").click();
+    harness.run();
+    harness.root().get_by_label("Edit").click();
+    harness.run();
+    harness.root().get_by_label("Invert Selection").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::InvertPanelSelection { panel: 0 })
+    );
+    assert_eq!(
+        harness.state().panels[0]
+            .selected
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![
+            "beta.txt".to_owned(),
+            "middle.txt".to_owned(),
+            "sub".to_owned(),
+            "zdir".to_owned()
+        ]
+    );
+}
+
+#[test]
+fn edit_menu_select_all_selects_the_focused_panel() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("gamma.txt").click();
+    harness.run();
+    assert_eq!(harness.state().focused_panel, 1);
+    harness.root().get_by_label("Edit").click();
+    harness.run();
+    harness.root().get_by_label("Select All").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectAllPanel { panel: 1 })
+    );
+    assert_eq!(
+        harness.state().panels[1]
+            .selected
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["gamma.txt".to_owned()]
+    );
+}
+
+fn row_y(harness: &Harness<'static, App>, label: &str) -> f32 {
+    let node = harness.root().get_by_label(label);
+    node.accesskit_node()
+        .raw_bounds()
+        .expect("row must have bounds")
+        .y0 as f32
+}
+
+#[test]
+fn sorting_by_column_header_reorders_rows_and_keeps_the_parent_first() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    assert!(row_y(&harness, "..") < row_y(&harness, "sub"));
+    assert!(row_y(&harness, "sub") < row_y(&harness, "zdir"));
+    assert!(row_y(&harness, "zdir") < row_y(&harness, "alpha.txt"));
+    assert!(row_y(&harness, "alpha.txt") < row_y(&harness, "beta.txt"));
+    harness.root().get_by_label("Size").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SortPanel {
+            panel: 0,
+            key: SortKey::Size
+        })
+    );
+    assert!(row_y(&harness, "alpha.txt") < row_y(&harness, "middle.txt"));
+    assert!(row_y(&harness, "middle.txt") < row_y(&harness, "beta.txt"));
+    assert!(row_y(&harness, "..") < row_y(&harness, "zdir"));
+    assert!(row_y(&harness, "zdir") < row_y(&harness, "sub"));
+    harness.root().get_by_label("Size").click();
+    harness.run();
+    assert!(row_y(&harness, "beta.txt") < row_y(&harness, "middle.txt"));
+    assert!(row_y(&harness, "middle.txt") < row_y(&harness, "alpha.txt"));
+    harness.root().get_by_label("Modified").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SortPanel {
+            panel: 0,
+            key: SortKey::Modified
+        })
+    );
+    assert!(row_y(&harness, "beta.txt") < row_y(&harness, "middle.txt"));
+    assert!(row_y(&harness, "middle.txt") < row_y(&harness, "alpha.txt"));
+    harness.root().get_by_label("Name").click();
+    harness.run();
+    assert!(row_y(&harness, "alpha.txt") < row_y(&harness, "beta.txt"));
+    assert!(row_y(&harness, "beta.txt") < row_y(&harness, "middle.txt"));
+    assert!(row_y(&harness, "..") < row_y(&harness, "sub"));
+}
+
+#[test]
+fn clicking_a_panel_row_makes_it_the_status_bar_selection_target() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| {
+        !app.panels[0].entries.is_empty() && !app.panels[1].entries.is_empty()
+    });
+    harness.root().get_by_label("0 object(s) selected");
+    harness.root().get_by_label("gamma.txt").click();
+    harness.run();
+    assert_eq!(harness.state().focused_panel, 1);
+    assert!(harness.state().panels[0].selected.is_empty());
+    harness.root().get_by_label("1 object(s) selected");
+    assert_eq!(
+        harness.root().query_all_by_label("/fake/other").count(),
+        2,
+        "the focused panel path appears in its header and the status bar"
+    );
+}
+
+#[test]
+fn typing_a_path_in_the_address_bar_navigates_asynchronously() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    harness.state_mut().panels[0].address_input = "/fake/root/sub".to_owned();
+    harness.run();
+    harness.root().get_by_label("Go").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/root/sub".to_owned()
+        })
+    );
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("inner.txt");
+}
+
+#[test]
+fn address_bar_navigation_errors_land_visibly() {
+    let mut app = panel_app();
+    app.fs_lister = Arc::new(|path: String| {
+        if path == "/fake/missing" {
+            Err(io::Error::other("no such directory"))
+        } else {
+            Ok(match path.as_str() {
+                "/fake/root" => root_entries(),
+                "/fake/other" => other_entries(),
+                _ => panic!("unexpected listing path: {path}"),
+            })
+        }
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: "/fake/missing".to_owned(),
+    });
+    wait_for(&mut harness, |app| app.error.is_some());
+    harness.root().get_by_label_contains("error:");
+    harness.root().get_by_label_contains("no such directory");
 }

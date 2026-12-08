@@ -49,7 +49,7 @@ DoD: kittest pins menu/toolbar rendering, icon presence, each implemented action
 
 ### T4: panel component — dual panels, filesystem browsing
 
-Status: open. Blocks: T5, T6.
+Status: done (see roadmap Done for what landed). Blocks: T5, T6.
 
 The panel: tree + list view, browses the real filesystem (Path/Dir listing), F9 toggles dual/single panel, selection (single, range, invert, select-all per upstream), sort by name/size/date (upstream sort modes), address bar per panel, panel focus. Non-blocking (listing a big directory never runs in render — extend the worker architecture; the filesystem read is a worker like the 7zz listing). Read upstream `Panel.cpp`/`Panel.h` and `App.cpp` for behavior.
 
@@ -134,4 +134,5 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T1: progress and cancel UI (see roadmap Done for what landed)
 - T2: test operation UI (see roadmap Done for what landed)
 - T3: shell layout — menu bar, icon toolbar, status bar (see roadmap Done for what landed)
+- T4: panel component — dual panels, filesystem browsing (see roadmap Done for what landed)
 - R1: effect-verify the add-dialog switches (see roadmap Done for what landed)
