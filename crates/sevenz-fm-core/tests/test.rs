@@ -49,22 +49,33 @@ fn streamed_list_yields_lines_until_closed() {
 }
 
 #[test]
-fn cancel_terminates_a_blocked_7zz_deterministically() {
+fn cancel_terminates_a_running_7zz_deterministically() {
     let root = std::env::temp_dir().join("sevenz-fm-cancel-test");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create root");
-    let out = root.join("blocked.gz");
+    let input = root.join("slow.bin");
+    let mut data = vec![0u8; 64 * 1024 * 1024];
+    let mut state = 0x2545_f491_4f6c_dd1du64;
+    for byte in &mut data {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        *byte = state as u8;
+    }
+    std::fs::write(&input, &data).expect("write slow input");
+    let out = root.join("slow.7z");
     let args = vec![
         "a".to_owned(),
-        "-tgzip".to_owned(),
-        "-si".to_owned(),
+        "-t7z".to_owned(),
+        "-mx9".to_owned(),
         out.display().to_string(),
+        input.display().to_string(),
     ];
-    let mut stream = sevenz_stream(&args).expect("spawn 7zz a -si");
+    let mut stream = sevenz_stream(&args).expect("spawn slow 7zz a");
     sleep(Duration::from_millis(300));
     assert!(
         !matches!(stream.try_recv(), Some(StreamItem::Closed)),
-        "7zz must still be running, blocked on stdin, before cancel"
+        "7zz must still be compressing before cancel"
     );
     let status = stream.cancel().expect("cancel 7zz");
     assert!(!status.success(), "killed 7zz must not report success");

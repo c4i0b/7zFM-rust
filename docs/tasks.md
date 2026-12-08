@@ -91,7 +91,7 @@ DoD: real-7zz-backed tests (through the seams) pin: archive mounts and lists, su
 
 ### R3: overwrite dialog for extraction
 
-Status: open. Blocks: T7 (extract dialog must resolve destination conflicts).
+Status: done (see roadmap Done for what landed). Blocks: T7 (extract dialog must resolve destination conflicts).
 
 Hardening deferred overwrite dialogs; the runner surfaces "destination file already exists". Build the upstream Overwrite dialog decision set (read the upstream dialog source first, cite it), mapped to what 7zz actually supports non-interactively: verify the `-ao` switch semantics against real 7zz 26.06 with effect tests (a<mode> overwrite behavior — never guess), pass the chosen mode through the centralized command builders. Effect-pinned: yes/no/always/skip/auto-rename as 7zz really behaves for each.
 
@@ -156,4 +156,5 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T4b: panel tree pane (see roadmap Done for what landed)
 - R1: effect-verify the add-dialog switches (see roadmap Done for what landed)
 - R2: password prompt for encrypted archives (see roadmap Done for what landed)
+- R3: overwrite dialog for extraction (see roadmap Done for what landed)
 - O1: pre-commit gate freshness marker (see roadmap Done for what landed)

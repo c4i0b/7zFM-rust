@@ -1,5 +1,5 @@
 use eframe::egui;
-use sevenz_fm_core::{AddOptions, Entry, Format, Level, Method, UpdateMode};
+use sevenz_fm_core::{AddOptions, Entry, Format, Level, Method, OverwriteMode, UpdateMode};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::io;
@@ -48,6 +48,7 @@ pub enum Op {
         paths: Vec<String>,
         dest: String,
         password: Option<String>,
+        overwrite: Option<OverwriteMode>,
     },
     Add(AddOptions),
     Test {
@@ -64,12 +65,14 @@ impl fmt::Debug for Op {
                 paths,
                 dest,
                 password,
+                overwrite,
             } => f
                 .debug_struct("Extract")
                 .field("archive", archive)
                 .field("paths", paths)
                 .field("dest", dest)
                 .field("password", &password.as_ref().map(|_| "<redacted>"))
+                .field("overwrite", overwrite)
                 .finish(),
             Op::Add(options) => f.debug_tuple("Add").field(options).finish(),
             Op::Test { archive, password } => f
@@ -150,11 +153,13 @@ fn real_op_runner() -> OpRunnerProvider {
                 paths,
                 dest,
                 password,
-            } => sevenz_fm_core::extract_command_with_password(
+                overwrite,
+            } => sevenz_fm_core::extract_command_with_password_and_overwrite(
                 Path::new(archive),
                 paths,
                 Path::new(dest),
                 password.as_deref(),
+                *overwrite,
             ),
             Op::Add(options) => sevenz_fm_core::add_command(options),
             Op::Test { archive, password } => {
@@ -232,6 +237,43 @@ impl fmt::Debug for PasswordPrompt {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct ExtractRetry {
+    archive: String,
+    paths: Vec<String>,
+    dest: String,
+    password: Option<String>,
+}
+
+impl fmt::Debug for ExtractRetry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExtractRetry")
+            .field("archive", &self.archive)
+            .field("paths", &self.paths)
+            .field("dest", &self.dest)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct OverwritePrompt {
+    pub open: bool,
+    pub archive: String,
+    pub message: Option<String>,
+    retry: Option<ExtractRetry>,
+}
+
+impl fmt::Debug for OverwritePrompt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OverwritePrompt")
+            .field("open", &self.open)
+            .field("archive", &self.archive)
+            .field("message", &self.message)
+            .finish()
+    }
+}
+
 struct RunningOp {
     description: String,
     lines: Vec<String>,
@@ -240,12 +282,14 @@ struct RunningOp {
     cancel_tx: mpsc::Sender<()>,
     retry: Option<PasswordRetry>,
     remember: Option<(String, String)>,
+    extract_retry: Option<ExtractRetry>,
 }
 
 type FinishedOp = (
     io::Result<OpOutcome>,
     Option<PasswordRetry>,
     Option<(String, String)>,
+    Option<ExtractRetry>,
 );
 
 impl RunningOp {
@@ -402,6 +446,7 @@ pub struct App {
     pub status: Option<String>,
     pub add: AddDialog,
     pub password_prompt: PasswordPrompt,
+    pub overwrite_prompt: OverwritePrompt,
     pub dialog_pending: Option<DialogKind>,
     pub dialogs: DialogsProvider,
     pub lister: ListerProvider,
@@ -442,6 +487,7 @@ impl App {
             status: None,
             add: AddDialog::default(),
             password_prompt: PasswordPrompt::default(),
+            overwrite_prompt: OverwritePrompt::default(),
             dialog_pending: None,
             dialogs: real_dialogs(),
             lister: real_lister(),
@@ -514,6 +560,8 @@ impl App {
             Command::RequestTest => self.request_test(),
             Command::SubmitPassword => self.submit_password(),
             Command::CancelPassword => self.cancel_password(),
+            Command::SubmitOverwrite { mode } => self.submit_overwrite(mode),
+            Command::CancelOverwrite => self.cancel_overwrite(),
             Command::TogglePanels => {
                 self.panel_count = if self.panel_count == 2 { 1 } else { 2 };
             }
@@ -683,6 +731,7 @@ impl App {
             cancel_tx,
             retry,
             remember,
+            extract_retry: None,
         }
     }
 
@@ -705,7 +754,7 @@ impl App {
         }
         let dest = self.dest.clone();
         let password = self.password_for(&archive);
-        self.start_extract(archive, paths, dest, password, false);
+        self.start_extract(archive, paths, dest, password, None, false);
     }
 
     fn start_extract(
@@ -714,6 +763,7 @@ impl App {
         paths: Vec<String>,
         dest: String,
         password: Option<String>,
+        overwrite: Option<OverwriteMode>,
         remember_password: bool,
     ) {
         let count = paths.len();
@@ -725,6 +775,12 @@ impl App {
             paths: paths.clone(),
             dest: dest.clone(),
         };
+        let extract_retry = ExtractRetry {
+            archive: archive.clone(),
+            paths: paths.clone(),
+            dest: dest.clone(),
+            password: password.clone(),
+        };
         let remember = if remember_password {
             password.clone().map(|password| (archive.clone(), password))
         } else {
@@ -735,14 +791,17 @@ impl App {
             paths,
             dest,
             password,
+            overwrite,
         };
-        self.extract_op = Some(self.spawn_op(
+        let mut running = self.spawn_op(
             op,
             status,
             "extract worker died without reporting",
             Some(retry),
             remember,
-        ));
+        );
+        running.extract_retry = Some(extract_retry);
+        self.extract_op = Some(running);
     }
 
     fn request_add(&mut self) {
@@ -872,13 +931,52 @@ impl App {
                 archive,
                 paths,
                 dest,
-            } => self.start_extract(archive, paths, dest, Some(password), true),
+            } => self.start_extract(archive, paths, dest, Some(password), None, true),
             PasswordRetry::Test { archive } => self.start_test(archive, Some(password), true),
         }
     }
 
     fn cancel_password(&mut self) {
         self.password_prompt = PasswordPrompt::default();
+        self.error = None;
+        self.idle_status();
+    }
+
+    fn offer_overwrite_prompt(&mut self, message: &str, retry: Option<ExtractRetry>) -> bool {
+        let Some(retry) = retry else {
+            return false;
+        };
+        if !sevenz_fm_core::is_overwrite_error(message) {
+            return false;
+        }
+        self.overwrite_prompt = OverwritePrompt {
+            open: true,
+            archive: retry.archive.clone(),
+            message: Some(message.to_owned()),
+            retry: Some(retry),
+        };
+        true
+    }
+
+    fn submit_overwrite(&mut self, mode: OverwriteMode) {
+        let Some(retry) = self.overwrite_prompt.retry.take() else {
+            return;
+        };
+        self.overwrite_prompt.open = false;
+        self.overwrite_prompt.message = None;
+        self.error = None;
+        self.start_extract(
+            retry.archive,
+            retry.paths,
+            retry.dest,
+            retry.password,
+            Some(mode),
+            false,
+        );
+    }
+
+    fn cancel_overwrite(&mut self) {
+        self.overwrite_prompt = OverwritePrompt::default();
         self.error = None;
         self.idle_status();
     }
@@ -1116,6 +1214,7 @@ impl App {
         done_status: &str,
         retry: Option<PasswordRetry>,
         remember: Option<(String, String)>,
+        extract_retry: Option<ExtractRetry>,
     ) {
         match result {
             Ok(OpOutcome::Completed) => {
@@ -1128,7 +1227,9 @@ impl App {
             }
             Err(e) => {
                 let message = e.to_string();
-                self.offer_password_prompt(&message, retry);
+                if !self.offer_password_prompt(&message, retry) {
+                    self.offer_overwrite_prompt(&message, extract_retry);
+                }
                 self.error = Some(message);
                 self.idle_status();
             }
@@ -1138,24 +1239,31 @@ impl App {
     fn take_finished(slot: &mut Option<RunningOp>) -> Option<FinishedOp> {
         let result = slot.as_mut().map(RunningOp::pump)??;
         let running = slot.take()?;
-        Some((result, running.retry, running.remember))
+        Some((
+            result,
+            running.retry,
+            running.remember,
+            running.extract_retry,
+        ))
     }
 
     fn drain_extract_result(&mut self) {
-        if let Some((result, retry, remember)) = Self::take_finished(&mut self.extract_op) {
-            self.finish_op(result, "extracted", retry, remember);
+        if let Some((result, retry, remember, extract_retry)) =
+            Self::take_finished(&mut self.extract_op)
+        {
+            self.finish_op(result, "extracted", retry, remember, extract_retry);
         }
     }
 
     fn drain_add_result(&mut self) {
-        if let Some((result, retry, remember)) = Self::take_finished(&mut self.add_op) {
-            self.finish_op(result, "added", retry, remember);
+        if let Some((result, retry, remember, _)) = Self::take_finished(&mut self.add_op) {
+            self.finish_op(result, "added", retry, remember, None);
         }
     }
 
     fn drain_test_result(&mut self) {
-        if let Some((result, retry, remember)) = Self::take_finished(&mut self.test_op) {
-            self.finish_op(result, "tested OK", retry, remember);
+        if let Some((result, retry, remember, _)) = Self::take_finished(&mut self.test_op) {
+            self.finish_op(result, "tested OK", retry, remember, None);
         }
     }
 
@@ -1227,6 +1335,53 @@ impl App {
         }
         if cancel {
             self.dispatch(Command::CancelPassword);
+        }
+    }
+
+    fn render_overwrite_prompt(&mut self, ctx: &egui::Context) {
+        if !self.overwrite_prompt.open {
+            return;
+        }
+        let mut submit = None;
+        let mut cancel = false;
+        let message = self.overwrite_prompt.message.clone();
+        egui::Window::new("Confirm File Replace")
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.strong("Destination folder already contains processed file.");
+                ui.label("Would you like to replace the existing file with this one?");
+                if let Some(message) = &message {
+                    ui.colored_label(egui::Color32::RED, message);
+                }
+                ui.weak("7zz applies the choice to the whole extraction.");
+                ui.horizontal(|ui| {
+                    if ui.button("Yes").clicked() {
+                        submit = Some(OverwriteMode::Overwrite);
+                    }
+                    if ui.button("Yes to All").clicked() {
+                        submit = Some(OverwriteMode::Overwrite);
+                    }
+                    if ui.button("Auto Rename").clicked() {
+                        submit = Some(OverwriteMode::RenameNew);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("No").clicked() {
+                        submit = Some(OverwriteMode::Skip);
+                    }
+                    if ui.button("No to All").clicked() {
+                        submit = Some(OverwriteMode::Skip);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if let Some(mode) = submit {
+            self.dispatch(Command::SubmitOverwrite { mode });
+        }
+        if cancel {
+            self.dispatch(Command::CancelOverwrite);
         }
     }
 
@@ -1422,6 +1577,7 @@ impl App {
         }
         self.render_progress(ui.ctx());
         self.render_password_prompt(ui.ctx());
+        self.render_overwrite_prompt(ui.ctx());
         self.icons_rendered.clear();
         egui::Panel::top("menubar").show(ui, |ui| {
             let mut command: Option<Command> = None;

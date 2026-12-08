@@ -1,6 +1,7 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{App, Command, DialogKind, FsEntry, Op, OpOutcome, SortKey};
+use sevenz_fm_core::OverwriteMode;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -989,6 +990,10 @@ fn error_completion_shows_the_error_banner_and_closes_the_dialog() {
     );
     assert!(harness.state().status.is_none());
     assert!(harness.root().query_by_label("Progress").is_none());
+    assert!(
+        !harness.state().overwrite_prompt.open,
+        "unrelated errors must not offer the overwrite dialog"
+    );
     harness.root().get_by_label_contains("7zz exited with 2");
 }
 
@@ -2472,6 +2477,7 @@ fn password_prompt_and_ops_debug_never_leak_the_password() {
         paths: Vec::new(),
         dest: "out".to_owned(),
         password: Some("hunter2".to_owned()),
+        overwrite: None,
     };
     let extract_debug = format!("{extract:?}");
     assert!(!extract_debug.contains("hunter2"), "{extract_debug}");
@@ -2484,4 +2490,200 @@ fn password_prompt_and_ops_debug_never_leak_the_password() {
     let test_debug = format!("{test:?}");
     assert!(!test_debug.contains("hunter2"), "{test_debug}");
     assert!(test_debug.contains("<redacted>"), "{test_debug}");
+}
+
+fn destination_exists_error() -> io::Error {
+    io::Error::other(
+        "destination file already exists: 7zz asked whether to overwrite, which cannot be answered without a terminal",
+    )
+}
+
+#[test]
+fn a_destination_conflict_opens_the_overwrite_dialog_with_the_upstream_choices() {
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = Arc::new(|_op, _control| Err(destination_exists_error()));
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for(&mut harness, |app| app.overwrite_prompt.open);
+    assert_eq!(
+        harness.state().error.as_deref(),
+        Some(
+            "destination file already exists: 7zz asked whether to overwrite, which cannot be answered without a terminal"
+        )
+    );
+    assert!(!harness.state().password_prompt.open);
+    assert!(harness.root().query_by_label("Progress").is_none());
+    let window = harness.root().get_by_label("Confirm File Replace");
+    window.get_by_label_contains("Destination folder already contains processed file.");
+    window.get_by_label_contains("Would you like to replace the existing file");
+    window.get_by_label_contains("destination file already exists");
+    for label in [
+        "Yes",
+        "Yes to All",
+        "Auto Rename",
+        "No",
+        "No to All",
+        "Cancel",
+    ] {
+        window.get_by_label(label);
+    }
+}
+
+#[test]
+fn each_overwrite_choice_retries_with_its_verified_mode() {
+    let cases = [
+        ("Yes", OverwriteMode::Overwrite),
+        ("Yes to All", OverwriteMode::Overwrite),
+        ("Auto Rename", OverwriteMode::RenameNew),
+        ("No", OverwriteMode::Skip),
+        ("No to All", OverwriteMode::Skip),
+    ];
+    for (label, expected) in cases {
+        let seen = Arc::new(Mutex::new(Vec::<Option<OverwriteMode>>::new()));
+        let recorded = seen.clone();
+        let mut app = app();
+        app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+        app.op_runner = Arc::new(move |op, _control| {
+            let Op::Extract { overwrite, .. } = op else {
+                panic!("unexpected op");
+            };
+            recorded.lock().unwrap().push(overwrite);
+            if overwrite.is_none() {
+                Err(destination_exists_error())
+            } else {
+                Ok(OpOutcome::Completed)
+            }
+        });
+        let mut harness = state_harness(app);
+        harness.run();
+        start_extract(&mut harness);
+        wait_for(&mut harness, |app| app.overwrite_prompt.open);
+        harness.root().get_by_label(label).click();
+        wait_for(&mut harness, |app| {
+            app.status.as_deref() == Some("extracted")
+        });
+        assert_eq!(&*seen.lock().unwrap(), &[None, Some(expected)], "{label}");
+        assert!(
+            !harness.state().overwrite_prompt.open,
+            "{label} must dismiss the dialog"
+        );
+        assert!(harness.state().error.is_none(), "{label}");
+        assert_eq!(
+            harness.state().last_command(),
+            Some(&Command::SubmitOverwrite { mode: expected }),
+            "{label}"
+        );
+        assert!(
+            harness
+                .root()
+                .query_by_label("Confirm File Replace")
+                .is_none(),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn cancelling_the_overwrite_prompt_does_not_retry_and_frees_the_slot() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = Arc::new(move |_op, _control| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Err(destination_exists_error())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for(&mut harness, |app| app.overwrite_prompt.open);
+    harness.root().get_by_label("Cancel").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::CancelOverwrite)
+    );
+    assert!(!harness.state().overwrite_prompt.open);
+    assert!(harness.state().error.is_none());
+    assert!(
+        harness
+            .root()
+            .query_by_label("Confirm File Replace")
+            .is_none(),
+        "the dialog must be dismissed"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "cancel must not retry");
+    harness.state_mut().dispatch(Command::RequestExtract {
+        paths: vec!["hello.txt".to_owned()],
+    });
+    wait_for(&mut harness, |app| app.overwrite_prompt.open);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "the op slot is free again after cancel"
+    );
+}
+
+#[test]
+fn an_overwrite_retry_keeps_the_password_and_never_shows_it() {
+    let seen = Arc::new(Mutex::new(
+        Vec::<(Option<String>, Option<OverwriteMode>)>::new(),
+    ));
+    let recorded = seen.clone();
+    let mut app = App::from_entries(None, Vec::new());
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.lister = Arc::new(|_path, password| {
+        if password.is_none() {
+            Err(password_required_error())
+        } else {
+            Ok(sevenz_fm_core::parse_slt(FIXTURE))
+        }
+    });
+    app.op_runner = Arc::new(move |op, _control| {
+        let Op::Extract {
+            password,
+            overwrite,
+            ..
+        } = op
+        else {
+            panic!("unexpected op");
+        };
+        recorded.lock().unwrap().push((password, overwrite));
+        if overwrite.is_none() {
+            Err(destination_exists_error())
+        } else {
+            Ok(OpOutcome::Completed)
+        }
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "enc.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    harness.state_mut().password_prompt.password = "secret".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| !app.entries.is_empty());
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("Extract 1").click();
+    wait_for(&mut harness, |app| app.overwrite_prompt.open);
+    harness.root().get_by_label("Auto Rename").click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+    assert_eq!(
+        &*seen.lock().unwrap(),
+        &[
+            (Some("secret".to_owned()), None),
+            (Some("secret".to_owned()), Some(OverwriteMode::RenameNew)),
+        ]
+    );
+    let status = harness.state().status.clone().unwrap_or_default();
+    assert!(!status.contains("secret"), "{status}");
+    let error = harness.state().error.clone().unwrap_or_default();
+    assert!(!error.contains("secret"), "{error}");
 }

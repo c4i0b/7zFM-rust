@@ -52,7 +52,21 @@ Implemented and pinned at the UI and core layers: opening, extracting and testin
 
 Effects are pinned against real 7zz 26.06 in `crates/sevenz-fm-core/tests/password_prompt.rs`: listing, extracting and testing a runtime-created header-encrypted archive with the right password succeed, `None` reports "password required", a wrong password reports the mapped "wrong password" with the 7zz message and writes nothing, and no error string or `Debug` output contains the submitted password. The UI layer pins the prompt on failure, the retry carrying the password through the runner seam, the wrong-password re-prompt, Cancel, the cleared field, the remembered password and the redacted `Debug` in `crates/sevenz-fm/tests/ui.rs`.
 
-Selection and extraction model (validated in this repo: drag, drop zone, destination and dispatch pinned in `crates/sevenz-fm/tests/ui.rs`; extraction effect pinned in `crates/sevenz-fm-core/tests/path_safety.rs`): rows are selectable and draggable inside the window, a drop zone plus a destination field (with a native folder picker) receives the drag, and dropping there extracts the selection with `7zz x`. The internal drag works on every backend, including native Wayland, because it never leaves the window.
+## Overwrite prompts (extraction)
+
+Implemented and pinned at the UI and core layers: when an extract fails with the runner's mapped "destination file already exists", a "Confirm File Replace" window opens with the upstream dialog's choices and order (`CPP/7zip/UI/FileManager/OverwriteDialog.rc`: Yes, Yes to All, Auto Rename / No, No to All, Cancel; the header and question strings are the upstream ones), shows the mapped 7zz prompt text, and states that 7zz applies the choice to the whole extraction. The upstream old/new file detail panes are not replicated: the runner maps the prompt to an error string and does not parse the file metadata 7zz printed, so the dialog shows that text instead.
+
+Real 7zz 26.06 behavior, pinned in `crates/sevenz-fm-core/tests/overwrite.rs` with an archive whose `a.txt`/`b.txt` conflict with seeded destination files and one new `only.txt`:
+
+- `-aoa` (Overwrite all): `a.txt` and `b.txt` are replaced with the archive contents, `only.txt` is extracted
+- `-aos` (Skip existing): `a.txt`/`b.txt` keep their old contents, `only.txt` is still extracted
+- `-aou` (Auto rename new): the existing files stay, the extracted files land as `a_1.txt`/`b_1.txt`
+- `-aot` (Auto rename existing): the extracted files take `a.txt`/`b.txt`, the existing ones become `a_1.txt`/`b_1.txt`
+- no `-ao` (ask, null stdin): 7zz prints "Would you like to replace the existing file:", aborts at EOF (exit 255, "Break signaled") and writes nothing; mapped to "destination file already exists"
+
+Button mapping: Yes and Yes to All retry with `-aoa`; Auto Rename retries with `-aou`, as upstream renames the extracted file; No and No to All retry with `-aos`; Cancel dismisses the dialog without retrying. 7zz non-interactively applies one `-ao` mode to the whole run, so a per-file Yes/No cannot survive the retry and pairs with its "to all" sibling; `-aot` is supported by the builder but has no upstream dialog button. The choice applies to that extraction only (no global setting), the retry keeps the archive password that the failed run used, and the streaming runner gives 7zz a null stdin so the prompt aborts immediately instead of waiting on an open pipe. `crates/sevenz-fm/tests/ui.rs` pins the dialog and its upstream choices on the mapped error, each choice's retry mode through the runner seam, the status of a successful retry, Cancel freeing the operation slot, and that the password is neither echoed nor lost.
+
+Selection and extraction model (validated in this repo: drag, drop zone, destination and dispatch pinned in `crates/sevenz-fm/tests/ui.rs`; extraction effect pinned in `crates/sevenz-fm-core/tests/path_safety.rs`): rows are selectable and draggable inside the window, a drop zone plus a destination field (with a native folder picker) receives the drag, and dropping there extracts the selection with `7zz x`; a conflict opens the overwrite prompt described above. The internal drag works on every backend, including native Wayland, because it never leaves the window.
 
 Opening an archive has three paths, one per backend capability: a command line argument, an Open button with a native file picker, and dropping the archive file into the window. The picker works everywhere. File drop-in depends on the windowing backend: the winit line eframe currently pins does not deliver drops on native Wayland (X11 and XWayland work). The fix is merged upstream in the next winit release, so drop-in arrives on Wayland when egui adopts it, and the weekly dependency bump surfaces that moment. Until then the Open button is the Wayland-safe path.
 
@@ -73,6 +87,6 @@ The Windows application surface, for the browsing side:
 - dual panels (F9 toggle) each with a tree plus list view (implemented, see Panels above; the tree is this build's extension because upstream 7zFM has no tree pane)
 - panels browse the filesystem and open archives as folders (virtual folder navigation)
 - toolbar operations: Add, Extract, Test landed with the shell (icon toolbar, upstream order); Copy, Move, Delete, Info land with the panel operations (T6)
-- dialogs: Copy, Overwrite, Password, Split, Link, Edit, Messages
+- dialogs: Copy, Overwrite (extraction landed, see Overwrite prompts), Password (landed, see Password prompts), Split, Link, Edit, Messages
 - sort, select and key bindings per panel (filesystem browsing landed with T4)
 - settings pages: system, folders, edit, language, menu, view

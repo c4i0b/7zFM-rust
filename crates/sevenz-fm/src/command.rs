@@ -1,4 +1,5 @@
 use crate::panel::SortKey;
+use sevenz_fm_core::OverwriteMode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
@@ -44,6 +45,10 @@ pub enum Command {
     RequestTest,
     SubmitPassword,
     CancelPassword,
+    SubmitOverwrite {
+        mode: OverwriteMode,
+    },
+    CancelOverwrite,
     TogglePanels,
     FocusPanel {
         panel: usize,

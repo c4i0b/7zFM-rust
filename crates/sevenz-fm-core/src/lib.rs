@@ -3,6 +3,8 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -140,6 +142,25 @@ pub struct AddOptions {
     pub split: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverwriteMode {
+    Overwrite,
+    Skip,
+    RenameNew,
+    RenameExisting,
+}
+
+impl OverwriteMode {
+    fn switch(self) -> &'static str {
+        match self {
+            OverwriteMode::Overwrite => "-aoa",
+            OverwriteMode::Skip => "-aos",
+            OverwriteMode::RenameNew => "-aou",
+            OverwriteMode::RenameExisting => "-aot",
+        }
+    }
+}
+
 impl fmt::Debug for AddOptions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AddOptions")
@@ -229,6 +250,10 @@ pub fn is_password_error(message: &str) -> bool {
     message.starts_with("password required") || message.starts_with("wrong password")
 }
 
+pub fn is_overwrite_error(message: &str) -> bool {
+    message.starts_with("destination file already exists")
+}
+
 fn classify_failure(status: &ExitStatus, stdout: &str, stderr: &str) -> String {
     if stdout.contains("Enter password") {
         "password required: 7zz prompted for a password, which cannot be answered \
@@ -269,28 +294,64 @@ pub enum StreamItem {
 pub struct SevenzStream {
     child: Child,
     receiver: Receiver<StreamItem>,
+    stdout: Arc<Mutex<String>>,
+    stderr: Arc<Mutex<String>>,
+    stdout_reader: Option<JoinHandle<()>>,
+    stderr_reader: Option<JoinHandle<()>>,
 }
 
 pub fn sevenz_stream(args: &[String]) -> std::io::Result<SevenzStream> {
     let mut child = Command::new(sevenz_binary())
         .args(args)
-        .stdin(Stdio::piped())
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
     let stdout = child
         .stdout
         .take()
         .ok_or_else(|| std::io::Error::other("7zz stdout was not piped"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| std::io::Error::other("7zz stderr was not piped"))?;
     let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
+    let stdout_text = Arc::new(Mutex::new(String::new()));
+    let captured = stdout_text.clone();
+    let stdout_reader = std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Ok(mut text) = captured.lock() {
+                text.push_str(&line);
+                text.push('\n');
+            }
             if sender.send(StreamItem::Line(line)).is_err() {
                 break;
             }
         }
         let _ = sender.send(StreamItem::Closed);
     });
-    Ok(SevenzStream { child, receiver })
+    let stderr_text = Arc::new(Mutex::new(String::new()));
+    let captured = stderr_text.clone();
+    let stderr_reader = std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if let Ok(mut text) = captured.lock() {
+                text.push_str(&line);
+                text.push('\n');
+            }
+        }
+    });
+    Ok(SevenzStream {
+        child,
+        receiver,
+        stdout: stdout_text,
+        stderr: stderr_text,
+        stdout_reader: Some(stdout_reader),
+        stderr_reader: Some(stderr_reader),
+    })
+}
+
+fn captured_text(text: &Arc<Mutex<String>>) -> String {
+    text.lock().map(|text| text.clone()).unwrap_or_default()
 }
 
 impl SevenzStream {
@@ -305,8 +366,18 @@ impl SevenzStream {
 
     pub fn finish(&mut self) -> std::io::Result<()> {
         let status = self.child.wait()?;
+        if let Some(reader) = self.stdout_reader.take() {
+            let _ = reader.join();
+        }
+        if let Some(reader) = self.stderr_reader.take() {
+            let _ = reader.join();
+        }
         if !status.success() {
-            return Err(std::io::Error::other(format!("7zz exited with {status}")));
+            let stdout = captured_text(&self.stdout);
+            let stderr = captured_text(&self.stderr);
+            return Err(std::io::Error::other(classify_failure(
+                &status, &stdout, &stderr,
+            )));
         }
         Ok(())
     }
@@ -355,7 +426,16 @@ pub fn list_entries_with_password(
 }
 
 pub fn extract_command(archive: &Path, paths: &[String], dest: &Path) -> Vec<String> {
-    extract_command_with_password(archive, paths, dest, None)
+    extract_command_with_overwrite(archive, paths, dest, None)
+}
+
+pub fn extract_command_with_overwrite(
+    archive: &Path,
+    paths: &[String],
+    dest: &Path,
+    overwrite: Option<OverwriteMode>,
+) -> Vec<String> {
+    extract_command_with_password_and_overwrite(archive, paths, dest, None, overwrite)
 }
 
 pub fn extract_command_with_password(
@@ -364,7 +444,20 @@ pub fn extract_command_with_password(
     dest: &Path,
     password: Option<&str>,
 ) -> Vec<String> {
+    extract_command_with_password_and_overwrite(archive, paths, dest, password, None)
+}
+
+pub fn extract_command_with_password_and_overwrite(
+    archive: &Path,
+    paths: &[String],
+    dest: &Path,
+    password: Option<&str>,
+    overwrite: Option<OverwriteMode>,
+) -> Vec<String> {
     let mut args = vec!["x".to_owned(), "-spd".to_owned()];
+    if let Some(overwrite) = overwrite {
+        args.push(overwrite.switch().to_owned());
+    }
     push_password(&mut args, password);
     args.push(archive.display().to_string());
     args.push(format!("-o{}", dest.display()));
@@ -394,7 +487,16 @@ pub fn test_archive_with_password(archive: &Path, password: Option<&str>) -> std
 }
 
 pub fn extract(archive: &Path, paths: &[String], dest: &Path) -> std::io::Result<()> {
-    extract_with_password(archive, paths, dest, None)
+    extract_with_overwrite(archive, paths, dest, None)
+}
+
+pub fn extract_with_overwrite(
+    archive: &Path,
+    paths: &[String],
+    dest: &Path,
+    overwrite: Option<OverwriteMode>,
+) -> std::io::Result<()> {
+    extract_with_password_and_overwrite(archive, paths, dest, None, overwrite)
 }
 
 pub fn extract_with_password(
@@ -403,8 +505,18 @@ pub fn extract_with_password(
     dest: &Path,
     password: Option<&str>,
 ) -> std::io::Result<()> {
-    run_sevenz(&extract_command_with_password(
-        archive, paths, dest, password,
+    extract_with_password_and_overwrite(archive, paths, dest, password, None)
+}
+
+pub fn extract_with_password_and_overwrite(
+    archive: &Path,
+    paths: &[String],
+    dest: &Path,
+    password: Option<&str>,
+    overwrite: Option<OverwriteMode>,
+) -> std::io::Result<()> {
+    run_sevenz(&extract_command_with_password_and_overwrite(
+        archive, paths, dest, password, overwrite,
     ))
 }
 
@@ -734,6 +846,79 @@ mod tests {
         assert_eq!(
             test_command_with_password(Path::new("/tmp/a.7z"), None),
             test_command(Path::new("/tmp/a.7z"))
+        );
+    }
+
+    #[test]
+    fn overwrite_modes_map_to_the_verified_ao_switches() {
+        let cases = [
+            (OverwriteMode::Overwrite, "-aoa"),
+            (OverwriteMode::Skip, "-aos"),
+            (OverwriteMode::RenameNew, "-aou"),
+            (OverwriteMode::RenameExisting, "-aot"),
+        ];
+        for (mode, switch) in cases {
+            let args = extract_command_with_overwrite(
+                Path::new("/tmp/a.7z"),
+                &["hello.txt".to_owned()],
+                Path::new("/tmp/out"),
+                Some(mode),
+            );
+            assert_eq!(
+                args,
+                vec![
+                    "x".to_owned(),
+                    "-spd".to_owned(),
+                    switch.to_owned(),
+                    "/tmp/a.7z".to_owned(),
+                    "-o/tmp/out".to_owned(),
+                    "--".to_owned(),
+                    "hello.txt".to_owned()
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn overwrite_and_password_switches_are_placed_before_the_separator() {
+        let args = extract_command_with_password_and_overwrite(
+            Path::new("/tmp/a.7z"),
+            &["hello.txt".to_owned()],
+            Path::new("/tmp/out"),
+            Some("secret"),
+            Some(OverwriteMode::RenameNew),
+        );
+        assert_eq!(
+            args,
+            vec![
+                "x".to_owned(),
+                "-spd".to_owned(),
+                "-aou".to_owned(),
+                "-psecret".to_owned(),
+                "/tmp/a.7z".to_owned(),
+                "-o/tmp/out".to_owned(),
+                "--".to_owned(),
+                "hello.txt".to_owned()
+            ]
+        );
+        assert_eq!(
+            extract_command_with_overwrite(
+                Path::new("/tmp/a.7z"),
+                &[],
+                Path::new("/tmp/out"),
+                None
+            ),
+            extract_command(Path::new("/tmp/a.7z"), &[], Path::new("/tmp/out"))
+        );
+        assert_eq!(
+            extract_command_with_password_and_overwrite(
+                Path::new("/tmp/a.7z"),
+                &[],
+                Path::new("/tmp/out"),
+                None,
+                None
+            ),
+            extract_command(Path::new("/tmp/a.7z"), &[], Path::new("/tmp/out"))
         );
     }
 }
