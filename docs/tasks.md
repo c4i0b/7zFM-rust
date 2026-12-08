@@ -13,20 +13,6 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 
 ## Open
 
-### H6: Bump simplification
-
-Status: open. Blocks: none. Do not modify `Containerfile`, `compose.yml`, `rust-toolchain.toml`.
-
-Rewrite `tools/bump.py` (keep path, keep `just bump` recipe, stdlib only, ~100 lines max) to exactly: `cargo update` (only Cargo.lock may change) → if no diff, print `nothing to bump` and exit 0 (no branch/commit/PR) → run `just check` (reuse the recipe; fail the script loudly on gate failure, no commit, no PR) → branch `bump/<date>`, one commit containing only Cargo.lock → push + `gh pr create` with the Updating/Adding/Removing lines from real cargo output and `git diff --stat` → write `bumped=true` to `$GITHUB_OUTPUT` only after the PR exists; the script never merges.
-
-Remove: image-tag logic, Docker Hub/quay lookups, `CURRENT` table, other package managers, manifest edits, auto-merge, `--dry-run`, `--no-pr`, `--no-merge`, SKILL.md references.
-
-First capture a real `cargo update` output (tooling container) as a fixture; rewrite `tools/test_bump.py` against it (mock external git/gh/gate; real captured cargo text for summary parsing); test: no-change, changes, summary lines, gate failure (no commit/PR), git failure, gh failure, `$GITHUB_OUTPUT`, only-Cargo.lock-modified.
-
-Fix `.github/workflows/bump.yml`: no if/else exit-code trick — the step runs `python3 tools/bump.py` so any error fails the job; merge step gated on the `bumped` output only; remove the `gh pr view "bump/<date>"` guessing; keep permissions, concurrency, SHA-pinned checkout. Note in `docs/development.md` (weekly bump section rewritten) and `docs/stack.md` (the eframe/egui_kittest/rfd 0.x lockstep note). Local `just bump` stays usable: it runs bump.py in the container but the script's git/gh calls require host-side credentials — if broken in practice, report evidence, do not add just/podman/gh to the image.
-
-DoD: rewritten script ≤ ~100 lines; tests as listed; workflow fails on real errors; docs accurate; `just check` (incl. tools-test) green, one commit, roadmap updated, pushed.
-
 ### H7: Documentation and guardrails
 
 Status: open. Blocks: H8 index entry can be written when H8 lands.
@@ -54,3 +40,4 @@ DoD: doc exists, indexed as `proposal`, no backend code touched, `just check` gr
 - H3: password handling (commit a22bda7)
 - H4: GUI never blocks the frame (see roadmap hardening 4 for what landed)
 - H5: parser and process robustness (see roadmap hardening 5 for what landed)
+- H6: bump simplification (see roadmap hardening 6)

@@ -22,6 +22,8 @@ Hard-won API notes for the current line (older examples do not compile as-is):
 - `ui.dnd_drag_source` puts a drag-sense overlay on top of its contents, so clicks never reach them. For widgets that must both click and drag, give the widget itself `Sense::click_and_drag()` and set the payload with `Response::dnd_set_drag_payload`
 - file drops into the window (`raw.dropped_files`) work on X11 and XWayland but not on native Wayland with the winit line eframe currently pins. The open-paths story and fallback live in features.md: do not promise drop-in on Wayland until egui adopts the fixed winit
 
+eframe, egui_kittest (lockstep), and rfd are 0.x dependencies, so `cargo update` does not cross their minor versions. These updates are deliberate manual changes performed in lockstep and gated by `just check`.
+
 ## egui_extras
 
 Extra widgets for egui, maintained in the same repository and released in lockstep.

@@ -26,13 +26,14 @@ Pushes and GitHub operations stay host-side (`gh` on the host). Never bake token
 
 ## Weekly bump
 
-`tools/bump.py` (from the dependency-bump skill) runs `cargo update`, fixes non-current image tags and opens a PR after the repo's cheap checks. Three surfaces, one flow:
+`tools/bump.py` runs `cargo update`, and only `Cargo.lock` may change: a tree dirtied beyond the lockfile aborts the run, and a lockfile with no diff prints `nothing to bump` and exits 0 (no branch, no commit, no PR). When the lockfile moved, the script runs `just check` in the same job — GITHUB_TOKEN PR events do not trigger ci.yml, so the full gate must pass before the PR exists — then makes one commit containing only `Cargo.lock` on `bump/<YYYYMMDD>`, pushes the branch and opens the PR through `gh pr create` (body: the Updating/Adding/Removing lines filtered from the cargo output plus the diff stat). The script never merges; it writes `bumped=true` and `branch=` to `$GITHUB_OUTPUT` only after the PR exists, and any failure (cargo, gate, git, gh) exits non-zero so the job fails.
 
-- local: `just bump` (container) for update/checks; push/PR/merge use host `gh`
-- scheduled: `.github/workflows/bump.yml` (weekly, gate-in-job mode: GITHUB_TOKEN PR events do not trigger CI, so the job runs the checks itself and merges explicitly)
-- `tools/bump.py` derives nothing from container-only paths, so all three stay interchangeable
+Two surfaces, one flow:
 
-What counts as current for an image tag is resolved live at bump time, not from a hand-maintained list: the official `library/*` families (rust, python, node, golang, debian, alpine) from the Docker Hub tags API, ubi from Red Hat's quay-backed registry (the pinned repo plus a probe of the next major). Offline or on registry failure the `CURRENT` fallback in `tools/bump.py` applies. Unit tests for the pure selection logic live in `tools/test_bump.py`.
+- scheduled CI (`.github/workflows/bump.yml`, weekly and dispatchable) is the supported path: it runs the script and, when the run succeeded and a PR was created, merges it
+- local: `just bump` runs the same script inside the tooling container, but the gate (`just check`) and the push/PR steps need host-side tools and credentials (the git ssh key, `gh`); a local run stops loudly at the first missing piece instead of silently skipping
+
+`cargo update` does not cross the minor versions of eframe, egui_kittest and rfd (0.x semver); those moves are deliberate manual changes (see the note in stack.md). Unit tests for the flow (mocked cargo/git/gh, real captured cargo output in `tools/fixtures/cargo-update.txt`) live in `tools/test_bump.py`.
 
 ## Development policy
 
