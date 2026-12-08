@@ -1,4 +1,6 @@
-use sevenz_fm_core::{AddOptions, Format, Level, Method, list_archive, test_archive};
+use sevenz_fm_core::{
+    AddOptions, ExtractOptions, Format, Level, Method, list_archive, test_archive,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -277,7 +279,12 @@ fn split_produces_numbered_parts_and_extracts_from_the_first_part() {
     assert_eq!(header_value(&raw, "Type"), "Split", "{raw}");
 
     let out = root.join("out");
-    sevenz_fm_core::extract(&part1, &[], &out).expect("extract from first part");
+    sevenz_fm_core::extract(&ExtractOptions {
+        archive: part1.clone(),
+        dest: out.clone(),
+        ..ExtractOptions::default()
+    })
+    .expect("extract from first part");
     let extracted = fs::read_to_string(out.join("big.txt")).expect("read extracted");
     let original = fs::read_to_string(&src).expect("read original");
     assert_eq!(extracted, original);

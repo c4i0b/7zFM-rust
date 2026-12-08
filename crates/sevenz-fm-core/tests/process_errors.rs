@@ -1,4 +1,4 @@
-use sevenz_fm_core::{AddOptions, StreamItem, UpdateMode};
+use sevenz_fm_core::{AddOptions, ExtractOptions, StreamItem, UpdateMode};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,15 @@ fn tmp(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("create temp dir");
     root
+}
+
+fn extract_options(archive: &Path, dest: &Path, password: Option<&str>) -> ExtractOptions {
+    ExtractOptions {
+        archive: archive.to_path_buf(),
+        dest: dest.to_path_buf(),
+        password: password.map(str::to_owned),
+        ..ExtractOptions::default()
+    }
 }
 
 fn encrypted_archive(root: &Path) -> PathBuf {
@@ -64,12 +73,9 @@ fn streaming_an_encrypted_extract_maps_none_wrong_and_right_passwords() {
     let archive = encrypted_archive(&root);
 
     let none = root.join("none");
-    let (lines, result) = streamed(&sevenz_fm_core::extract_command_with_password(
-        &archive,
-        &[],
-        &none,
-        None,
-    ));
+    let (lines, result) = streamed(&sevenz_fm_core::extract_command(&extract_options(
+        &archive, &none, None,
+    )));
     let text = result.expect_err("no password must fail").to_string();
     assert!(
         text.to_lowercase().contains("password required"),
@@ -81,12 +87,11 @@ fn streaming_an_encrypted_extract_maps_none_wrong_and_right_passwords() {
     );
 
     let wrong = root.join("wrong");
-    let (lines, result) = streamed(&sevenz_fm_core::extract_command_with_password(
+    let (lines, result) = streamed(&sevenz_fm_core::extract_command(&extract_options(
         &archive,
-        &[],
         &wrong,
         Some(WRONG_PASSWORD),
-    ));
+    )));
     let text = result.expect_err("wrong password must fail").to_string();
     assert!(
         text.contains("Wrong password?"),
@@ -107,12 +112,11 @@ fn streaming_an_encrypted_extract_maps_none_wrong_and_right_passwords() {
     );
 
     let right = root.join("right");
-    let (_, result) = streamed(&sevenz_fm_core::extract_command_with_password(
+    let (_, result) = streamed(&sevenz_fm_core::extract_command(&extract_options(
         &archive,
-        &[],
         &right,
         Some(PASSWORD),
-    ));
+    )));
     result.expect("right password must extract");
     let extracted = find_named(&right, "file.txt").expect("extracted file");
     assert_eq!(

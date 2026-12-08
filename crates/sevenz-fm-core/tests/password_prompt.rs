@@ -1,4 +1,4 @@
-use sevenz_fm_core::{AddOptions, UpdateMode};
+use sevenz_fm_core::{AddOptions, ExtractOptions, UpdateMode};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -91,8 +91,13 @@ fn extracting_with_the_right_password_writes_the_files() {
     let root = tmp("extract-right");
     let archive = encrypted_archive(&root);
     let dest = root.join("out");
-    sevenz_fm_core::extract_with_password(&archive, &[], &dest, Some(PASSWORD))
-        .expect("right password must extract");
+    sevenz_fm_core::extract(&ExtractOptions {
+        archive: archive.clone(),
+        dest: dest.clone(),
+        password: Some(PASSWORD.to_owned()),
+        ..ExtractOptions::default()
+    })
+    .expect("right password must extract");
     let extracted = find_named(&dest, "file.txt").expect("extracted file");
     assert_eq!(
         fs::read_to_string(extracted).expect("read extracted file"),
@@ -105,8 +110,13 @@ fn extracting_with_the_wrong_password_reports_wrong_password_and_writes_nothing(
     let root = tmp("extract-wrong");
     let archive = encrypted_archive(&root);
     let dest = root.join("out");
-    let err = sevenz_fm_core::extract_with_password(&archive, &[], &dest, Some("not-the-password"))
-        .expect_err("wrong password must fail");
+    let err = sevenz_fm_core::extract(&ExtractOptions {
+        archive: archive.clone(),
+        dest: dest.clone(),
+        password: Some("not-the-password".to_owned()),
+        ..ExtractOptions::default()
+    })
+    .expect_err("wrong password must fail");
     let text = err.to_string();
     assert!(!text.contains("not-the-password"), "{text}");
     assert!(

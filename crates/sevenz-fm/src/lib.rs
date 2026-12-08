@@ -309,16 +309,6 @@ fn unique_mount_dir() -> PathBuf {
     std::env::temp_dir().join(format!("7zfm-rust-mount-{}-{sequence}", std::process::id()))
 }
 
-fn mount_join(base: &Path, entry: &str) -> PathBuf {
-    let mut path = base.to_path_buf();
-    for component in Path::new(entry).components() {
-        if let std::path::Component::Normal(part) = component {
-            path.push(part);
-        }
-    }
-    path
-}
-
 fn real_mount() -> MountProvider {
     Arc::new(|request: MountRequest| {
         let (source, temp_dir) = match &request.nested {
@@ -326,13 +316,14 @@ fn real_mount() -> MountProvider {
             Some(nested) => {
                 let dir = unique_mount_dir();
                 std::fs::create_dir_all(&dir)?;
-                let extracted = mount_join(&dir, &nested.entry);
-                if let Err(error) = sevenz_fm_core::extract_with_password(
-                    Path::new(&nested.parent_source),
-                    std::slice::from_ref(&nested.entry),
-                    &dir,
-                    nested.parent_password.as_deref(),
-                ) {
+                let extracted = sevenz_fm_core::mount_join(&dir, &nested.entry);
+                if let Err(error) = sevenz_fm_core::extract(&sevenz_fm_core::ExtractOptions {
+                    archive: PathBuf::from(&nested.parent_source),
+                    paths: vec![nested.entry.clone()],
+                    dest: dir.clone(),
+                    password: nested.parent_password.clone(),
+                    ..sevenz_fm_core::ExtractOptions::default()
+                }) {
                     let _ = std::fs::remove_dir_all(&dir);
                     return Err(error);
                 }
@@ -359,32 +350,6 @@ fn real_mount() -> MountProvider {
     })
 }
 
-fn split_archive_target(path: &str) -> Option<(String, String)> {
-    let target = Path::new(path);
-    for ancestor in target.ancestors() {
-        if ancestor.as_os_str().is_empty() {
-            break;
-        }
-        if !ancestor.is_file() {
-            continue;
-        }
-        let archive = ancestor.display().to_string();
-        if !sevenz_fm_core::is_archive_candidate(&archive) {
-            continue;
-        }
-        let inner = target
-            .strip_prefix(ancestor)
-            .ok()?
-            .display()
-            .to_string()
-            .replace('\\', "/")
-            .trim_start_matches('/')
-            .to_owned();
-        return Some((archive, inner));
-    }
-    None
-}
-
 fn real_op_runner() -> OpRunnerProvider {
     Arc::new(|op: Op, mut control: OpControl| {
         let args = match &op {
@@ -394,14 +359,17 @@ fn real_op_runner() -> OpRunnerProvider {
                 dest,
                 password,
                 overwrite,
-            } => sevenz_fm_core::extract_command_with_password_and_overwrite(
-                Path::new(archive),
-                paths,
-                Path::new(dest),
-                password.as_deref(),
-                *overwrite,
-            ),
-            Op::Add(options) => sevenz_fm_core::add_command(options),
+            } => sevenz_fm_core::extract_command(&sevenz_fm_core::ExtractOptions {
+                archive: PathBuf::from(archive),
+                paths: paths.clone(),
+                dest: PathBuf::from(dest),
+                password: password.clone(),
+                overwrite: *overwrite,
+            }),
+            Op::Add(options) => {
+                sevenz_fm_core::validate_add_options(options)?;
+                sevenz_fm_core::add_command(options)
+            }
             Op::Test { archive, password } => {
                 sevenz_fm_core::test_command_with_password(Path::new(archive), password.as_deref())
             }
@@ -1012,7 +980,7 @@ impl App {
             self.error = None;
             return;
         }
-        if let Some((archive, inner)) = split_archive_target(path) {
+        if let Some((archive, inner)) = sevenz_fm_core::split_archive_target(path) {
             self.mount_panel_archive(
                 index,
                 MountRequest {
@@ -1305,23 +1273,19 @@ impl App {
             self.error = Some("choose an archive path first".to_owned());
             return;
         }
-        if self.add.paths.is_empty() {
-            self.error = Some("no files selected".to_owned());
-            return;
-        }
         if self.add.password != self.add.password_repeat {
             self.error = Some("passwords do not match".to_owned());
             return;
         }
-        if self.add.encrypt_filenames && self.add.password.is_empty() {
-            self.error = Some("encrypting filenames requires a password".to_owned());
+        let options = self.add.options();
+        if let Err(error) = sevenz_fm_core::validate_add_options(&options) {
+            self.error = Some(error.to_string());
             return;
         }
         if self.add_op.is_some() {
             self.error = Some("an add is already running".to_owned());
             return;
         }
-        let options = self.add.options();
         self.add.password.clear();
         self.add.password_repeat.clear();
         let count = options.paths.len();

@@ -127,7 +127,7 @@ DoD: file-op UI tests assert dispatch/dialog/status/slot through a recording fak
 
 ### R7: core modularity — split lib.rs, ExtractOptions, move path helpers
 
-Status: open. Blocks: R6 (the domain move lands into the final module layout), R8.
+Status: done (see roadmap Done for what landed). Blocks: none; R6 lands into the final module layout.
 
 Core `lib.rs` mixes parser, options, builders, runner, streaming and helpers, and 43% of it is tests. The extract API has 8 entry points for 2 optional dimensions, 11 of 12 with zero production callers; `add()`'s real validation is never called in production while the GUI re-implements it.
 
@@ -165,7 +165,7 @@ Specific findings that do not fit a single task block above. The task that owns 
 - sort ties reversing under the descending flag (all fixtures use distinct values)
 - tree hidden inside virtual folders; current tree node no-op beyond focus
 - nested mount temp-directory removal on leave (fakes return `temp_dir: None`)
-- typed path into a nested archive stopping at the first real archive prefix
+- typed path into a nested archive stopping at the first real archive prefix (closed by R7: `core::paths::split_archive_target` unit pin)
 - **add** cancel in the progress dialog (only extract/test are pinned)
 - per-archive password memory: the implementation stores one `Option<(archive, password)>` slot, so two encrypted archives are not remembered independently — likely a bug; R6/R8 must pin the two-archive case and fix if it fails
 - invalid `-md`/`-mmt` text is silently ignored (`parse().ok()`), no validation or test
@@ -179,8 +179,8 @@ Specific findings that do not fit a single task block above. The task that owns 
 - `file_info` on a missing/unreadable path; `copy_items` with one source missing mid-run; `create_folder` with a missing parent
 - tree-listing failure state; real nested-mount failure cleanup; `split_archive_target` malformed input
 
-### Adapters that must gain a cheap pin (owner: R6)
-`mount_join` (`..` cannot escape the base), `split_archive_target` (prefix/suffix/malformed), `format_modified` (round-trip on fixture timestamps), `real_lister` mapping, `real_mount`, and the streaming `real_op_runner` password/classification path (replaces the deleted `process_errors.rs` duplicates).
+### Adapters that must gain a cheap pin (owner: R6 for the remaining items)
+Closed by R7 with unit pins in `core::paths`: `mount_join` (`..` cannot escape the base) and `split_archive_target` (prefix/suffix, non-archive input). Still open: `format_modified` (round-trip on fixture timestamps), `real_lister` mapping, `real_mount`, and the streaming `real_op_runner` password/classification path (replaces the deleted `process_errors.rs` duplicates).
 
 ### Fixture discipline (owner: R5; closed)
 `crates/sevenz-fm-core/tests/list.rs` asserts `parse_slt(list_archive(sample.7z))` equals `parse_slt(sample.slt.txt)`, so the two committed fixtures can no longer drift silently. UI mount entries and the CRLF input are synthetic by design; keep them labeled as such.
@@ -251,3 +251,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T5: virtual folder navigation into archives (see roadmap Done for what landed)
 - T6: panel operations — Copy, Move, Delete, Info + dialogs (see roadmap Done for what landed)
 - R5: test pyramid cleanup — remove duplicate pins, move pure checks down (see roadmap Done for what landed)
+- R7: core modularity — split lib.rs, ExtractOptions, move path helpers (see roadmap Done for what landed)

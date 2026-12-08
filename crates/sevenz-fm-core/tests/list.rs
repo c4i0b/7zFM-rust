@@ -1,4 +1,4 @@
-use sevenz_fm_core::Entry;
+use sevenz_fm_core::{Entry, ExtractOptions};
 use std::path::Path;
 
 #[test]
@@ -27,7 +27,13 @@ fn extracts_selected_paths_with_real_7zz() {
     let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
     let dest = std::env::temp_dir().join("sevenz-fm-extract-test");
     let _ = std::fs::remove_dir_all(&dest);
-    sevenz_fm_core::extract(&archive, &["hello.txt".to_owned()], &dest).expect("7zz extract");
+    sevenz_fm_core::extract(&ExtractOptions {
+        archive: archive.to_path_buf(),
+        paths: vec!["hello.txt".to_owned()],
+        dest: dest.to_path_buf(),
+        ..ExtractOptions::default()
+    })
+    .expect("7zz extract");
     let extracted = std::fs::read_to_string(dest.join("hello.txt")).expect("hello.txt");
     assert_eq!(extracted, "hello from the fixture\n");
 }
@@ -82,8 +88,13 @@ fn nested_archives_mount_through_extraction_with_real_7zz() {
     );
 
     let extracted_dir = root.join("extracted");
-    sevenz_fm_core::extract(&outer, &["inner.7z".to_owned()], &extracted_dir)
-        .expect("7zz extracts the nested archive entry");
+    sevenz_fm_core::extract(&ExtractOptions {
+        archive: outer.clone(),
+        paths: vec!["inner.7z".to_owned()],
+        dest: extracted_dir.clone(),
+        ..ExtractOptions::default()
+    })
+    .expect("7zz extracts the nested archive entry");
     let extracted = extracted_dir.join("inner.7z");
     let nested = sevenz_fm_core::list_entries(&extracted).expect("list extracted nested archive");
     let names: Vec<&str> = nested.iter().map(|entry| entry.path.as_str()).collect();

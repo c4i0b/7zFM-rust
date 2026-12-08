@@ -1,4 +1,4 @@
-use sevenz_fm_core::{AddOptions, OverwriteMode};
+use sevenz_fm_core::{AddOptions, ExtractOptions, OverwriteMode};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,6 +22,15 @@ fn in_temp_cwd(root: &Path) -> (std::sync::MutexGuard<'static, ()>, CwdGuard) {
     let guard = CwdGuard(previous);
     std::env::set_current_dir(root).expect("cd into temp dir");
     (lock, guard)
+}
+
+fn extract_options(archive: &Path, paths: &[&str], dest: &Path) -> ExtractOptions {
+    ExtractOptions {
+        archive: archive.to_path_buf(),
+        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+        dest: dest.to_path_buf(),
+        ..ExtractOptions::default()
+    }
 }
 
 fn tmp(name: &str) -> PathBuf {
@@ -104,7 +113,7 @@ fn extract_does_not_treat_dash_prefixed_entry_as_option() {
     add_file(&archive, &src, "safe.txt", "SAFE");
     let out = root.join("out");
     fs::create_dir_all(&out).expect("out");
-    sevenz_fm_core::extract(&archive, &["-aoa".to_owned()], &out).expect("extract");
+    sevenz_fm_core::extract(&extract_options(&archive, &["-aoa"], &out)).expect("extract");
     assert_eq!(extracted_names(&out), vec!["-aoa".to_owned()]);
 }
 
@@ -117,7 +126,7 @@ fn extract_does_not_treat_at_prefixed_entry_as_listfile() {
     add_file(&archive, &src, "safe.txt", "SAFE");
     let out = root.join("out");
     fs::create_dir_all(&out).expect("out");
-    sevenz_fm_core::extract(&archive, &["@list.txt".to_owned()], &out).expect("extract");
+    sevenz_fm_core::extract(&extract_options(&archive, &["@list.txt"], &out)).expect("extract");
     assert_eq!(extracted_names(&out), vec!["@list.txt".to_owned()]);
 }
 
@@ -131,7 +140,7 @@ fn extract_does_not_expand_wildcards() {
     add_file(&archive, &src, "safe.txt", "SAFE");
     let out = root.join("out");
     fs::create_dir_all(&out).expect("out");
-    sevenz_fm_core::extract(&archive, &["*".to_owned()], &out).expect("extract");
+    sevenz_fm_core::extract(&extract_options(&archive, &["*"], &out)).expect("extract");
     assert_eq!(extracted_names(&out), vec!["*".to_owned()]);
 }
 
@@ -144,7 +153,7 @@ fn extract_does_not_treat_wildcard_metacharacters_as_patterns() {
     add_file(&archive, &src, "axb", "X");
     let out = root.join("out");
     fs::create_dir_all(&out).expect("out");
-    sevenz_fm_core::extract(&archive, &["a?b".to_owned()], &out).expect("extract");
+    sevenz_fm_core::extract(&extract_options(&archive, &["a?b"], &out)).expect("extract");
     assert_eq!(extracted_names(&out), vec!["a?b".to_owned()]);
 }
 
@@ -167,7 +176,7 @@ fn relative_archive_roundtrip(name: &str, tag: &str) {
     );
 
     let out = root.join("out");
-    sevenz_fm_core::extract(Path::new(name), &["src/a.txt".to_owned()], &out)
+    sevenz_fm_core::extract(&extract_options(Path::new(name), &["src/a.txt"], &out))
         .expect("extract from a relative archive");
     assert_eq!(
         fs::read_to_string(out.join("src/a.txt")).expect("read extracted"),
@@ -212,8 +221,11 @@ fn adversarial_entry_names_extract_from_a_relative_dash_named_archive() {
     for (i, path) in paths.iter().enumerate() {
         let out = root.join(format!("out{i}"));
         fs::create_dir_all(&out).expect("out");
-        sevenz_fm_core::extract(Path::new("-arc.7z"), std::slice::from_ref(path), &out)
-            .expect("extract one adversarial entry");
+        sevenz_fm_core::extract(&ExtractOptions {
+            paths: vec![path.clone()],
+            ..extract_options(Path::new("-arc.7z"), &[], &out)
+        })
+        .expect("extract one adversarial entry");
         assert_eq!(extracted_names(&out), vec![path.clone()]);
         assert_eq!(
             fs::read_to_string(out.join(path)).expect("read extracted"),
@@ -247,7 +259,7 @@ fn split_relative_dash_archive_produces_parts_and_extracts_from_the_first() {
     let last = fs::metadata(parts[2]).expect("stat last part").len();
     assert!(last > 0 && last <= 10_240, "last part is {last} bytes");
     let out = root.join("out");
-    sevenz_fm_core::extract(Path::new("-split.7z.001"), &[], &out)
+    sevenz_fm_core::extract(&extract_options(Path::new("-split.7z.001"), &[], &out))
         .expect("extract from the first part");
     assert_eq!(
         fs::read_to_string(out.join("big.txt")).expect("read extracted"),
@@ -269,12 +281,10 @@ fn overwrite_variant_accepts_a_relative_dash_named_archive() {
     let out = root.join("out");
     fs::create_dir_all(&out).expect("out");
     fs::write(out.join("file.txt"), "OLD\n").expect("seed conflict");
-    sevenz_fm_core::extract_with_overwrite(
-        Path::new("-arc.7z"),
-        &["file.txt".to_owned()],
-        &out,
-        Some(OverwriteMode::Overwrite),
-    )
+    sevenz_fm_core::extract(&ExtractOptions {
+        overwrite: Some(OverwriteMode::Overwrite),
+        ..extract_options(Path::new("-arc.7z"), &["file.txt"], &out)
+    })
     .expect("extract with -aoa from a relative archive");
     assert_eq!(
         fs::read_to_string(out.join("file.txt")).expect("read extracted"),
@@ -305,12 +315,10 @@ fn password_and_password_overwrite_variants_accept_a_relative_dash_named_archive
         .expect("test encrypted relative archive");
 
     let out = root.join("out");
-    sevenz_fm_core::extract_with_password(
-        Path::new("-enc.7z"),
-        &["file.txt".to_owned()],
-        &out,
-        Some("secret"),
-    )
+    sevenz_fm_core::extract(&ExtractOptions {
+        password: Some("secret".to_owned()),
+        ..extract_options(Path::new("-enc.7z"), &["file.txt"], &out)
+    })
     .expect("extract with password from a relative archive");
     assert_eq!(
         fs::read_to_string(out.join("file.txt")).expect("read extracted"),
@@ -320,13 +328,11 @@ fn password_and_password_overwrite_variants_accept_a_relative_dash_named_archive
     let retry = root.join("retry");
     fs::create_dir_all(&retry).expect("retry dir");
     fs::write(retry.join("file.txt"), "OLD\n").expect("seed conflict");
-    sevenz_fm_core::extract_with_password_and_overwrite(
-        Path::new("-enc.7z"),
-        &["file.txt".to_owned()],
-        &retry,
-        Some("secret"),
-        Some(OverwriteMode::Overwrite),
-    )
+    sevenz_fm_core::extract(&ExtractOptions {
+        password: Some("secret".to_owned()),
+        overwrite: Some(OverwriteMode::Overwrite),
+        ..extract_options(Path::new("-enc.7z"), &["file.txt"], &retry)
+    })
     .expect("extract with password and -aoa from a relative archive");
     assert_eq!(
         fs::read_to_string(retry.join("file.txt")).expect("read extracted"),
@@ -345,12 +351,8 @@ fn extract_keeps_space_names_and_directory_children() {
     add_dir(&archive, &src);
     let out = root.join("out");
     fs::create_dir_all(&out).expect("out");
-    sevenz_fm_core::extract(
-        &archive,
-        &["dir".to_owned(), "space name.txt".to_owned()],
-        &out,
-    )
-    .expect("extract");
+    sevenz_fm_core::extract(&extract_options(&archive, &["dir", "space name.txt"], &out))
+        .expect("extract");
     assert_eq!(
         extracted_names(&out),
         vec!["dir/sub/file.txt".to_owned(), "space name.txt".to_owned()]

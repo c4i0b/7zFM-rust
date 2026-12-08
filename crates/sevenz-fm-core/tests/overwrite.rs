@@ -1,6 +1,14 @@
-use sevenz_fm_core::{OverwriteMode, StreamItem};
+use sevenz_fm_core::{ExtractOptions, OverwriteMode, StreamItem};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+fn extract_options(archive: &Path, dest: &Path) -> ExtractOptions {
+    ExtractOptions {
+        archive: archive.to_path_buf(),
+        dest: dest.to_path_buf(),
+        ..ExtractOptions::default()
+    }
+}
 
 fn tmp(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("sevenz-fm-overwrite-{name}"));
@@ -61,8 +69,11 @@ fn overwrite_all_replaces_the_existing_files() {
     let root = tmp("all");
     let archive = conflict_archive(&root);
     let dest = seeded_dest(&root);
-    sevenz_fm_core::extract_with_overwrite(&archive, &[], &dest, Some(OverwriteMode::Overwrite))
-        .expect("extract with -aoa");
+    sevenz_fm_core::extract(&ExtractOptions {
+        overwrite: Some(OverwriteMode::Overwrite),
+        ..extract_options(&archive, &dest)
+    })
+    .expect("extract with -aoa");
     assert_eq!(names(&dest), vec!["a.txt", "b.txt", "only.txt"]);
     assert_eq!(read(&dest.join("a.txt")), "new-a\n");
     assert_eq!(read(&dest.join("b.txt")), "new-b\n");
@@ -74,8 +85,11 @@ fn skip_existing_leaves_the_existing_files_untouched() {
     let root = tmp("skip");
     let archive = conflict_archive(&root);
     let dest = seeded_dest(&root);
-    sevenz_fm_core::extract_with_overwrite(&archive, &[], &dest, Some(OverwriteMode::Skip))
-        .expect("extract with -aos");
+    sevenz_fm_core::extract(&ExtractOptions {
+        overwrite: Some(OverwriteMode::Skip),
+        ..extract_options(&archive, &dest)
+    })
+    .expect("extract with -aos");
     assert_eq!(names(&dest), vec!["a.txt", "b.txt", "only.txt"]);
     assert_eq!(read(&dest.join("a.txt")), "old-a\n");
     assert_eq!(read(&dest.join("b.txt")), "old-b\n");
@@ -91,8 +105,11 @@ fn auto_rename_keeps_the_existing_file_and_renames_the_extracted_one() {
     let root = tmp("rename-new");
     let archive = conflict_archive(&root);
     let dest = seeded_dest(&root);
-    sevenz_fm_core::extract_with_overwrite(&archive, &[], &dest, Some(OverwriteMode::RenameNew))
-        .expect("extract with -aou");
+    sevenz_fm_core::extract(&ExtractOptions {
+        overwrite: Some(OverwriteMode::RenameNew),
+        ..extract_options(&archive, &dest)
+    })
+    .expect("extract with -aou");
     assert_eq!(
         names(&dest),
         vec!["a.txt", "a_1.txt", "b.txt", "b_1.txt", "only.txt"]
@@ -108,12 +125,10 @@ fn auto_rename_existing_keeps_the_extracted_file_and_renames_the_existing_one() 
     let root = tmp("rename-existing");
     let archive = conflict_archive(&root);
     let dest = seeded_dest(&root);
-    sevenz_fm_core::extract_with_overwrite(
-        &archive,
-        &[],
-        &dest,
-        Some(OverwriteMode::RenameExisting),
-    )
+    sevenz_fm_core::extract(&ExtractOptions {
+        overwrite: Some(OverwriteMode::RenameExisting),
+        ..extract_options(&archive, &dest)
+    })
     .expect("extract with -aot");
     assert_eq!(
         names(&dest),
@@ -130,7 +145,7 @@ fn the_ask_default_reports_the_overwrite_error_and_writes_nothing() {
     let root = tmp("ask");
     let archive = conflict_archive(&root);
     let dest = seeded_dest(&root);
-    let err = sevenz_fm_core::extract_with_overwrite(&archive, &[], &dest, None)
+    let err = sevenz_fm_core::extract(&extract_options(&archive, &dest))
         .expect_err("the ask default cannot be answered without a terminal");
     let text = err.to_string();
     assert!(
@@ -149,7 +164,7 @@ fn the_streaming_runner_reports_the_overwrite_error_instead_of_waiting_for_an_an
     let root = tmp("stream");
     let archive = conflict_archive(&root);
     let dest = seeded_dest(&root);
-    let args = sevenz_fm_core::extract_command(&archive, &[], &dest);
+    let args = sevenz_fm_core::extract_command(&extract_options(&archive, &dest));
     let mut stream = sevenz_fm_core::sevenz_stream(&args).expect("spawn 7zz");
     loop {
         match stream.try_recv() {
@@ -183,12 +198,11 @@ fn the_overwrite_switch_stays_a_switch_and_the_entry_name_literal() {
     let dest = root.join("out");
     fs::create_dir_all(&dest).expect("dest dir");
     fs::write(dest.join("-aoa"), "old\n").expect("seed entry");
-    sevenz_fm_core::extract_with_overwrite(
-        &archive,
-        &["-aoa".to_owned()],
-        &dest,
-        Some(OverwriteMode::Overwrite),
-    )
+    sevenz_fm_core::extract(&ExtractOptions {
+        paths: vec!["-aoa".to_owned()],
+        overwrite: Some(OverwriteMode::Overwrite),
+        ..extract_options(&archive, &dest)
+    })
     .expect("extract the literal dash-prefixed entry");
     assert_eq!(read(&dest.join("-aoa")), "new\n");
 }
