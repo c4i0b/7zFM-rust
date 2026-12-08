@@ -2853,6 +2853,113 @@ fn a_successful_password_open_is_remembered_for_the_next_extract() {
 }
 
 #[test]
+fn two_encrypted_archives_are_remembered_independently() {
+    let fail_b = Arc::new(AtomicBool::new(false));
+    let seen = Arc::new(Mutex::new(Vec::<(String, Option<String>)>::new()));
+    let recorded = seen.clone();
+    let forced = fail_b.clone();
+    let mut app = App::from_entries(None, Vec::new());
+    app.lister = Arc::new(move |path, password| {
+        recorded
+            .lock()
+            .unwrap()
+            .push((path.clone(), password.clone()));
+        let expected = if path == "a.7z" { "pw-a" } else { "pw-b" };
+        match password.as_deref() {
+            None => Err(password_required_error()),
+            Some(value)
+                if value == expected && !(path == "b.7z" && forced.load(Ordering::SeqCst)) =>
+            {
+                Ok(sevenz_fm_core::parse_slt(FIXTURE))
+            }
+            Some(_) => Err(wrong_password_error()),
+        }
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+
+    let open_and_submit = |harness: &mut Harness<'static, App>, path: &str, password: &str| {
+        let before = seen.lock().unwrap().len();
+        harness.state_mut().dispatch(Command::OpenArchive {
+            path: path.to_owned(),
+        });
+        wait_for(harness, |app| app.password_prompt.open);
+        harness.state_mut().password_prompt.password = password.to_owned();
+        harness.run();
+        harness.root().get_by_label("OK").click();
+        wait_for(harness, |app| {
+            !app.entries.is_empty()
+                && app.error.is_none()
+                && seen.lock().unwrap().len() >= before + 2
+        });
+    };
+
+    open_and_submit(&mut harness, "a.7z", "pw-a");
+    open_and_submit(&mut harness, "b.7z", "pw-b");
+
+    let before = seen.lock().unwrap().len();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "a.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| {
+        seen.lock().unwrap().len() == before + 1 && (!app.entries.is_empty() || app.error.is_some())
+    });
+    assert!(
+        !harness.state().password_prompt.open,
+        "A's password must not be lost when B is remembered"
+    );
+    assert!(harness.state().error.is_none());
+
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "b.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| {
+        seen.lock().unwrap().len() == before + 2 && (!app.entries.is_empty() || app.error.is_some())
+    });
+    assert!(
+        !harness.state().password_prompt.open,
+        "B's password must not be lost when A is reopened"
+    );
+    assert!(harness.state().error.is_none());
+
+    fail_b.store(true, Ordering::SeqCst);
+    let before = seen.lock().unwrap().len();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "b.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| {
+        app.password_prompt.open && seen.lock().unwrap().len() == before + 1
+    });
+    harness.state_mut().password_prompt.password = "bad-b".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| {
+        app.password_prompt.open && seen.lock().unwrap().len() == before + 2
+    });
+    harness.state_mut().dispatch(Command::CancelPassword);
+    harness.run();
+
+    let before = seen.lock().unwrap().len();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "a.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| {
+        seen.lock().unwrap().len() == before + 1 && (!app.entries.is_empty() || app.error.is_some())
+    });
+    assert!(
+        !harness.state().password_prompt.open,
+        "a wrong password for B must not forget A"
+    );
+    assert!(harness.state().error.is_none());
+    let calls = seen.lock().unwrap().clone();
+    assert_eq!(calls[before], ("a.7z".to_owned(), Some("pw-a".to_owned())));
+    assert_eq!(
+        calls[before - 1],
+        ("b.7z".to_owned(), Some("bad-b".to_owned()))
+    );
+}
+
+#[test]
 fn password_prompt_and_ops_debug_never_leak_the_password() {
     let mut app = App::new(None);
     app.password_prompt.open = true;

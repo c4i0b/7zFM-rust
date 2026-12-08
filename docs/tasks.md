@@ -144,7 +144,7 @@ DoD: move that logic to core (no egui dependency) with unit tests covering dirs-
 
 ### R8: one op slot + unified retry state
 
-Status: open. Blocks: T7, T8. Assumes R6 landed (pure domain logic moved out of the GUI).
+Status: done (see roadmap Done for what landed). Blocks: none. Landed after R6 (pure domain logic moved out of the GUI).
 
 The measured pain, not file size: three streaming slots named at 24 lines of lib.rs; a 4th streaming op currently touches 10 grouped sites; the password and archive-overwrite retry flows duplicate payload/state and transitions for ~250 lines. The 9-module split proposed by the audit is DROPPED: it fixes no measured failure, moves ~3k lines across 9 files and risks 458 UI test touchpoints on public App/Panel fields. Revisit only with a measurable trigger after R6+R8 (a file still over ~600 lines, split along one named seam).
 
@@ -175,7 +175,7 @@ Specific findings that do not fit a single task block above. The task that owns 
 - nested mount temp-directory removal on leave (fakes return `temp_dir: None`)
 - typed path into a nested archive stopping at the first real archive prefix (closed by R7: `core::paths::split_archive_target` unit pin)
 - **add** cancel in the progress dialog (only extract/test are pinned)
-- per-archive password memory: the implementation stores one `Option<(archive, password)>` slot, so two encrypted archives are not remembered independently — likely a bug; R6/R8 must pin the two-archive case and fix if it fails
+- per-archive password memory: the implementation stored one `Option<(archive, password)>` slot, so two encrypted archives were not remembered independently; closed by R8 (`two_encrypted_archives_are_remembered_independently`) with a per-archive map and a wrong password clearing only its own archive
 - invalid `-md`/`-mmt` text is silently ignored (`parse().ok()`), no validation or test
 - split presets: features claims KB/MB/GB presets, the dialog only offers a raw text field — correct whichever is true
 - Del and other unbound keys dispatch nothing (the test omits Del, now bound in panels)
@@ -265,3 +265,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - R7: core modularity — split lib.rs, ExtractOptions, move path helpers (see roadmap Done for what landed)
 - R6: move the pure panel/domain model into core, unit-pin it, harden the seams (see roadmap Done for what landed)
 - T9: Windows port (see roadmap Done for what landed)
+- R8: one op slot + unified retry state (see roadmap Done for what landed)
