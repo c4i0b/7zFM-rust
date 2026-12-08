@@ -60,6 +60,6 @@ auth-check:
 fixture:
     {{ runner }} tools/make-fixtures.sh
 
-# Bump dependencies and image tags, run cheap checks, open a PR
+# Bump Cargo.lock (cargo update), run the full gate, open a PR
 bump:
     {{ runner }} python3 tools/bump.py
