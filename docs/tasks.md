@@ -71,6 +71,14 @@ Hardening deliberately deferred password dialogs; the runner currently surfaces 
 
 DoD: opening/extracting an encrypted archive prompts, a wrong password re-prompts with the 7zz error surfaced, a right one succeeds — all pinned by real-7zz-backed tests through the GUI seams; guardrail 4 compliance tested; `just check` green, one commit, docs updated, pushed.
 
+### T4b: panel tree pane
+
+Status: open. Blocks: T6 (the tree is the second navigation surface the panel operations act on). Closes the one T4 gap: the list view landed, the upstream tree pane did not.
+
+Upstream 7zFM panels show a tree plus a list. Add the tree pane (folders only, expand/collapse, current-folder marker, follows and drives the panel path) shaped on upstream `CPP/7zip/UI/FileManager/TreeView.cpp` / `PanelTree.cpp` (read and cite). Lazy-load children per expanded node, async through the existing panel lister worker/seam, no blocking in render.
+
+DoD: kittest pins tree rendering, expand/collapse laziness (children requested only on expand), clicking a node navigates the panel (through the registry), the tree follows external navigation, and the reject policy holds; `just check` green, one commit, docs updated, pushed.
+
 ### T5: virtual folder navigation into archives
 
 Status: open. Blocks: T6.
