@@ -267,7 +267,7 @@ Result: the owner decision is out of scope for the as-is release, recorded in do
 
 ### T9d: Windows CI setup fails to parse install-7zz-windows.ps1
 
-Status: open, found after T9b landed. Blocks: the Windows artifact upload and therefore the `smoke-windows-wine` job in ci.yml and `windows-smoke` in release.yml; T10 cannot publish an unsmoked Windows asset.
+Status: done locally (fix, regression pin and docs committed in the worktree); remote CI verification is pending the orchestrator's cherry-pick. Blocks: the Windows artifact upload and therefore the `smoke-windows-wine` job in ci.yml and `windows-smoke` in release.yml; T10 cannot publish an unsmoked Windows asset until the remote run confirms it.
 
 Evidence: CI run 48146130149, job `check (windows)`, step `Setup 7zz` failed in one second with a PowerShell `ParserError` at `tools/install-7zz-windows.ps1:17`: `throw "digest mismatch for $asset: expected $expected, got $actual"` — `$asset:` is parsed as a variable with an invalid scope/drive qualifier ("Variable reference is not valid. ':' was not followed by a valid variable name character. Consider using ${} to delimit the name."). The format/lint, test and build steps were skipped, no artifact was uploaded, and the wine job was skipped. Earlier ci.yml runs show the same pre-existing failure; this is not caused by the wine job.
 

@@ -14,7 +14,7 @@ $expected = ($queried -replace '^sha256:', '').Trim()
 if ($expected -notmatch '^[0-9a-fA-F]{64}$') { throw "no valid digest published for $asset" }
 $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $tmp).Hash.ToLowerInvariant()
 if ($actual -ne $expected.ToLowerInvariant()) {
-    throw "digest mismatch for $asset: expected $expected, got $actual"
+    throw "digest mismatch for ${asset}: expected $expected, got $actual"
 }
 
 $installer = Join-Path $env:RUNNER_TEMP '7zip-installer.exe'
