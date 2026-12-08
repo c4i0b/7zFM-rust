@@ -457,11 +457,11 @@ DoD: no hard-coded `/fake/root/<name>` expectations remain in the file; all nine
 
 ### T10: as-is release
 
-Status: in progress (Linux-first release dispatched after the version bump; Windows second plan stays in T28). Blocks: none of the Linux work; T22/T28 own the Windows gate.
+Status: done (Linux-first release published and verified; Windows second plan stays in T28). Blocks: none; T22/T28 own the Windows gate.
 
 Final pass: features.md verified against what actually ships (status labels honest), README feature list current and no screenshots committed, version bump, dispatch the on-demand release workflow, verify the published asset and notes.
 
-Landing note: the release job now waits only for `build` and `linux-smoke`; the Windows build and wine smoke jobs remain independent gates. The notes generator reads the 7zz version from the Containerfile ARG and the parity counts from docs/parity.md, and discloses the Windows gap while only one asset ships (commit 80c26ae). Version 0.2.0 gives a fresh tag because v0.1.0 is already published. The workflow run and release URLs plus the verified SHA-256 are recorded here after publication.
+Landing note: the release job now waits only for `build` and `linux-smoke`; the Windows build and wine smoke jobs remain independent gates. The notes generator reads the 7zz version from the Containerfile ARG and the parity counts from docs/parity.md, and discloses the Windows gap while only one asset ships (commit 80c26ae). Version 0.2.0 gives a fresh tag because v0.1.0 is already published. Run 48173186739 published an asset built on the GitHub runner that required `GLIBC_2.43` and failed the in-box smoke on Debian trixie's `GLIBC_2.41`; commit 071e824 moved the Linux build into the pinned Containerfile image, and run 48175211747 (https://github.com/c4i0b/7zFM-rust/actions/runs/48175211747) republished it in place. The tag `v0.2.0` points at 071e824; https://github.com/c4i0b/7zFM-rust/releases/tag/v0.2.0 ships one asset, `7zfm-rust-v0.2.0-linux-x86-64`, SHA-256 `5265afbe67b3c534bc9d389caeb27a5b527f93ec4e5b202c85eb4134ddfb6eff`, verified by independent download and by the same digest in the installed distrobox binary. Both runs' Windows build jobs failed 31 UI tests and the wine smoke was skipped, so no Windows asset is claimed; T28 owns that second plan.
 
 DoD: release tag published with verified Linux asset and accurate notes, docs truthful, Windows gap documented instead of blocking; `just check` green, docs/version commit pushed.
 
@@ -558,3 +558,4 @@ DoD: both platform gates pass with cited CI runs; the multi-asset create/verify 
 - T18: engine command and switch surface (18 effect-pinned rows, 6 cited intentional differences; see roadmap Done for what landed)
 - T20: tools-test invokes each shell test with its declared interpreter (bash for the wine smoke test, sh for the POSIX gate-freshness test; CI run 48151935143 evidence in its task block)
 - T21: panel archive flow tests assert platform-shaped paths derived from `PathBuf::join` (CI run 48151935143 Windows mismatch evidence in its task block)
+- T10: as-is release (Linux v0.2.0 asset published and smoke-verified in CI and in the 7zfm-rust distrobox; Windows asset deferred to T28)
