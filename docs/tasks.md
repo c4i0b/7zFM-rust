@@ -33,7 +33,7 @@ Status: done (see roadmap Done for what landed). Blocks: none.
 
 ### R1: effect-verify the add-dialog switches
 
-Status: open. Blocks: T7 (archive flows build dialogs on these switches). Scheduled after T2: cheap, independent, de-risks later dialog work.
+Status: done (see roadmap Done for what landed). Blocks: T7 (archive flows build dialogs on these switches).
 
 features.md labels format, level, method, dictionary, threads, solid and split as "implemented and argv-pinned only". Close the debt: real-7zz integration tests (26.06) asserting each switch's EFFECT (archive type, compression ratio/size ordering per level, method visible in `l -slt` metadata where 7zz exposes it, solid block count, split producing `.001` parts and rejoining, dict/threads accepted without error and sane output), including zip-format interactions (`-tzip` ignoring 7z-only switches such as `-mhe` — verify what 7zz actually does, per upstream docs/help, never guess). Update features.md status labels from argv-pinned to effect-tested where the tests land; anything untestable stays labeled honestly.
 
@@ -134,3 +134,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - T1: progress and cancel UI (see roadmap Done for what landed)
 - T2: test operation UI (see roadmap Done for what landed)
 - T3: shell layout — menu bar, icon toolbar, status bar (see roadmap Done for what landed)
+- R1: effect-verify the add-dialog switches (see roadmap Done for what landed)
