@@ -543,6 +543,12 @@ impl App {
                 self.focused_panel = panel;
                 self.panels[panel].apply_sort(key);
             }
+            Command::ToggleTreeFolder { panel, path } => {
+                self.focused_panel = panel;
+                if self.panels[panel].tree.toggle(&path) {
+                    self.request_tree_children(panel, &path);
+                }
+            }
         }
     }
 
@@ -578,20 +584,44 @@ impl App {
     }
 
     fn begin_panel_listing(&mut self, index: usize, path: &str) {
-        let panel = &mut self.panels[index];
-        panel.path = path.to_owned();
-        panel.address_input = path.to_owned();
-        panel.selected.clear();
-        panel.entries.clear();
-        panel.anchor = None;
-        panel.focused_row = None;
         let (tx, rx) = mpsc::channel();
-        panel.list_rx = Some(rx);
+        {
+            let panel = &mut self.panels[index];
+            panel.path = path.to_owned();
+            panel.address_input = path.to_owned();
+            panel.selected.clear();
+            panel.entries.clear();
+            panel.anchor = None;
+            panel.focused_row = None;
+            panel.list_rx = Some(rx);
+        }
+        let requests = self.panels[index].tree.reveal(path);
         let lister = self.fs_lister.clone();
         let ctx = self.ctx.clone();
-        let path = path.to_owned();
+        let listed = path.to_owned();
         std::thread::spawn(move || {
-            let result = lister(path);
+            let result = lister(listed);
+            let _ = tx.send(result);
+            notify(&ctx);
+        });
+        for path in requests {
+            self.request_tree_children(index, &path);
+        }
+    }
+
+    fn request_tree_children(&mut self, index: usize, path: &str) {
+        let panel = &mut self.panels[index];
+        if panel.tree.loaded.contains_key(path) || panel.tree.pending.contains(path) {
+            return;
+        }
+        panel.tree.pending.insert(path.to_owned());
+        let (tx, rx) = mpsc::channel();
+        panel.tree_rx.push((path.to_owned(), rx));
+        let lister = self.fs_lister.clone();
+        let ctx = self.ctx.clone();
+        let requested = path.to_owned();
+        std::thread::spawn(move || {
+            let result = lister(requested);
             let _ = tx.send(result);
             notify(&ctx);
         });
@@ -983,6 +1013,48 @@ impl App {
         }
     }
 
+    fn drain_panel_tree_listings(&mut self) {
+        for index in 0..2 {
+            let mut finished = Vec::new();
+            {
+                let panel = &mut self.panels[index];
+                let mut cursor = 0;
+                while cursor < panel.tree_rx.len() {
+                    let outcome = match panel.tree_rx[cursor].1.try_recv() {
+                        Ok(result) => Some(result),
+                        Err(mpsc::TryRecvError::Empty) => {
+                            cursor += 1;
+                            None
+                        }
+                        Err(mpsc::TryRecvError::Disconnected) => Some(Err(io::Error::other(
+                            "tree listing worker died without reporting",
+                        ))),
+                    };
+                    if let Some(result) = outcome {
+                        let (path, _) = panel.tree_rx.swap_remove(cursor);
+                        finished.push((path, result));
+                    }
+                }
+            }
+            for (path, result) in finished {
+                match result {
+                    Ok(entries) => {
+                        let children = entries
+                            .into_iter()
+                            .filter(|entry| entry.is_dir)
+                            .map(|entry| panel::child_path(&path, &entry.name))
+                            .collect();
+                        self.panels[index].tree.apply_children(&path, children);
+                    }
+                    Err(e) => {
+                        self.panels[index].tree.fail(&path);
+                        self.error = Some(e.to_string());
+                    }
+                }
+            }
+        }
+    }
+
     fn panel_key_command(&mut self, ctx: &egui::Context) -> Option<Command> {
         if ctx.input(|i| {
             i.key_pressed(egui::Key::F9)
@@ -1318,6 +1390,7 @@ impl App {
         self.drain_dialog();
         self.drain_listing();
         self.drain_panel_listings();
+        self.drain_panel_tree_listings();
         self.drain_extract_result();
         self.drain_add_result();
         self.drain_test_result();
@@ -1337,7 +1410,10 @@ impl App {
             || self.extract_op.is_some()
             || self.add_op.is_some()
             || self.test_op.is_some()
-            || self.panels.iter().any(|p| p.list_rx.is_some())
+            || self
+                .panels
+                .iter()
+                .any(|p| p.list_rx.is_some() || !p.tree_rx.is_empty())
         {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }

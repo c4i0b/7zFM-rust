@@ -68,4 +68,8 @@ pub enum Command {
         panel: usize,
         key: SortKey,
     },
+    ToggleTreeFolder {
+        panel: usize,
+        path: String,
+    },
 }

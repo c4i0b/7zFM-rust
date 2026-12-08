@@ -1376,6 +1376,11 @@ fn other_entries() -> Vec<FsEntry> {
 fn fs_map() -> sevenz_fm::FsListerProvider {
     Arc::new(|path: String| {
         Ok(match path.as_str() {
+            "/" => vec![fs_entry("fake", true, None, None)],
+            "/fake" => vec![
+                fs_entry("root", true, None, None),
+                fs_entry("other", true, None, None),
+            ],
             "/fake/root" => root_entries(),
             "/fake/root/sub" => sub_entries(),
             "/fake/other" => other_entries(),
@@ -1405,14 +1410,30 @@ fn enter_dir(harness: &mut Harness<'static, App>, name: &str) {
     harness.run();
 }
 
+fn tree_marked(harness: &Harness<'static, App>, path: &str) -> bool {
+    harness
+        .root()
+        .get_by_label(&format!("tree {path}"))
+        .accesskit_node()
+        .toggled()
+        == Some(egui::accesskit::Toggled::True)
+}
+
 #[test]
 fn panels_list_their_start_folders_asynchronously_and_render_rows() {
     let (release, gate) = mpsc::channel();
     let gate = Mutex::new(gate);
     let mut app = App::new(None);
     app.fs_lister = Arc::new(move |path: String| {
-        let _ = gate.lock().unwrap().recv();
+        if path == "/fake/root" || path == "/fake/other" {
+            let _ = gate.lock().unwrap().recv();
+        }
         Ok(match path.as_str() {
+            "/" => vec![fs_entry("fake", true, None, None)],
+            "/fake" => vec![
+                fs_entry("root", true, None, None),
+                fs_entry("other", true, None, None),
+            ],
             "/fake/root" => root_entries(),
             "/fake/other" => other_entries(),
             _ => panic!("unexpected listing path: {path}"),
@@ -1480,6 +1501,11 @@ fn enter_navigates_into_the_focused_directory_asynchronously() {
     let mut app = panel_app();
     app.fs_lister = Arc::new(move |path: String| {
         Ok(match path.as_str() {
+            "/" => vec![fs_entry("fake", true, None, None)],
+            "/fake" => vec![
+                fs_entry("root", true, None, None),
+                fs_entry("other", true, None, None),
+            ],
             "/fake/root" => root_entries(),
             "/fake/root/sub" => {
                 let _ = gate.lock().unwrap().recv();
@@ -1564,6 +1590,11 @@ fn second_navigation_while_a_panel_is_listing_is_rejected_and_the_first_lands() 
     let mut app = panel_app();
     app.fs_lister = Arc::new(move |path: String| {
         Ok(match path.as_str() {
+            "/" => vec![fs_entry("fake", true, None, None)],
+            "/fake" => vec![
+                fs_entry("root", true, None, None),
+                fs_entry("other", true, None, None),
+            ],
             "/fake/root" => root_entries(),
             "/fake/root/sub" => {
                 let _ = gate.lock().unwrap().recv();
@@ -1583,6 +1614,266 @@ fn second_navigation_while_a_panel_is_listing_is_rejected_and_the_first_lands() 
         path: "/fake/other".to_owned(),
     });
     harness.run();
+    harness
+        .root()
+        .get_by_label_contains("a listing is already running");
+    assert_eq!(harness.state().panels[0].path, "/fake/root/sub");
+    let _ = release.send(());
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("inner.txt");
+}
+
+#[test]
+fn the_tree_renders_the_ancestor_chain_and_marks_the_current_folder() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.panels[0].tree.loaded.contains_key("/fake")
+    });
+    let root = harness.root();
+    root.get_by_label("tree /");
+    root.get_by_label("tree /fake");
+    root.get_by_label("tree /fake/other");
+    assert!(
+        tree_marked(&harness, "/fake/root"),
+        "the current folder is marked in the tree"
+    );
+    assert!(!tree_marked(&harness, "/fake"));
+    assert!(
+        root.query_by_label("tree /fake/root/sub").is_none(),
+        "the current folder's children load only when it is expanded"
+    );
+}
+
+#[test]
+fn expanding_a_tree_node_requests_only_its_folder_children() {
+    let requested = Arc::new(Mutex::new(Vec::<String>::new()));
+    let recorded = requested.clone();
+    let mut app = panel_app();
+    let base = fs_map();
+    app.fs_lister = Arc::new(move |path: String| {
+        recorded.lock().unwrap().push(path.clone());
+        base(path)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.panels[0].tree.loaded.contains_key("/fake")
+    });
+    assert!(
+        !harness.state().panels[0]
+            .tree
+            .loaded
+            .contains_key("/fake/root"),
+        "the current folder's children are not loaded before it is expanded"
+    );
+    requested.lock().unwrap().clear();
+    harness.root().get_by_label("expand /fake/root").click();
+    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].tree.loaded.contains_key("/fake/root")
+    });
+    assert_eq!(
+        requested.lock().unwrap().clone(),
+        vec!["/fake/root".to_owned()],
+        "only the expanded node's children are requested"
+    );
+    let root = harness.root();
+    root.get_by_label("tree /fake/root/sub");
+    root.get_by_label("tree /fake/root/zdir");
+    assert!(
+        root.query_by_label("tree /fake/root/alpha.txt").is_none(),
+        "the tree shows folders only"
+    );
+}
+
+#[test]
+fn an_expanding_tree_node_shows_pending_until_its_children_land() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let armed = Arc::new(AtomicBool::new(false));
+    let gate_armed = armed.clone();
+    let mut app = panel_app();
+    let base = fs_map();
+    app.fs_lister = Arc::new(move |path: String| {
+        if path == "/fake/root" && gate_armed.load(Ordering::SeqCst) {
+            let _ = gate.lock().unwrap().recv();
+        }
+        base(path)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.panels[0].tree.loaded.contains_key("/fake")
+    });
+    armed.store(true, Ordering::SeqCst);
+    harness.root().get_by_label("expand /fake/root").click();
+    harness.run();
+    assert!(
+        harness.state().panels[0]
+            .tree
+            .pending
+            .contains("/fake/root")
+    );
+    harness.root().get_by_label("loading /fake/root");
+    assert!(
+        harness
+            .root()
+            .query_by_label("tree /fake/root/sub")
+            .is_none()
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.panels[0].tree.loaded.contains_key("/fake/root")
+    });
+    harness.root().get_by_label("tree /fake/root/sub");
+}
+
+#[test]
+fn collapsing_a_tree_node_hides_children_without_re_requesting_them() {
+    let requested = Arc::new(Mutex::new(Vec::<String>::new()));
+    let recorded = requested.clone();
+    let mut app = panel_app();
+    let base = fs_map();
+    app.fs_lister = Arc::new(move |path: String| {
+        recorded.lock().unwrap().push(path.clone());
+        base(path)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.panels[0].tree.loaded.contains_key("/fake")
+    });
+    requested.lock().unwrap().clear();
+    harness.root().get_by_label("expand /fake/root").click();
+    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].tree.loaded.contains_key("/fake/root")
+    });
+    assert_eq!(
+        requested
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|path| *path == "/fake/root")
+            .count(),
+        1
+    );
+    harness.root().get_by_label("collapse /fake/root").click();
+    harness.run();
+    assert!(
+        harness
+            .root()
+            .query_by_label("tree /fake/root/sub")
+            .is_none(),
+        "collapsing hides the children"
+    );
+    harness.root().get_by_label("expand /fake/root").click();
+    harness.run();
+    harness.root().get_by_label("tree /fake/root/sub");
+    assert_eq!(
+        requested
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|path| *path == "/fake/root")
+            .count(),
+        1,
+        "re-expanding a loaded node uses the cached children"
+    );
+}
+
+#[test]
+fn clicking_a_tree_node_navigates_the_panel_and_the_list_follows() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.panels[0].tree.loaded.contains_key("/fake")
+    });
+    harness.root().get_by_label("tree /fake/other").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/other".to_owned()
+        })
+    );
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == "/fake/other" && !app.panels[0].entries.is_empty()
+    });
+    harness.root().get_by_label("gamma.txt");
+    assert!(tree_marked(&harness, "/fake/other"));
+}
+
+#[test]
+fn list_navigation_moves_the_tree_marker() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "sub");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == "/fake/root/sub" && !app.panels[0].entries.is_empty()
+    });
+    assert!(tree_marked(&harness, "/fake/root/sub"));
+    assert!(!tree_marked(&harness, "/fake/root"));
+    harness.key_down(egui::Key::Backspace);
+    harness.key_up(egui::Key::Backspace);
+    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == "/fake/root" && !app.panels[0].entries.is_empty()
+    });
+    assert!(tree_marked(&harness, "/fake/root"));
+    assert!(!tree_marked(&harness, "/fake/root/sub"));
+}
+
+#[test]
+fn tree_navigation_while_the_panel_is_listing_is_rejected_visibly() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let mut app = panel_app();
+    app.fs_lister = Arc::new(move |path: String| {
+        Ok(match path.as_str() {
+            "/" => vec![fs_entry("fake", true, None, None)],
+            "/fake" => vec![
+                fs_entry("root", true, None, None),
+                fs_entry("other", true, None, None),
+            ],
+            "/fake/root" => root_entries(),
+            "/fake/root/sub" => {
+                let _ = gate.lock().unwrap().recv();
+                sub_entries()
+            }
+            "/fake/other" => other_entries(),
+            _ => panic!("unexpected listing path: {path}"),
+        })
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "sub");
+    assert!(harness.state().panels[0].list_rx.is_some());
+    harness.root().get_by_label("tree /fake/other").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake/other".to_owned()
+        })
+    );
     harness
         .root()
         .get_by_label_contains("a listing is already running");
@@ -1893,6 +2184,11 @@ fn address_bar_navigation_errors_land_visibly() {
             Err(io::Error::other("no such directory"))
         } else {
             Ok(match path.as_str() {
+                "/" => vec![fs_entry("fake", true, None, None)],
+                "/fake" => vec![
+                    fs_entry("root", true, None, None),
+                    fs_entry("other", true, None, None),
+                ],
                 "/fake/root" => root_entries(),
                 "/fake/other" => other_entries(),
                 _ => panic!("unexpected listing path: {path}"),

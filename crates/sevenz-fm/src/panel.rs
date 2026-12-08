@@ -1,5 +1,5 @@
 use eframe::egui;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -132,6 +132,72 @@ pub fn parent_path(path: &str) -> Option<String> {
         .map(|p| p.display().to_string())
 }
 
+pub fn ancestor_paths(path: &str) -> Vec<String> {
+    let mut chain: Vec<String> = Path::new(path)
+        .ancestors()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.display().to_string())
+        .collect();
+    chain.reverse();
+    chain
+}
+
+pub fn tree_node_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_owned())
+}
+
+#[derive(Default)]
+pub struct PanelTree {
+    pub expanded: BTreeSet<String>,
+    pub loaded: BTreeMap<String, Vec<String>>,
+    pub pending: BTreeSet<String>,
+    pub failed: BTreeSet<String>,
+}
+
+impl PanelTree {
+    pub fn reveal(&mut self, path: &str) -> Vec<String> {
+        let chain = ancestor_paths(path);
+        let ancestors = chain.len().saturating_sub(1);
+        let mut requests = Vec::new();
+        for ancestor in chain.into_iter().take(ancestors) {
+            self.expanded.insert(ancestor.clone());
+            if !self.loaded.contains_key(&ancestor)
+                && !self.pending.contains(&ancestor)
+                && !self.failed.contains(&ancestor)
+            {
+                requests.push(ancestor);
+            }
+        }
+        requests
+    }
+
+    pub fn toggle(&mut self, path: &str) -> bool {
+        if self.expanded.remove(path) {
+            return false;
+        }
+        self.expanded.insert(path.to_owned());
+        self.failed.remove(path);
+        !self.loaded.contains_key(path) && !self.pending.contains(path)
+    }
+
+    pub fn apply_children(&mut self, path: &str, mut children: Vec<String>) {
+        children.sort_by_key(|child| child.to_lowercase());
+        children.dedup();
+        self.loaded.insert(path.to_owned(), children);
+        self.pending.remove(path);
+        self.failed.remove(path);
+    }
+
+    pub fn fail(&mut self, path: &str) {
+        self.pending.remove(path);
+        self.expanded.remove(path);
+        self.failed.insert(path.to_owned());
+    }
+}
+
 pub struct Panel {
     pub path: String,
     pub address_input: String,
@@ -142,6 +208,8 @@ pub struct Panel {
     pub sort: SortState,
     pub list_rx: Option<mpsc::Receiver<io::Result<Vec<FsEntry>>>>,
     pub listed_once: bool,
+    pub tree: PanelTree,
+    pub tree_rx: Vec<(String, mpsc::Receiver<io::Result<Vec<FsEntry>>>)>,
 }
 
 impl Panel {
@@ -157,6 +225,8 @@ impl Panel {
             sort: SortState::default(),
             list_rx: None,
             listed_once: false,
+            tree: PanelTree::default(),
+            tree_rx: Vec::new(),
         }
     }
 
@@ -264,65 +334,145 @@ pub fn show(
                     ui.label(format!("listing {}", panel.path));
                 }
                 ui.separator();
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        egui::Grid::new(format!("panel-grid-{index}"))
-                            .striped(true)
-                            .num_columns(3)
-                            .show(ui, |ui| {
-                                for key in [SortKey::Name, SortKey::Size, SortKey::Modified] {
-                                    if ui.button(key.header()).clicked() {
-                                        commands.push(Command::FocusPanel { panel: index });
-                                        commands.push(Command::SortPanel { panel: index, key });
-                                    }
-                                }
-                                ui.end_row();
-                                let modifiers = ui.input(|i| i.modifiers);
-                                let parent = FsEntry {
-                                    name: PARENT_NAME.to_owned(),
-                                    is_dir: true,
-                                    size: None,
-                                    modified: None,
-                                };
-                                for entry in std::iter::once(parent).chain(panel.rows()) {
-                                    let selected = panel.selected.contains(&entry.name);
-                                    let response = ui.add(
-                                        egui::Button::selectable(selected, &entry.name)
-                                            .sense(egui::Sense::click_and_drag()),
-                                    );
-                                    if response.clicked() {
-                                        commands.push(Command::SelectPanelRow {
-                                            panel: index,
-                                            name: entry.name.clone(),
-                                            ctrl: modifiers.ctrl,
-                                            shift: modifiers.shift,
-                                        });
-                                    }
-                                    if response.double_clicked()
-                                        && (entry.is_dir || entry.name == PARENT_NAME)
-                                    {
-                                        let path = if entry.name == PARENT_NAME {
-                                            parent_path(&panel.path)
-                                        } else {
-                                            Some(child_path(&panel.path, &entry.name))
-                                        };
-                                        if let Some(path) = path {
-                                            commands.push(Command::NavigatePanel {
-                                                panel: index,
-                                                path,
-                                            });
+                ui.horizontal_top(|ui| {
+                    let tree_width = (ui.available_width() * 0.35).clamp(80.0, 200.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(tree_width);
+                        show_tree(ui, panel, index, commands);
+                    });
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .id_salt(format!("panel-list-{index}"))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            egui::Grid::new(format!("panel-grid-{index}"))
+                                .striped(true)
+                                .num_columns(3)
+                                .show(ui, |ui| {
+                                    for key in [SortKey::Name, SortKey::Size, SortKey::Modified] {
+                                        if ui.button(key.header()).clicked() {
+                                            commands.push(Command::FocusPanel { panel: index });
+                                            commands.push(Command::SortPanel { panel: index, key });
                                         }
                                     }
-                                    ui.label(entry.size.map(|s| s.to_string()).unwrap_or_default());
-                                    ui.label(
-                                        entry.modified.map(format_modified).unwrap_or_default(),
-                                    );
                                     ui.end_row();
-                                }
-                            });
-                    });
+                                    let modifiers = ui.input(|i| i.modifiers);
+                                    let parent = FsEntry {
+                                        name: PARENT_NAME.to_owned(),
+                                        is_dir: true,
+                                        size: None,
+                                        modified: None,
+                                    };
+                                    for entry in std::iter::once(parent).chain(panel.rows()) {
+                                        let selected = panel.selected.contains(&entry.name);
+                                        let response = ui.add(
+                                            egui::Button::selectable(selected, &entry.name)
+                                                .sense(egui::Sense::click_and_drag()),
+                                        );
+                                        if response.clicked() {
+                                            commands.push(Command::SelectPanelRow {
+                                                panel: index,
+                                                name: entry.name.clone(),
+                                                ctrl: modifiers.ctrl,
+                                                shift: modifiers.shift,
+                                            });
+                                        }
+                                        if response.double_clicked()
+                                            && (entry.is_dir || entry.name == PARENT_NAME)
+                                        {
+                                            let path = if entry.name == PARENT_NAME {
+                                                parent_path(&panel.path)
+                                            } else {
+                                                Some(child_path(&panel.path, &entry.name))
+                                            };
+                                            if let Some(path) = path {
+                                                commands.push(Command::NavigatePanel {
+                                                    panel: index,
+                                                    path,
+                                                });
+                                            }
+                                        }
+                                        ui.label(
+                                            entry.size.map(|s| s.to_string()).unwrap_or_default(),
+                                        );
+                                        ui.label(
+                                            entry.modified.map(format_modified).unwrap_or_default(),
+                                        );
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+                });
             });
         },
     );
+}
+
+fn show_tree(ui: &mut egui::Ui, panel: &Panel, index: usize, commands: &mut Vec<Command>) {
+    let Some(root) = ancestor_paths(&panel.path).into_iter().next() else {
+        return;
+    };
+    egui::ScrollArea::vertical()
+        .id_salt(format!("panel-tree-{index}"))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            show_tree_node(ui, panel, index, &root, 0, commands);
+        });
+}
+
+fn show_tree_node(
+    ui: &mut egui::Ui,
+    panel: &Panel,
+    index: usize,
+    path: &str,
+    depth: usize,
+    commands: &mut Vec<Command>,
+) {
+    let expanded = panel.tree.expanded.contains(path);
+    let pending = panel.tree.pending.contains(path);
+    ui.horizontal(|ui| {
+        ui.add_space(depth as f32 * 10.0);
+        if pending {
+            let response = ui.add_enabled(false, egui::Button::new("…").small().frame(false));
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, false, format!("loading {path}"))
+            });
+        } else {
+            let response = ui.add(
+                egui::Button::new(if expanded { "-" } else { "+" })
+                    .small()
+                    .frame(false),
+            );
+            let action = if expanded { "collapse" } else { "expand" };
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{action} {path}"))
+            });
+            if response.clicked() {
+                commands.push(Command::FocusPanel { panel: index });
+                commands.push(Command::ToggleTreeFolder {
+                    panel: index,
+                    path: path.to_owned(),
+                });
+            }
+        }
+        let current = path == panel.path;
+        let response = ui.selectable_label(current, tree_node_name(path));
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::Button, true, current, format!("tree {path}"))
+        });
+        if response.clicked() {
+            commands.push(Command::FocusPanel { panel: index });
+            if !current {
+                commands.push(Command::NavigatePanel {
+                    panel: index,
+                    path: path.to_owned(),
+                });
+            }
+        }
+    });
+    if expanded && let Some(children) = panel.tree.loaded.get(path) {
+        for child in children {
+            show_tree_node(ui, panel, index, child, depth + 1, commands);
+        }
+    }
 }
