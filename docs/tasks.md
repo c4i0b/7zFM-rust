@@ -193,6 +193,9 @@ Closed by R7 with unit pins in `core::paths`: `mount_join` (`..` cannot escape t
 ### Fixture discipline (owner: R5; closed)
 `crates/sevenz-fm-core/tests/list.rs` asserts `parse_slt(list_archive(sample.7z))` equals `parse_slt(sample.slt.txt)`, so the two committed fixtures can no longer drift silently. UI mount entries and the CRLF input are synthetic by design; keep them labeled as such.
 
+### Tooling gap found by the T9 validator (owner: before T10)
+The multi-asset create/verify flow in `tools/publish-release.sh:40-88` has no automated pin. Closing it needs a fake-`gh` shell harness wired into `tools-test` — larger than a small correction, so the validator deliberately did not attempt it. Add before the final release is signed off.
+
 ### Owner decision required: the dual browsing model (F2)
 `App` still carries the legacy archive view (`archive`, `entries`, `selected`, `dest`) beside the panel model, and panels have no extract/test path; extract/test/add still run against the legacy view. This is a product decision, not a mechanical refactor: either panels become the only browsing surface (legacy view retired, panel extract/test/add implemented once) or the archive view stays as the archive-work surface and panels stay filesystem-only. Record the decision in decisions.md, then do the mechanical first step (extract `ArchiveView` into its own struct) regardless of the outcome.
 
