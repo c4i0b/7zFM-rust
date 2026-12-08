@@ -19,7 +19,7 @@ Every file-manager task MUST read the upstream source first (clone into /tmp as 
 
 ### T1: progress and cancel UI
 
-Status: open. Blocks: T2 (reuses the dialog).
+Status: done (commit follows in this task's landing). Blocks: T2 (reuses the dialog).
 
 Wire the existing core streaming runner (`sevenz_stream`: line/cancel/finish) through the command registry into a progress dialog: extract/add/test operations stream 7zz output line by line into a modal (last N lines, non-blocking via the existing worker/channel/repaint architecture from hardening 4), a Cancel button kills the process (core `cancel`), finish/error land in status/error as today. Read upstream progress wording in `CPP/7zip/UI/FileManager` (e.g. App.cpp / Panel messages) for the dialog's shape.
 
@@ -129,3 +129,4 @@ DoD: release tag published with verified assets (linux + windows if T9 landed), 
 - H6: bump simplification (see roadmap hardening 6)
 - H7: documentation and guardrails (see roadmap hardening 7)
 - H8: architectural proposal, docs/decisions.md (see roadmap hardening 8)
+- T1: progress and cancel UI (see roadmap Done for what landed)

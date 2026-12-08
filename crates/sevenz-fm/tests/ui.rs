@@ -1,9 +1,12 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use sevenz_fm::{App, Command, DialogKind, Op};
+use sevenz_fm::{App, Command, DialogKind, Op, OpOutcome};
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::Duration;
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/sample.slt.txt");
@@ -186,9 +189,9 @@ fn valid_add_request_clears_errors_and_reports_status() {
     let (_release, gate) = mpsc::channel::<()>();
     let gate = Mutex::new(gate);
     let mut app = app();
-    app.op_runner = Arc::new(move |_op| {
+    app.op_runner = Arc::new(move |_op, _control| {
         let _ = gate.lock().unwrap().recv();
-        Ok(())
+        Ok(OpOutcome::Completed)
     });
     let mut harness = state_harness(app);
     harness.run();
@@ -209,7 +212,10 @@ fn valid_add_request_clears_errors_and_reports_status() {
     harness.run();
     harness.root().get_by_label("Add").click();
     harness.run();
-    harness.root().get_by_label_contains("adding 1 items");
+    harness
+        .root()
+        .get_by_label("Progress")
+        .get_by_label_contains("adding 1 items");
 }
 
 #[test]
@@ -318,7 +324,7 @@ fn request_add_clears_the_password_fields_after_dispatch() {
     let archive = root.join("arc.7z").display().to_string();
 
     let mut app = App::new(None);
-    app.op_runner = Arc::new(|_op| Ok(()));
+    app.op_runner = Arc::new(|_op, _control| Ok(OpOutcome::Completed));
     app.add.open = true;
     app.add.archive_path = archive;
     app.add.paths = vec![root.join("f.txt").display().to_string()];
@@ -667,12 +673,12 @@ fn second_extract_while_one_runs_is_rejected_and_the_first_still_lands() {
     let gate = Mutex::new(gate);
     let mut app = app();
     app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
-    app.op_runner = Arc::new(move |op| match op {
+    app.op_runner = Arc::new(move |op, _control| match op {
         Op::Extract { paths, dest, .. } => {
             assert_eq!(paths, vec!["hello.txt".to_owned()]);
             assert_eq!(dest, "/tmp/sevenz-fm-ui-extract");
             match gate.lock().unwrap().recv().unwrap() {
-                Ok(()) => Ok(()),
+                Ok(()) => Ok(OpOutcome::Completed),
                 Err(message) => Err(io::Error::other(message)),
             }
         }
@@ -704,10 +710,12 @@ fn second_add_while_one_runs_is_rejected_and_the_first_still_lands() {
     let (release, gate) = mpsc::channel::<Result<(), String>>();
     let gate = Mutex::new(gate);
     let mut app = App::new(None);
-    app.op_runner = Arc::new(move |_op| match gate.lock().unwrap().recv().unwrap() {
-        Ok(()) => Ok(()),
-        Err(message) => Err(io::Error::other(message)),
-    });
+    app.op_runner = Arc::new(
+        move |_op, _control| match gate.lock().unwrap().recv().unwrap() {
+            Ok(()) => Ok(OpOutcome::Completed),
+            Err(message) => Err(io::Error::other(message)),
+        },
+    );
     app.add.open = true;
     app.add.archive_path = "/tmp/sevenz-fm-ui-second-add.7z".to_owned();
     app.add.paths = vec!["/tmp/sevenz-fm-ui-source.txt".to_owned()];
@@ -733,10 +741,12 @@ fn worker_error_surfaces_in_the_error_banner() {
     let (release, gate) = mpsc::channel::<Result<(), String>>();
     let gate = Mutex::new(gate);
     let mut app = App::new(None);
-    app.op_runner = Arc::new(move |_op| match gate.lock().unwrap().recv().unwrap() {
-        Ok(()) => Ok(()),
-        Err(message) => Err(io::Error::other(message)),
-    });
+    app.op_runner = Arc::new(
+        move |_op, _control| match gate.lock().unwrap().recv().unwrap() {
+            Ok(()) => Ok(OpOutcome::Completed),
+            Err(message) => Err(io::Error::other(message)),
+        },
+    );
     app.add.open = true;
     app.add.archive_path = "/tmp/sevenz-fm-ui-error-add.7z".to_owned();
     app.add.paths = vec!["/tmp/sevenz-fm-ui-source.txt".to_owned()];
@@ -760,10 +770,12 @@ fn selection_made_while_an_extract_runs_survives_its_completion() {
     let gate = Mutex::new(gate);
     let mut app = app();
     app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
-    app.op_runner = Arc::new(move |_op| match gate.lock().unwrap().recv().unwrap() {
-        Ok(()) => Ok(()),
-        Err(message) => Err(io::Error::other(message)),
-    });
+    app.op_runner = Arc::new(
+        move |_op, _control| match gate.lock().unwrap().recv().unwrap() {
+            Ok(()) => Ok(OpOutcome::Completed),
+            Err(message) => Err(io::Error::other(message)),
+        },
+    );
     let mut harness = state_harness(app);
     harness.run();
     harness.root().get_by_label("hello.txt").click();
@@ -774,7 +786,9 @@ fn selection_made_while_an_extract_runs_survives_its_completion() {
         harness.state().status.as_deref(),
         Some("extracting 1 items")
     );
-    harness.root().get_by_label("dir/nested.txt").click();
+    harness.state_mut().dispatch(Command::ToggleSelection {
+        path: "dir/nested.txt".to_owned(),
+    });
     harness.run();
     let _ = release.send(Ok(()));
     wait_for(&mut harness, |app| {
@@ -803,7 +817,7 @@ fn a_disconnected_listing_worker_surfaces_an_error() {
 fn a_disconnected_extract_worker_surfaces_an_error() {
     let mut app = app();
     app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
-    app.op_runner = Arc::new(|_op| panic!("extract worker died"));
+    app.op_runner = Arc::new(|_op, _control| panic!("extract worker died"));
     let mut harness = state_harness(app);
     harness.run();
     harness.root().get_by_label("hello.txt").click();
@@ -812,4 +826,162 @@ fn a_disconnected_extract_worker_surfaces_an_error() {
     wait_for(&mut harness, |app| app.error.is_some());
     let error = harness.state().error.clone().expect("error expected");
     assert!(error.contains("died without reporting"), "{error}");
+}
+
+fn streaming_runner(lines: Vec<String>, cancelled: Arc<AtomicBool>) -> sevenz_fm::OpRunnerProvider {
+    Arc::new(move |_op, mut control| {
+        for line in &lines {
+            control.emit_line(line.clone());
+        }
+        control.wait_for_cancel();
+        cancelled.store(true, Ordering::SeqCst);
+        Ok(OpOutcome::Cancelled)
+    })
+}
+
+fn start_extract(harness: &mut Harness<'static, App>) {
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness.root().get_by_label("Extract 1").click();
+    harness.run();
+}
+
+fn wait_for_rendered(harness: &mut Harness<'static, App>, label: &str) {
+    for _ in 0..500 {
+        harness.run();
+        if harness.root().query_by_label(label).is_some() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("label not rendered within 5s: {label}");
+}
+
+#[test]
+fn starting_an_extract_shows_the_progress_dialog_without_blocking() {
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = streaming_runner(Vec::new(), Arc::new(AtomicBool::new(false)));
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    assert_eq!(
+        harness.state().status.as_deref(),
+        Some("extracting 1 items")
+    );
+    let window = harness.root().get_by_label("Progress");
+    window.get_by_label_contains("extracting 1 items");
+    window.get_by_label("Cancel");
+}
+
+#[test]
+fn streamed_lines_appear_in_the_progress_dialog() {
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = streaming_runner(
+        vec![
+            "line one".to_owned(),
+            "line two".to_owned(),
+            "line three".to_owned(),
+        ],
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for_rendered(&mut harness, "line three");
+    let window = harness.root().get_by_label("Progress");
+    window.get_by_label("line one");
+    window.get_by_label("line two");
+    window.get_by_label("line three");
+}
+
+#[test]
+fn only_the_last_ten_lines_are_kept_in_the_progress_dialog() {
+    let lines: Vec<String> = (1..=12).map(|n| format!("line {n:02}")).collect();
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = streaming_runner(lines, Arc::new(AtomicBool::new(false)));
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for_rendered(&mut harness, "line 12");
+    let window = harness.root().get_by_label("Progress");
+    assert!(window.query_by_label("line 01").is_none());
+    assert!(window.query_by_label("line 02").is_none());
+    window.get_by_label("line 03");
+    window.get_by_label("line 12");
+}
+
+#[test]
+fn cancel_kills_the_operation_reports_cancelled_and_closes_the_dialog() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = streaming_runner(vec!["working".to_owned()], cancelled.clone());
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for_rendered(&mut harness, "working");
+    harness.root().get_by_label("Cancel").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCancel)
+    );
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("cancelled")
+    });
+    assert!(
+        cancelled.load(Ordering::SeqCst),
+        "the fake stream must observe the cancel"
+    );
+    assert!(harness.state().error.is_none());
+    assert!(harness.root().query_by_label("Progress").is_none());
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    start_extract(&mut harness);
+    assert_eq!(
+        harness.state().status.as_deref(),
+        Some("extracting 1 items"),
+        "the op slot must be free again after cancel"
+    );
+    assert!(harness.state().error.is_none());
+}
+
+#[test]
+fn normal_completion_closes_the_dialog_and_reports_extracted() {
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = Arc::new(|_op, control| {
+        control.emit_line("done line".to_owned());
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+    assert!(harness.state().error.is_none());
+    assert!(harness.root().query_by_label("Progress").is_none());
+}
+
+#[test]
+fn error_completion_shows_the_error_banner_and_closes_the_dialog() {
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner =
+        Arc::new(|_op, _control| Err(io::Error::other("7zz exited with 2: cannot open")));
+    let mut harness = state_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for(&mut harness, |app| app.error.is_some());
+    assert_eq!(
+        harness.state().error.as_deref(),
+        Some("7zz exited with 2: cannot open")
+    );
+    assert!(harness.state().status.is_none());
+    assert!(harness.root().query_by_label("Progress").is_none());
+    harness.root().get_by_label_contains("7zz exited with 2");
 }

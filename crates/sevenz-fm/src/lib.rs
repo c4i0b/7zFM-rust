@@ -23,7 +23,43 @@ pub enum Op {
 
 pub type DialogsProvider = Arc<dyn Fn(DialogKind) -> Option<Vec<PathBuf>> + Send + Sync>;
 pub type ListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<Entry>> + Send + Sync>;
-pub type OpRunnerProvider = Arc<dyn Fn(Op) -> io::Result<()> + Send + Sync>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpOutcome {
+    Completed,
+    Cancelled,
+}
+
+#[derive(Debug)]
+pub enum OpEvent {
+    Line(String),
+    Finished(io::Result<OpOutcome>),
+}
+
+pub struct OpControl {
+    events: mpsc::Sender<OpEvent>,
+    cancel: mpsc::Receiver<()>,
+    ctx: Option<egui::Context>,
+}
+
+impl OpControl {
+    pub fn emit_line(&self, line: String) {
+        let _ = self.events.send(OpEvent::Line(line));
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
+    }
+
+    pub fn cancel_requested(&mut self) -> bool {
+        self.cancel.try_recv().is_ok()
+    }
+
+    pub fn wait_for_cancel(&mut self) {
+        let _ = self.cancel.recv();
+    }
+}
+
+pub type OpRunnerProvider = Arc<dyn Fn(Op, OpControl) -> io::Result<OpOutcome> + Send + Sync>;
 
 fn real_dialogs() -> DialogsProvider {
     Arc::new(|kind: DialogKind| match kind {
@@ -44,19 +80,68 @@ fn real_lister() -> ListerProvider {
 }
 
 fn real_op_runner() -> OpRunnerProvider {
-    Arc::new(|op: Op| match op {
-        Op::Extract {
-            archive,
-            paths,
-            dest,
-        } => sevenz_fm_core::extract(Path::new(&archive), &paths, Path::new(&dest)),
-        Op::Add(options) => sevenz_fm_core::add(&options),
+    Arc::new(|op: Op, mut control: OpControl| {
+        let args = match &op {
+            Op::Extract {
+                archive,
+                paths,
+                dest,
+            } => sevenz_fm_core::extract_command(Path::new(archive), paths, Path::new(dest)),
+            Op::Add(options) => sevenz_fm_core::add_command(options),
+        };
+        let mut stream = sevenz_fm_core::sevenz_stream(&args)?;
+        loop {
+            if control.cancel_requested() {
+                stream.cancel()?;
+                return Ok(OpOutcome::Cancelled);
+            }
+            match stream.try_recv() {
+                Some(sevenz_fm_core::StreamItem::Line(line)) => control.emit_line(line),
+                Some(sevenz_fm_core::StreamItem::Closed) => {
+                    return stream.finish().map(|()| OpOutcome::Completed);
+                }
+                None => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
     })
 }
 
 fn notify(ctx: &Option<egui::Context>) {
     if let Some(ctx) = ctx {
         ctx.request_repaint();
+    }
+}
+
+const PROGRESS_LINES: usize = 10;
+
+struct RunningOp {
+    description: String,
+    lines: Vec<String>,
+    worker: &'static str,
+    rx: mpsc::Receiver<OpEvent>,
+    cancel_tx: mpsc::Sender<()>,
+}
+
+impl RunningOp {
+    fn request_cancel(&self) {
+        let _ = self.cancel_tx.send(());
+    }
+
+    fn pump(&mut self) -> Option<io::Result<OpOutcome>> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(OpEvent::Line(line)) => {
+                    self.lines.push(line);
+                    let excess = self.lines.len().saturating_sub(PROGRESS_LINES);
+                    self.lines.drain(..excess);
+                }
+                Ok(OpEvent::Finished(result)) => return Some(result),
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    return Some(Err(io::Error::other(self.worker)));
+                }
+            }
+        }
     }
 }
 
@@ -196,8 +281,8 @@ pub struct App {
     pub op_runner: OpRunnerProvider,
     dialog_rx: Option<mpsc::Receiver<(DialogKind, Option<Vec<PathBuf>>)>>,
     list_rx: Option<mpsc::Receiver<io::Result<Vec<Entry>>>>,
-    extract_rx: Option<mpsc::Receiver<io::Result<()>>>,
-    add_rx: Option<mpsc::Receiver<io::Result<()>>>,
+    extract_op: Option<RunningOp>,
+    add_op: Option<RunningOp>,
     dispatched: Option<Command>,
     ctx: Option<egui::Context>,
     pending_open: Option<String>,
@@ -219,8 +304,8 @@ impl App {
             op_runner: real_op_runner(),
             dialog_rx: None,
             list_rx: None,
-            extract_rx: None,
-            add_rx: None,
+            extract_op: None,
+            add_op: None,
             dispatched: None,
             ctx: None,
             pending_open: None,
@@ -262,6 +347,14 @@ impl App {
             Command::SetAddArchivePath { path } => self.add.archive_path = path,
             Command::AddFilesToAddDialog { paths } => self.add.paths.extend(paths),
             Command::AddFolderToAddDialog { path } => self.add.paths.push(path),
+            Command::RequestCancel => {
+                if let Some(op) = &self.extract_op {
+                    op.request_cancel();
+                }
+                if let Some(op) = &self.add_op {
+                    op.request_cancel();
+                }
+            }
         }
     }
 
@@ -308,6 +401,30 @@ impl App {
         });
     }
 
+    fn spawn_op(&mut self, op: Op, description: String, worker: &'static str) -> RunningOp {
+        let (event_tx, event_rx) = mpsc::channel();
+        let (cancel_tx, cancel_rx) = mpsc::channel();
+        let runner = self.op_runner.clone();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let control = OpControl {
+                events: event_tx.clone(),
+                cancel: cancel_rx,
+                ctx: ctx.clone(),
+            };
+            let result = runner(op, control);
+            let _ = event_tx.send(OpEvent::Finished(result));
+            notify(&ctx);
+        });
+        RunningOp {
+            description,
+            lines: Vec::new(),
+            worker,
+            rx: event_rx,
+            cancel_tx,
+        }
+    }
+
     fn request_extract(&mut self, paths: Vec<String>) {
         if self.dest.is_empty() {
             self.error = Some("choose a destination first".to_owned());
@@ -322,26 +439,20 @@ impl App {
             return;
         };
         let dest = self.dest.clone();
-        if self.extract_rx.is_some() {
+        if self.extract_op.is_some() {
             self.error = Some("an extract is already running".to_owned());
             return;
         }
-        let (tx, rx) = mpsc::channel();
-        self.extract_rx = Some(rx);
-        self.status = Some(format!("extracting {} items", paths.len()));
-        self.error = None;
+        let count = paths.len();
+        let status = format!("extracting {count} items");
+        self.status = Some(status.clone());
         let op = Op::Extract {
             archive,
             paths,
             dest,
         };
-        let runner = self.op_runner.clone();
-        let ctx = self.ctx.clone();
-        std::thread::spawn(move || {
-            let result = runner(op);
-            let _ = tx.send(result);
-            notify(&ctx);
-        });
+        self.error = None;
+        self.extract_op = Some(self.spawn_op(op, status, "extract worker died without reporting"));
     }
 
     fn request_add(&mut self) {
@@ -361,26 +472,20 @@ impl App {
             self.error = Some("encrypting filenames requires a password".to_owned());
             return;
         }
-        if self.add_rx.is_some() {
+        if self.add_op.is_some() {
             self.error = Some("an add is already running".to_owned());
             return;
         }
         let options = self.add.options();
         self.add.password.clear();
         self.add.password_repeat.clear();
-        let (tx, rx) = mpsc::channel();
-        self.add_rx = Some(rx);
-        self.status = Some(format!("adding {} items", options.paths.len()));
+        let count = options.paths.len();
+        let status = format!("adding {count} items");
+        self.status = Some(status.clone());
         self.error = None;
         self.add.open = false;
         let op = Op::Add(options);
-        let runner = self.op_runner.clone();
-        let ctx = self.ctx.clone();
-        std::thread::spawn(move || {
-            let result = runner(op);
-            let _ = tx.send(result);
-            notify(&ctx);
-        });
+        self.add_op = Some(self.spawn_op(op, status, "add worker died without reporting"));
     }
 
     fn open_dropped_archives(&mut self, ctx: &egui::Context) {
@@ -395,8 +500,8 @@ impl App {
     fn idle_status(&mut self) {
         if self.dialog_rx.is_none()
             && self.list_rx.is_none()
-            && self.extract_rx.is_none()
-            && self.add_rx.is_none()
+            && self.extract_op.is_none()
+            && self.add_op.is_none()
         {
             self.status = None;
         }
@@ -471,49 +576,64 @@ impl App {
         }
     }
 
-    fn drain_extract_result(&mut self) {
-        let Some(rx) = &self.extract_rx else {
-            return;
-        };
-        match rx.try_recv() {
-            Ok(Ok(())) => {
-                self.extract_rx = None;
-                self.status = Some("extracted".to_owned());
+    fn finish_op(&mut self, result: io::Result<OpOutcome>, done_status: &str) {
+        match result {
+            Ok(OpOutcome::Completed) => self.status = Some(done_status.to_owned()),
+            Ok(OpOutcome::Cancelled) => {
+                self.status = Some("cancelled".to_owned());
+                self.error = None;
             }
-            Ok(Err(e)) => {
-                self.extract_rx = None;
+            Err(e) => {
                 self.error = Some(e.to_string());
-                self.idle_status();
-            }
-            Err(mpsc::TryRecvError::Empty) => {}
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.extract_rx = None;
-                self.error = Some("extract worker died without reporting".to_owned());
                 self.idle_status();
             }
         }
     }
 
+    fn drain_extract_result(&mut self) {
+        let outcome = self.extract_op.as_mut().map(RunningOp::pump);
+        if let Some(result) = outcome.flatten() {
+            self.extract_op = None;
+            self.finish_op(result, "extracted");
+        }
+    }
+
     fn drain_add_result(&mut self) {
-        let Some(rx) = &self.add_rx else {
-            return;
-        };
-        match rx.try_recv() {
-            Ok(Ok(())) => {
-                self.add_rx = None;
-                self.status = Some("added".to_owned());
+        let outcome = self.add_op.as_mut().map(RunningOp::pump);
+        if let Some(result) = outcome.flatten() {
+            self.add_op = None;
+            self.finish_op(result, "added");
+        }
+    }
+
+    fn render_progress(&mut self, ctx: &egui::Context) {
+        let mut cancel = false;
+        for (id, op) in [
+            ("progress-extract", &mut self.extract_op),
+            ("progress-add", &mut self.add_op),
+        ] {
+            if let Some(op) = op {
+                egui::Window::new("Progress")
+                    .id(egui::Id::unique(id))
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        ui.strong(&op.description);
+                        egui::ScrollArea::vertical()
+                            .max_height(160.0)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                for line in &op.lines {
+                                    ui.monospace(line);
+                                }
+                            });
+                        if ui.button("Cancel").clicked() {
+                            cancel = true;
+                        }
+                    });
             }
-            Ok(Err(e)) => {
-                self.add_rx = None;
-                self.error = Some(e.to_string());
-                self.idle_status();
-            }
-            Err(mpsc::TryRecvError::Empty) => {}
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.add_rx = None;
-                self.error = Some("add worker died without reporting".to_owned());
-                self.idle_status();
-            }
+        }
+        if cancel {
+            self.dispatch(Command::RequestCancel);
         }
     }
 
@@ -680,14 +800,15 @@ impl App {
         self.drain_add_result();
         if self.dialog_rx.is_some()
             || self.list_rx.is_some()
-            || self.extract_rx.is_some()
-            || self.add_rx.is_some()
+            || self.extract_op.is_some()
+            || self.add_op.is_some()
         {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         if self.add.open {
             self.render_add_dialog(ui.ctx());
         }
+        self.render_progress(ui.ctx());
         egui::Panel::top("top").show(ui, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("Open").clicked() {
