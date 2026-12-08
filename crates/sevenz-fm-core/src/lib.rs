@@ -145,6 +145,7 @@ impl Default for AddOptions {
 pub fn add_command(options: &AddOptions) -> Vec<String> {
     let mut args = vec![
         "a".to_owned(),
+        "-spd".to_owned(),
         options.archive.clone(),
         match options.format {
             Format::SevenZ => "-t7z".to_owned(),
@@ -179,6 +180,7 @@ pub fn add_command(options: &AddOptions) -> Vec<String> {
     if let Some(split) = &options.split {
         args.push(format!("-v{split}"));
     }
+    args.push("--".to_owned());
     args.extend(options.paths.iter().cloned());
     args
 }
@@ -257,6 +259,7 @@ pub fn list_archive(archive: &Path) -> std::io::Result<String> {
     let output = Command::new(sevenz_binary())
         .arg("l")
         .arg("-slt")
+        .arg("--")
         .arg(archive)
         .output()?;
     if !output.status.success() {
@@ -277,15 +280,21 @@ pub fn list_entries(archive: &Path) -> std::io::Result<Vec<Entry>> {
 pub fn extract_command(archive: &Path, paths: &[String], dest: &Path) -> Vec<String> {
     let mut args = vec![
         "x".to_owned(),
+        "-spd".to_owned(),
         archive.display().to_string(),
         format!("-o{}", dest.display()),
+        "--".to_owned(),
     ];
     args.extend(paths.iter().cloned());
     args
 }
 
 pub fn test_command(archive: &Path) -> Vec<String> {
-    vec!["t".to_owned(), archive.display().to_string()]
+    vec![
+        "t".to_owned(),
+        "--".to_owned(),
+        archive.display().to_string(),
+    ]
 }
 
 pub fn test_archive(archive: &Path) -> std::io::Result<()> {
@@ -349,9 +358,11 @@ mod tests {
             args,
             vec![
                 "a".to_owned(),
+                "-spd".to_owned(),
                 "/tmp/out.7z".to_owned(),
                 "-t7z".to_owned(),
                 "-mx5".to_owned(),
+                "--".to_owned(),
                 "a.txt".to_owned(),
                 "b_dir".to_owned()
             ]
@@ -368,9 +379,11 @@ mod tests {
             args,
             vec![
                 "a".to_owned(),
+                "-spd".to_owned(),
                 "/tmp/out.7z".to_owned(),
                 "-tzip".to_owned(),
                 "-mx5".to_owned(),
+                "--".to_owned(),
                 "a.txt".to_owned(),
                 "b_dir".to_owned()
             ]
@@ -436,6 +449,7 @@ mod tests {
             args,
             vec![
                 "a".to_owned(),
+                "-spd".to_owned(),
                 "/tmp/out.7z".to_owned(),
                 "-t7z".to_owned(),
                 "-mx9".to_owned(),
@@ -447,6 +461,7 @@ mod tests {
                 "-mhe".to_owned(),
                 "-ms=on".to_owned(),
                 "-v100m".to_owned(),
+                "--".to_owned(),
                 "a.txt".to_owned(),
                 "b_dir".to_owned()
             ]
@@ -456,7 +471,10 @@ mod tests {
     #[test]
     fn test_command_places_test_before_archive() {
         let args = test_command(Path::new("/tmp/a.7z"));
-        assert_eq!(args, vec!["t".to_owned(), "/tmp/a.7z".to_owned()]);
+        assert_eq!(
+            args,
+            vec!["t".to_owned(), "--".to_owned(), "/tmp/a.7z".to_owned()]
+        );
     }
 
     #[test]
@@ -470,8 +488,10 @@ mod tests {
             args,
             vec![
                 "x".to_owned(),
+                "-spd".to_owned(),
                 "/tmp/a.7z".to_owned(),
                 "-o/tmp/out".to_owned(),
+                "--".to_owned(),
                 "hello.txt".to_owned(),
                 "dir".to_owned()
             ]

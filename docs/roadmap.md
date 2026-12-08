@@ -18,17 +18,17 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - GUI: command registry — named commands with a single `dispatch` path, widgets map to commands (kittest pins dispatch and effect)
 - core: streaming 7zz runner (`sevenz_stream` with line/cancel/finish) and the `t` command builder/runner foundation
 - release pipeline — on-demand workflow (`release.yml`), notes generator and idempotent publisher with post-publish verification
+- hardening 1: update modes — the four upstream 7zFM modes, switches derived from upstream `k_ActionSet_*`, real 7zz tests assert archive contents and no stray files
+- hardening 2: argument injection — `-spd` and `--` centralized in every command builder, real 7zz tests prove only intended entries are touched (`-aoa`, `@x.txt`, `*`, `a?b`, spaces, directory children)
 
-## Hardening pass (blocking, before the planned items below)
+## Hardening pass (blocking, before the planned items below; 1-2 done, see Done)
 
-1. update modes — align with the four upstream 7zFM modes, derive switches from upstream `k_ActionSet_*`, real 7zz integration tests assert archive contents and no stray files
-2. argument injection — `-spd` and `--` for archive/user paths in extract/add (and any future op), real 7zz tests prove only intended entries are touched; shared command construction
-3. password handling — investigate non-argv channels against real 7zz; redact Debug, never log secrets, document remaining argv/memory limits
-4. GUI non-blocking — move file dialogs and archive listing off the render thread, worker repaint notification, defined behavior for concurrent operations with tests
-5. parser and process robustness — CRLF/newline/Unicode/edge-case `-slt` parsing (fixture from real 7zz), encoding flags evaluated with evidence, clear errors for password-required and overwrite prompts
-6. bump simplification — Rust-only `cargo update` + `just check` + PR; remove image-tag/other-stack logic; fix workflow failure handling; tests on real captured cargo output
-7. documentation and guardrails — roadmap/features/stack/testing/AGENTS/docs index corrected; SHA-pinning claim reconciled; enforceable guardrail rules added
-8. architectural decision proposal — `docs/decisions.md` (CLI vs library FFI vs hybrid) indexed as `proposal`, no implementation
+1. password handling — investigate non-argv channels against real 7zz; redact Debug, never log secrets, document remaining argv/memory limits
+3. GUI non-blocking — move file dialogs and archive listing off the render thread, worker repaint notification, defined behavior for concurrent operations with tests
+4. parser and process robustness — CRLF/newline/Unicode/edge-case `-slt` parsing (fixture from real 7zz), encoding flags evaluated with evidence, clear errors for password-required and overwrite prompts
+5. bump simplification — Rust-only `cargo update` + `just check` + PR; remove image-tag/other-stack logic; fix workflow failure handling; tests on real captured cargo output
+6. documentation and guardrails — roadmap/features/stack/testing/AGENTS/docs index corrected; SHA-pinning claim reconciled; enforceable guardrail rules added
+7. architectural decision proposal — `docs/decisions.md` (CLI vs library FFI vs hybrid) indexed as `proposal`, no implementation
 
 ## Planned (in order, after hardening)
 

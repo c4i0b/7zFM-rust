@@ -16,6 +16,15 @@ Where 7zz comes from:
 - build and test: baked into the tooling image (see development.md, 7zz single source)
 - runtime: PATH lookup, overridable with `SEVENZ_FM_7ZZ`
 
+## Path safety in command construction
+
+Archive entry names are untrusted input and can look like options (`-aoa`), listfiles (`@x.txt`) or wildcards (`*`, `a?b`). Every command builder in `sevenz-fm-core` centralizes the two protections, verified against real 7zz 26.06 (integration tests in `tests/path_safety.rs` assert extracted filesystem effects):
+
+- `-spd` disables wildcard matching for user paths
+- `--` separates switches from positional paths, so leading `-`/`@` names are literal
+
+`extract_command` emits `x -spd <archive> -o<dest> -- <paths>`; `add_command` emits `a -spd <switches> <archive> -- <paths>`; `list_archive` emits `l -slt -- <archive>`; `test_command` emits `t -- <archive>`. New operations must build commands through the same builders — never assemble archive-derived or user paths into argv directly. Known limitation (pinned by tests, not an exception): `-spd` disables wildcard selection for the user too; selecting by pattern is not supported through these builders.
+
 ## Data flow
 
 archive path → `list_archive` spawns `7zz l -slt` → `parse_slt` turns the output into `Entry` values → the GUI renders them. Listing is one command today. The add-to-archive dialog from the feature inventory is served by the pure command builder (`AddOptions`, `add_command`) plus the same spawn layer (`add`, which refuses empty paths: bare `7zz a` silently adds the whole working directory).
