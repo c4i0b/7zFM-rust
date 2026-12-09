@@ -32,7 +32,7 @@ pub use options::{
 pub use parse::{Entry, ProgressCounts, child_entries, parse_slt, slt_timestamp};
 pub use paths::{
     add_archive_name, extract_destination_name, flat_entries, is_archive_candidate, mount_join,
-    split_archive_target,
+    split_archive_target, strip_archive_prefix,
 };
 pub use platform::{Backend, BackendDecision, backend_decision};
 pub use run::{

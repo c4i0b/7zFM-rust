@@ -1832,9 +1832,8 @@ impl App {
                     matched = Some((depth, String::new()));
                     break;
                 }
-                if let Some(rest) = path
-                    .strip_prefix(frame.logical.as_str())
-                    .and_then(|rest| rest.strip_prefix('/'))
+                if let Some(rest) =
+                    sevenz_fm_core::strip_archive_prefix(path, frame.logical.as_str())
                 {
                     matched = Some((depth, rest.to_owned()));
                     break;

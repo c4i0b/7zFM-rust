@@ -531,6 +531,8 @@ Scope: bundle T22 (Windows UI path-neutral assertions, CI run 48155913504; the a
 
 DoD: both platform gates pass with cited CI runs; the multi-asset create/verify flow has an automated pin that fails when either asset or digest is missing; docs updated; `just check` green per sub-item; one commit per sub-item; pushed.
 
+Landing note (Windows virtual folders): run 48201574254 moved the remaining failures to seven UI tests whose lister workers received virtual paths (`/fake\root\arc.7z\dir`). `App::navigate_within_archive` stripped only a literal `/` after the mounted archive's logical path, while `child_path` appends the native separator on Windows, so in-archive navigation fell through to a real listing. `core::strip_archive_prefix` now accepts both separators and is unit-pinned by `archive_inner_suffix_accepts_both_native_and_archive_separators`; no UI assertion changed. Remote re-run is pending this commit.
+
 Landing note (publisher pin): `tools/test_publish_release.py` is discovered by the existing `tools-test` recipe and runs a Python fake `gh` from a temp PATH. It pins `tools/publish-release.sh:44-74` (create and update with both assets) and `:77-91` (draft state, asset count and each `sha256:<digest>`), plus the fail-loud cases for each asset digest and for gh failures. The red was a failed stale-asset query at the old `:56-57` process substitution: the loop read an empty list and the script still printed `release verified:`; the fix captures the query at `:47-48` and feeds the loop at `:58`, so a gh failure now fails the job. No dependency added.
 
 ### T29: drag-and-drop semantics and Wayland/XWayland (P1, after T24)

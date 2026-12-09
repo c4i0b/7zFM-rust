@@ -34,6 +34,15 @@ fn normalize_inner(inner: &Path) -> String {
         .to_owned()
 }
 
+pub fn strip_archive_prefix<'a>(path: &'a str, archive: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(archive)?;
+    if rest.is_empty() {
+        return Some(rest);
+    }
+    rest.strip_prefix('/')
+        .or_else(|| rest.strip_prefix(std::path::MAIN_SEPARATOR))
+}
+
 pub fn split_archive_target(path: &str) -> Option<(String, String)> {
     let target = Path::new(path);
     for ancestor in target.ancestors() {
@@ -186,6 +195,24 @@ mod tests {
             mount_join(base, "/etc/passwd"),
             PathBuf::from("/tmp/mount/etc/passwd")
         );
+    }
+
+    #[test]
+    fn archive_inner_suffix_accepts_both_native_and_archive_separators() {
+        let archive = child_path("/fake/root", "arc.7z");
+        assert_eq!(
+            strip_archive_prefix(&child_path(&archive, "dir"), &archive),
+            Some("dir")
+        );
+        assert_eq!(
+            strip_archive_prefix(&format!("{archive}/dir"), &archive),
+            Some("dir")
+        );
+        assert_eq!(
+            strip_archive_prefix("/fake/root/other.7z/dir", &archive),
+            None
+        );
+        assert_eq!(strip_archive_prefix(&archive, &archive), Some(""));
     }
 
     #[test]
