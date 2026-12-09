@@ -91,7 +91,7 @@ jobs:
   smoke-windows-wine:
     name: "run the packaged windows binary (--smoke, wine)"
     needs: check-windows
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
