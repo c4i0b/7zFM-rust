@@ -18,6 +18,14 @@ fn make_harness(app: App) -> Harness<'static, App> {
         .build_ui_state(|ui, app: &mut App| app.render(ui), app)
 }
 
+fn open_file_menu(harness: &mut Harness<'static, App>, locale: Locale) {
+    harness
+        .root()
+        .get_by_label(Str::MenuFile.text(locale))
+        .click();
+    harness.run();
+}
+
 fn open_tools_menu(harness: &mut Harness<'static, App>, locale: Locale) {
     harness
         .root()
@@ -53,7 +61,11 @@ fn assert_rendered_surfaces(harness: &mut Harness<'static, App>, locale: Locale)
     root.get_by_label(Str::MenuFile.text(locale));
     root.get_by_label(Str::MenuTools.text(locale));
     root.get_by_label(Str::ToolExtract.text(locale));
-    root.get_by_label_contains(&Str::ObjectsSelected.fmt(locale, &[("{n}", "0")]));
+    for fragment in Str::ObjectsSelected.text(locale).split("{n}") {
+        if !fragment.trim().is_empty() {
+            root.get_by_label_contains(fragment);
+        }
+    }
     root.get_by_label_contains(Str::ExtractTo.text(locale));
 }
 
@@ -65,7 +77,7 @@ fn default_app_uses_english_without_a_supported_locale() {
     assert_rendered_surfaces(&mut harness, Locale::En);
     harness.root().get_by_label("File");
     harness.root().get_by_label("Extract");
-    harness.root().get_by_label_contains("0 object(s) selected");
+    harness.root().get_by_label_contains("object(s) selected");
 }
 
 #[test]
@@ -79,7 +91,7 @@ fn supported_locale_is_auto_selected_through_the_injection_seam() {
     harness.root().get_by_label("Extrair");
     harness
         .root()
-        .get_by_label_contains("0 objeto(s) selecionado(s)");
+        .get_by_label_contains("objeto(s) selecionado(s)");
 
     let chinese = App::with_locale_detection(Some("zh_CN.UTF-8"), None, None);
     let mut harness = make_harness(chinese);
@@ -108,9 +120,10 @@ fn dialogs_errors_and_status_follow_the_selected_language() {
     for locale in Locale::ALL {
         let mut harness = make_harness(App::with_locale(Some("sample.7z".to_owned()), locale));
         harness.run();
+        open_file_menu(&mut harness, locale);
         harness
             .root()
-            .get_by_label(Str::ToolNewArchive.text(locale))
+            .get_by_label(Str::MenuNewArchive.text(locale))
             .click();
         harness.run();
         let dialog = Str::AddToArchive.text(locale);

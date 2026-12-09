@@ -85,7 +85,11 @@ fn dropped_plain_file_prefills_the_add_dialog_and_dispatches_an_add() {
     assert!(harness.state().error.is_none());
     harness.root().get_by_label("Add to archive");
 
-    harness.root().get_by_label("Add").click();
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Add")
+        .click();
     harness.run();
     let recorded = seen.lock().unwrap();
     assert_eq!(recorded.len(), 1);

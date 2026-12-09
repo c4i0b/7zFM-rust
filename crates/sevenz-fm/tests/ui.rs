@@ -78,6 +78,13 @@ fn wait_for(harness: &mut Harness<'static, App>, predicate: impl Fn(&App) -> boo
     panic!("condition not met within 5s");
 }
 
+fn status_bar_has_label(harness: &Harness<'static, App>, label: &str) -> bool {
+    harness
+        .root()
+        .query_all_by_label(label)
+        .any(|node| node.rect().min.y > 300.0)
+}
+
 fn blocking_dialogs(release: mpsc::Receiver<()>) -> sevenz_fm::DialogsProvider {
     let release = Mutex::new(release);
     Arc::new(move |_kind| {
@@ -113,7 +120,7 @@ fn renders_extract_destination_and_drop_zone() {
     let mut harness = harness(&mut app);
     harness.run();
     let root = harness.root();
-    root.get_by_label("Open");
+    root.get_by_label("Add");
     root.get_by_label_contains("Extract to");
     root.get_by_label_contains("drop entries here to extract them");
 }
@@ -143,10 +150,10 @@ fn clicking_a_row_dispatches_toggle_selection_and_toggles_the_entry() {
 }
 
 #[test]
-fn new_archive_button_dispatches_open_add_dialog_and_renders_it_parity_tb_add() {
+fn add_toolbar_button_dispatches_open_add_dialog_and_renders_it_parity_tb_add() {
     let mut harness = state_harness(app());
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    harness.root().get_by_label("Add").click();
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -158,16 +165,19 @@ fn new_archive_button_dispatches_open_add_dialog_and_renders_it_parity_tb_add() 
     root.get_by_label_contains("Level:");
     root.get_by_label_contains("Files:");
     root.get_by_label_contains("Password:");
-    root.get_by_label("Add");
 }
 
 #[test]
 fn add_dialog_requires_an_archive_path_before_starting() {
     let mut harness = state_harness(app());
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    click_file_menu(&mut harness, "New archive");
     harness.run();
-    harness.root().get_by_label("Add").click();
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Add")
+        .click();
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::RequestAdd));
     harness
@@ -179,7 +189,7 @@ fn add_dialog_requires_an_archive_path_before_starting() {
 fn add_dialog_enforces_password_match() {
     let mut harness = state_harness(app());
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    click_file_menu(&mut harness, "New archive");
     harness.run();
     harness.state_mut().add.archive_path = std::env::temp_dir()
         .join("sevenz-fm-ui-add-made.7z")
@@ -194,7 +204,11 @@ fn add_dialog_enforces_password_match() {
     harness.state_mut().add.password = "one".to_owned();
     harness.state_mut().add.password_repeat = "two".to_owned();
     harness.run();
-    harness.root().get_by_label("Add").click();
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Add")
+        .click();
     harness.run();
     harness
         .root()
@@ -205,7 +219,7 @@ fn add_dialog_enforces_password_match() {
 fn add_dialog_summary_reflects_current_options() {
     let mut harness = state_harness(app());
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    click_file_menu(&mut harness, "New archive");
     harness.run();
     harness.state_mut().add.format = sevenz_fm_core::Format::Zip;
     harness.state_mut().add.level = sevenz_fm_core::Level::Store;
@@ -228,7 +242,7 @@ fn valid_add_request_clears_errors_and_reports_status() {
     });
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    click_file_menu(&mut harness, "New archive");
     harness.run();
     harness.state_mut().add.archive_path = std::env::temp_dir()
         .join("sevenz-fm-ui-add-made.7z")
@@ -243,7 +257,11 @@ fn valid_add_request_clears_errors_and_reports_status() {
     harness.state_mut().add.password = "secret".to_owned();
     harness.state_mut().add.password_repeat = "secret".to_owned();
     harness.run();
-    harness.root().get_by_label("Add").click();
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Add")
+        .click();
     harness.run();
     harness
         .root()
@@ -318,7 +336,7 @@ fn dispatch_set_destination_renders_the_new_destination() {
 fn dispatch_remove_file_from_add_dialog_removes_the_row() {
     let mut harness = state_harness(app());
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    click_file_menu(&mut harness, "New archive");
     harness.run();
     let file = std::env::temp_dir()
         .join("sevenz-fm-ui-remove-me.txt")
@@ -364,13 +382,13 @@ fn request_add_clears_the_password_fields_after_dispatch() {
 }
 
 #[test]
-fn open_button_spawns_a_dialog_worker_without_blocking_render() {
+fn file_menu_open_spawns_a_dialog_worker_without_blocking_render() {
     let (release, gate) = mpsc::channel();
     let mut app = app();
     app.dialogs = blocking_dialogs(gate);
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("Open").click();
+    click_file_menu(&mut harness, "Open archive…");
     harness.run();
     assert_eq!(
         harness.state().dialog_pending,
@@ -404,7 +422,7 @@ fn add_dialog_browse_buttons_spawn_dialog_workers_without_blocking_render() {
     app.dialogs = blocking_dialogs(gate);
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    click_file_menu(&mut harness, "New archive");
     harness.run();
     let window = harness.root().get_by_label("Add to archive");
     window.get_by_label("Browse").click();
@@ -439,7 +457,7 @@ fn open_dialog_outcome_starts_a_listing() {
     });
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("Open").click();
+    click_file_menu(&mut harness, "Open archive…");
     wait_for(&mut harness, |app| {
         app.last_command()
             == Some(&Command::OpenArchive {
@@ -480,7 +498,7 @@ fn add_dialog_browse_outcome_sets_the_archive_path() {
     });
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    click_file_menu(&mut harness, "New archive");
     harness.run();
     let window = harness.root().get_by_label("Add to archive");
     window.get_by_label("Browse").click();
@@ -508,7 +526,7 @@ fn add_files_outcome_extends_the_add_dialog_paths() {
     });
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    click_file_menu(&mut harness, "New archive");
     harness.run();
     harness.root().get_by_label("Add files…").click();
     wait_for(&mut harness, |app| {
@@ -538,7 +556,7 @@ fn add_folder_outcome_appends_the_folder() {
     });
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("New archive…").click();
+    click_file_menu(&mut harness, "New archive");
     harness.run();
     harness.root().get_by_label("Add folder…").click();
     wait_for(&mut harness, |app| {
@@ -559,7 +577,7 @@ fn cancelled_dialog_dispatches_nothing_and_clears_the_pending_state() {
     app.dialogs = Arc::new(|_kind| None);
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("Open").click();
+    click_file_menu(&mut harness, "Open archive…");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -584,9 +602,9 @@ fn a_second_dialog_request_while_one_is_open_is_rejected() {
     app.dialogs = blocking_dialogs(gate);
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("Open").click();
+    click_file_menu(&mut harness, "Open archive…");
     harness.run();
-    harness.root().get_by_label("Open").click();
+    click_file_menu(&mut harness, "Open archive…");
     harness.run();
     harness
         .root()
@@ -737,7 +755,11 @@ fn second_add_while_one_runs_is_rejected_and_the_first_still_lands() {
     app.add.password_repeat = "secret".to_owned();
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("Add").click();
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Add")
+        .click();
     harness.run();
     assert_eq!(harness.state().status.as_deref(), Some("adding 1 items"));
     assert!(harness.state().add.password.is_empty());
@@ -766,7 +788,11 @@ fn worker_error_surfaces_in_the_error_banner() {
     app.add.paths = vec!["/tmp/sevenz-fm-ui-source.txt".to_owned()];
     let mut harness = state_harness(app);
     harness.run();
-    harness.root().get_by_label("Add").click();
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Add")
+        .click();
     harness.run();
     let _ = release.send(Err("7zz exited with 2: cannot open".to_owned()));
     wait_for(&mut harness, |app| app.error.is_some());
@@ -1601,6 +1627,33 @@ fn open_file_menu(harness: &mut Harness<'static, App>) {
     harness.run();
 }
 
+fn click_file_menu(harness: &mut Harness<'static, App>, label: &str) {
+    open_file_menu(harness);
+    harness.root().get_by_label(label).click();
+    harness.run();
+}
+
+#[test]
+fn menu_bar_uses_the_upstream_menu_order_parity_m_file_parity_m_edit_parity_m_view_parity_m_favorites_parity_m_tools_parity_m_help()
+ {
+    let mut harness = state_harness(app());
+    harness.run();
+    let menu = harness.root().query_by_role(Role::Menu).expect("menu bar");
+    let labels: Vec<String> = menu
+        .children()
+        .map(|node| {
+            node.accesskit_node()
+                .label()
+                .expect("menu caption")
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        ["File", "Edit", "View", "Favorites", "Tools", "Help"]
+    );
+}
+
 #[test]
 fn menu_bar_renders_every_upstream_menu_bar_parity_m_file_parity_m_edit_parity_m_tools_parity_m_view_parity_m_favorites_parity_m_help()
  {
@@ -1663,14 +1716,52 @@ fn menu_file_test_archive_dispatches_request_test() {
 }
 
 #[test]
-fn toolbar_renders_the_shell_buttons_with_labels() {
+fn toolbar_shows_exactly_the_seven_upstream_bitmap_buttons_in_order_parity_tb_add_parity_tb_extract_parity_tb_test_parity_tb_copy_to_parity_tb_move_to_parity_tb_delete_parity_tb_properties()
+ {
     let mut harness = state_harness(app());
     harness.run();
     let root = harness.root();
-    root.get_by_label("Open");
-    root.get_by_label("New archive…");
-    root.get_by_label("Extract");
-    root.get_by_label("Test");
+    let labels: Vec<String> = root
+        .query_all_by_role(Role::Button)
+        .filter(|node| {
+            let rect = node.rect();
+            rect.min.y > 31.0 && rect.max.y < 100.0
+        })
+        .map(|node| {
+            node.accesskit_node()
+                .label()
+                .expect("toolbar button label")
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        ["Add", "Extract", "Test", "Copy", "Move", "Delete", "Info"]
+    );
+    assert!(root.query_by_label("Open").is_none());
+    assert!(root.query_by_label("New archive…").is_none());
+}
+
+#[test]
+fn file_menu_keeps_open_and_new_archive_commands_after_the_toolbar_cleanup_parity_m_open() {
+    let (release, gate) = mpsc::channel();
+    let mut app = app();
+    app.dialogs = blocking_dialogs(gate);
+    let mut harness = state_harness(app);
+    harness.run();
+    click_file_menu(&mut harness, "Open archive…");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestDialog {
+            kind: DialogKind::OpenArchive
+        })
+    );
+    click_file_menu(&mut harness, "New archive");
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenAddDialog)
+    );
+    let _ = release.send(());
 }
 
 #[test]
@@ -1722,7 +1813,7 @@ fn toolbar_button_rect_gaps_are_numeric_parity_tb_add_parity_tb_extract_parity_t
     let mut harness = state_harness(app());
     harness.run();
     let root = harness.root();
-    let add = root.get_by_label("New archive…").rect();
+    let add = root.get_by_label("Add").rect();
     let extract = root.get_by_label("Extract").rect();
     let test = root.get_by_label("Test").rect();
     let first_gap = extract.min.x - add.max.x;
@@ -1768,18 +1859,10 @@ fn standard_toolbar_button_rect_gaps_are_numeric_parity_cfg_toolbar_spacing() {
     let mut harness = state_harness(app());
     harness.run();
     let root = harness.root();
-    let rects: Vec<_> = [
-        "New archive…",
-        "Extract",
-        "Test",
-        "Copy",
-        "Move",
-        "Delete",
-        "Info",
-    ]
-    .iter()
-    .map(|label| root.get_by_label(label).rect())
-    .collect();
+    let rects: Vec<_> = ["Add", "Extract", "Test", "Copy", "Move", "Delete", "Info"]
+        .iter()
+        .map(|label| root.get_by_label(label).rect())
+        .collect();
     let gaps: Vec<f32> = rects
         .windows(2)
         .map(|pair| pair[1].min.x - pair[0].max.x)
@@ -1800,15 +1883,42 @@ fn standard_toolbar_button_rect_gaps_are_numeric_parity_cfg_toolbar_spacing() {
 }
 
 #[test]
+fn status_bar_shows_upstream_selected_total_and_size_date_cells_parity_s_n_selected_items() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    assert!(status_bar_has_label(&harness, "0 / 5 object(s) selected"));
+    harness.root().get_by_label("alpha.txt").click();
+    harness.run();
+    assert!(status_bar_has_label(&harness, "1 / 5 object(s) selected"));
+    assert!(status_bar_has_label(&harness, "100"));
+    assert!(status_bar_has_label(
+        &harness,
+        &format_time(200, TimeDisplay::Second)
+    ));
+    harness
+        .root()
+        .get_by_label("beta.txt")
+        .click_modifiers(egui::Modifiers::CTRL);
+    harness.run();
+    assert!(status_bar_has_label(&harness, "2 / 5 object(s) selected"));
+    assert!(status_bar_has_label(&harness, "150"));
+    assert!(status_bar_has_label(
+        &harness,
+        &format_time(300, TimeDisplay::Second)
+    ));
+}
+
+#[test]
 fn status_bar_renders_archive_path_selection_count_and_op_status() {
     let mut harness = state_harness(app());
     harness.run();
     let root = harness.root();
     root.get_by_label("sample.7z");
-    root.get_by_label("0 object(s) selected");
+    root.get_by_label("0 / 7 object(s) selected");
     harness.root().get_by_label("hello.txt").click();
     harness.run();
-    harness.root().get_by_label("1 object(s) selected");
+    harness.root().get_by_label("1 / 7 object(s) selected");
 }
 
 #[test]
@@ -2519,7 +2629,7 @@ fn clicking_a_row_dispatches_a_single_selection() {
             shift: false,
         })
     );
-    harness.root().get_by_label("1 object(s) selected");
+    harness.root().get_by_label("1 / 5 object(s) selected");
 }
 
 #[test]
@@ -2607,7 +2717,7 @@ fn ctrl_a_dispatches_select_all_and_renders_the_count() {
         harness.state().last_command(),
         Some(&Command::SelectAllPanel { panel: 0 })
     );
-    harness.root().get_by_label("5 object(s) selected");
+    harness.root().get_by_label("5 / 5 object(s) selected");
 }
 
 #[test]
@@ -2625,7 +2735,7 @@ fn edit_menu_invert_selection_dispatches_the_command_parity_m_invert_selection()
         harness.state().last_command(),
         Some(&Command::InvertPanelSelection { panel: 0 })
     );
-    harness.root().get_by_label("4 object(s) selected");
+    harness.root().get_by_label("4 / 5 object(s) selected");
 }
 
 #[test]
@@ -2644,7 +2754,7 @@ fn edit_menu_select_all_dispatches_for_the_focused_panel_parity_m_select_all() {
         harness.state().last_command(),
         Some(&Command::SelectAllPanel { panel: 1 })
     );
-    harness.root().get_by_label("1 object(s) selected");
+    harness.root().get_by_label("1 / 1 object(s) selected");
 }
 
 fn row_y(harness: &Harness<'static, App>, label: &str) -> f32 {
@@ -2700,11 +2810,11 @@ fn clicking_a_panel_row_makes_it_the_status_bar_selection_target() {
     wait_for(&mut harness, |app| {
         !app.panels[0].entries.is_empty() && !app.panels[1].entries.is_empty()
     });
-    harness.root().get_by_label("0 object(s) selected");
+    harness.root().get_by_label("0 / 5 object(s) selected");
     harness.root().get_by_label("gamma.txt").click();
     harness.run();
     assert_eq!(harness.state().focused_panel, 1);
-    harness.root().get_by_label("1 object(s) selected");
+    harness.root().get_by_label("1 / 1 object(s) selected");
     assert_eq!(
         harness
             .root()
@@ -7486,8 +7596,10 @@ fn folders_history_removes_a_selected_entry_parity_nav_history_delete() {
 }
 
 fn outside_menu_click(harness: &Harness<'static, App>) {
-    let label = Str::ObjectsSelected.fmt(Locale::En, &[("{n}", "0")]);
-    harness.root().get_by_label(&label).click();
+    harness
+        .root()
+        .get_by_label_contains("object(s) selected")
+        .click();
 }
 
 #[test]

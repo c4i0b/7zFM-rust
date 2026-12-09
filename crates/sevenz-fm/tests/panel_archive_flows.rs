@@ -54,6 +54,13 @@ fn state_harness(app: App) -> Harness<'static, App> {
         .build_ui_state(|ui, app: &mut App| app.render(ui), app)
 }
 
+fn click_file_menu(harness: &mut Harness<'static, App>, label: &str) {
+    harness.root().get_by_label("File").click();
+    harness.run();
+    harness.root().get_by_label(label).click();
+    harness.run();
+}
+
 fn wait_for(harness: &mut Harness<'static, App>, predicate: impl Fn(&App) -> bool) {
     for _ in 0..500 {
         harness.run();
@@ -156,8 +163,7 @@ fn panel_add_selection_prefills_the_add_dialog_and_dispatches_the_op() {
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     select(&mut harness, "alpha.txt");
 
-    harness.root().get_by_label("New archive…").click();
-    harness.run();
+    click_file_menu(&mut harness, "New archive");
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::OpenAddDialogForPanel { panel: 0 })
@@ -165,7 +171,11 @@ fn panel_add_selection_prefills_the_add_dialog_and_dispatches_the_op() {
     assert!(harness.state().add.open);
     assert_eq!(harness.state().add.paths, vec![panel_child("alpha.txt")]);
     assert_eq!(harness.state().add.archive_path, panel_child("alpha.7z"));
-    harness.root().get_by_label("Add").click();
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Add")
+        .click();
     wait_for(&mut harness, |app| app.status.as_deref() == Some("added"));
     let recorded = seen.lock().unwrap();
     assert_eq!(recorded.len(), 1);
@@ -186,8 +196,7 @@ fn panel_add_multi_selection_derives_the_parent_folder_archive_name() {
         shift: false,
     });
     harness.run();
-    harness.root().get_by_label("New archive…").click();
-    harness.run();
+    click_file_menu(&mut harness, "New archive");
     assert_eq!(
         harness.state().add.paths,
         vec![panel_child("alpha.txt"), panel_child("sub")]

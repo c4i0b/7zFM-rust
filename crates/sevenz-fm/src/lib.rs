@@ -1,7 +1,8 @@
 use eframe::egui;
 use sevenz_fm_core::{
     AddOptions, BackendDecision, CopyInfo, Entry, Format, InfoValue, Level, Method, OverwriteMode,
-    PathMode, ProgressCounts, UpdateMode, child_path, is_archive_candidate,
+    PathMode, ProgressCounts, UpdateMode, archive_entry_to_fs, child_path, format_size,
+    is_archive_candidate,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -5496,14 +5497,6 @@ impl App {
                         }
                     }
                 });
-                egui::menu::MenuButton::new(Str::MenuHelp.text(locale)).ui(ui, |ui| {
-                    if ui.button(Str::MenuHelpContents.text(locale)).clicked() {
-                        command = Some(Command::ShowHelp);
-                    }
-                    if ui.button(Str::MenuAbout.text(locale)).clicked() {
-                        command = Some(Command::ShowAbout);
-                    }
-                });
                 egui::menu::MenuButton::new(Str::MenuTools.text(locale)).ui(ui, |ui| {
                     if ui.button(Str::MenuOptions.text(locale)).clicked() {
                         command = Some(Command::OpenOptions);
@@ -5525,6 +5518,14 @@ impl App {
                         }
                     }
                 });
+                egui::menu::MenuButton::new(Str::MenuHelp.text(locale)).ui(ui, |ui| {
+                    if ui.button(Str::MenuHelpContents.text(locale)).clicked() {
+                        command = Some(Command::ShowHelp);
+                    }
+                    if ui.button(Str::MenuAbout.text(locale)).clicked() {
+                        command = Some(Command::ShowAbout);
+                    }
+                });
             });
             if let Some(command) = command {
                 self.dispatch(command);
@@ -5535,17 +5536,12 @@ impl App {
                 let mut command: Option<Command> = None;
                 let options = self.view_options;
                 if options.show_archive_toolbar {
-                    if ui.button(Str::ToolOpen.text(locale)).clicked() {
-                        command = Some(Command::RequestDialog {
-                            kind: DialogKind::OpenArchive,
-                        });
-                    }
                     if toolbar_button(
                         ui,
                         &mut self.icons.add,
                         "icon-add",
                         ICON_ADD,
-                        Str::ToolNewArchive.text(locale),
+                        Str::AddButton.text(locale),
                         options.large_buttons,
                         options.show_buttons_text,
                     )
@@ -5661,6 +5657,52 @@ impl App {
                 }
             });
         });
+        let (status_entries, status_selected, status_focused) = if self.archive.is_some() {
+            (
+                self.entries
+                    .iter()
+                    .map(archive_entry_to_fs)
+                    .collect::<Vec<_>>(),
+                self.selected.clone(),
+                self.selected.iter().next().cloned(),
+            )
+        } else {
+            let panel = &self.panels[self.focused_panel];
+            (
+                panel.rows(self.view_options.show_hidden),
+                panel.selection.selected.clone(),
+                panel.selection.focused_row.clone(),
+            )
+        };
+        let status_count = Str::ObjectsSelected.fmt(
+            locale,
+            &[(
+                "{n}",
+                &format!("{} / {}", status_selected.len(), status_entries.len()),
+            )],
+        );
+        let status_selected_size = if status_selected.is_empty() {
+            String::new()
+        } else {
+            format_size(
+                status_entries
+                    .iter()
+                    .filter(|entry| status_selected.contains(&entry.name))
+                    .filter_map(|entry| entry.size)
+                    .sum(),
+            )
+        };
+        let focused_entry = status_focused
+            .as_deref()
+            .and_then(|name| status_entries.iter().find(|entry| entry.name == name));
+        let status_focused_size = focused_entry
+            .and_then(|entry| entry.size)
+            .map(format_size)
+            .unwrap_or_default();
+        let status_focused_date = focused_entry
+            .and_then(|entry| entry.modified)
+            .map(|secs| format_time(secs, self.view_options.time_display))
+            .unwrap_or_default();
         egui::Panel::bottom("statusbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 if self.archive.is_some() {
@@ -5673,12 +5715,13 @@ impl App {
                     ui.monospace(&self.panels[self.focused_panel].path);
                 }
                 ui.separator();
-                let count = if self.archive.is_some() {
-                    self.selected.len()
-                } else {
-                    self.panels[self.focused_panel].selection.selected.len()
-                };
-                ui.label(Str::ObjectsSelected.fmt(locale, &[("{n}", &count.to_string())]));
+                ui.label(&status_count);
+                ui.separator();
+                ui.label(&status_selected_size);
+                ui.separator();
+                ui.label(&status_focused_size);
+                ui.separator();
+                ui.label(&status_focused_date);
                 if let Some(status) = &self.status {
                     ui.separator();
                     ui.label(status);

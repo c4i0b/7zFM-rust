@@ -396,6 +396,18 @@ pub fn format_modified(secs: u64) -> String {
     format_time(secs, TimeDisplay::Second)
 }
 
+pub fn format_size(value: u64) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(' ');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
 pub fn archive_entry_to_fs(entry: &Entry) -> FsEntry {
     FsEntry {
         name: entry.path.clone(),
