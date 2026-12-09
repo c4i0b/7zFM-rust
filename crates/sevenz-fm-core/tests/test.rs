@@ -4,9 +4,21 @@ use sevenz_fm_core::{
     AddOptions, Level, StreamItem, add, list_command, sevenz_stream, test_archive,
     test_archive_entries,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+
+#[cfg(not(windows))]
+fn star_member(root: &Path) -> Option<String> {
+    let star = root.join("star*.txt");
+    std::fs::write(&star, b"STARDATA").expect("write wildcard-named member");
+    Some(star.display().to_string())
+}
+
+#[cfg(windows)]
+fn star_member(_root: &Path) -> Option<String> {
+    None
+}
 
 fn fixture_archive() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z")
@@ -36,20 +48,17 @@ fn test_entries_with_real_7zz_selects_only_the_named_members_parity_cli_t() {
     let good = root.join("good.txt");
     let bad = root.join("bad.txt");
     let dash = root.join("-dash.txt");
-    let star = root.join("star*.txt");
+    let star = star_member(root.as_path());
     std::fs::write(&good, b"GOODCONTENT").expect("write good member");
     std::fs::write(&bad, b"BADCONTENTX").expect("write bad member");
     std::fs::write(&dash, b"DASHCONTENT").expect("write dash member");
-    #[cfg(not(windows))]
-    std::fs::write(&star, b"STARDATA").expect("write wildcard-named member");
     let archive = root.join("arc.7z");
     let mut members = vec![
         good.display().to_string(),
         bad.display().to_string(),
         dash.display().to_string(),
     ];
-    #[cfg(not(windows))]
-    members.push(star.display().to_string());
+    members.extend(star.clone());
     add(&AddOptions {
         archive: archive.display().to_string(),
         paths: members,
@@ -68,9 +77,10 @@ fn test_entries_with_real_7zz_selects_only_the_named_members_parity_cli_t() {
     test_archive_entries(&archive, &["good.txt".to_owned()], None).expect("good member passes");
     test_archive_entries(&archive, &["-dash.txt".to_owned()], None)
         .expect("a dash-named member must pass after the separator");
-    #[cfg(not(windows))]
-    test_archive_entries(&archive, &["star*.txt".to_owned()], None)
-        .expect("a wildcard-named member must be literal with -spd");
+    if let Some(name) = star {
+        test_archive_entries(&archive, &[name], None)
+            .expect("a wildcard-named member must be literal with -spd");
+    }
     assert!(
         test_archive_entries(&archive, &["bad.txt".to_owned()], None).is_err(),
         "a corrupted named member must fail"
