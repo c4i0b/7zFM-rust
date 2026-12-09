@@ -735,6 +735,22 @@ Status: open. Priority P1. Evidence: golden2 measured values (`~/Desktop/screens
 Scope: after T45 (theme) and building on G5 columns, fix row pitch/spacing, date format (minute precision), thousands-grouped sizes with folder aggregation, the remaining 2-4 derivable columns (Attributes/CRC/Encrypted/Method/Block from `-slt`), and the sunken 3-cell status bar styling. Pin each with kittest at two viewport sizes. Document non-derivable fields with citations.
 DoD: measured row pitch within ~±2px of reference, date/size formats match, columns complete or decided, kittest pins, `just check` green, one commit, docs updated, pushed.
 
+### T49: Simplify the bottom area (remove the inline extract strip)
+
+Status: open. Priority P1 after the prototypes. Owner observation (2026-12-09, original 7zFM 26.06 on Windows): the original has NO inline extract bar — only the status bar (`0 / 2 object(s) selected` plus sunken cells). Ours adds an "Extract to: [path] Browse | Extract selection" strip and a drop zone above the status bar.
+
+Scope: match upstream — extraction happens through the Extract dialog (already implemented, T7/G6); remove the inline destination strip and the drop zone from the shell (keep drag-to-extract working through the existing drag path, or route drops to the Extract dialog with the destination prefilled). Status bar keeps the four upstream parts. Update the extract flow pins and the golden comparison note.
+
+DoD: no inline extract strip; drag/drop extraction still works and is pinned; status bar matches upstream; `just check` green (incl `just parity`); one commit; docs updated; pushed.
+
+### T50: Folder tree as an optional, off-by-default extension
+
+Status: open. Priority P2 after the prototypes. Owner observation: the original 7zFM has NO folder tree at all (`CPP/7zip/UI/FileManager` has no TreeView/PanelTree; verified at pinned 26.06), so the tree we built (T4b) is an extension, not parity. The owner considers it may have been unnecessary.
+
+Scope: keep the tree code but make it an explicit, toggleable extension (View > Show folder tree, plus a session setting), OFF by default so the shell matches upstream's two-panel list layout. Folders still navigate by Enter/Backspace/address bar. The prototype winner may revive it as a PeaZip-style navigation sidebar — decide after the owner picks a prototype; if the PeaZip-style sidebar wins, this becomes "tree/sidebar on by default, styled per the chosen theme" with the same toggle.
+
+DoD: tree hidden by default; toggle in View menu dispatching a registry command; kittest pins for default state and toggle; catalog/features wording corrected (tree = extension); `just check` green; one commit; docs updated; pushed.
+
 ### T40: Verify the two-asset release remotely (P1, after T39)
 
 Status: done (all five release jobs green in run 48356226445; both assets published and verified; see landing note). Blocks: none. Bookkeeping task: diagnose and fix the CI setup failure, then verify the release remotely; no new user-visible feature.
