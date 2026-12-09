@@ -22,8 +22,8 @@ pub use model::{
     Column, ColumnVisibility, CopyInfo, FsEntry, InfoValue, PARENT_NAME, PanelTree, Selection,
     SortKey, SortState, TimeDisplay, ancestor_paths, apply_sort, archive_entry_to_fs,
     archive_info_rows, child_path, copy_info, file_info_rows, format_modified, format_time,
-    move_focus, parent_path, select_by_mask, select_by_type, sorted_entries, tree_node_name,
-    validate_folder_name, virtual_display, wildcard_matches,
+    is_hidden_name, move_focus, parent_path, select_by_mask, select_by_type, sorted_entries,
+    tree_node_name, validate_folder_name, virtual_display, visible_entries, wildcard_matches,
 };
 pub use options::{
     AddOptions, BenchmarkOptions, ExtractOptions, Format, HashAlgorithm, HashOptions, Level,

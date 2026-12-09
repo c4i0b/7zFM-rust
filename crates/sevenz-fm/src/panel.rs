@@ -2,7 +2,7 @@ use eframe::egui;
 use sevenz_fm_core::{
     Column, ColumnVisibility, Entry, FsEntry, HashAlgorithm, PARENT_NAME, PanelTree, Selection,
     SortKey, SortState, ancestor_paths, apply_sort, archive_entry_to_fs, child_path, format_time,
-    parent_path, sorted_entries, tree_node_name, virtual_display,
+    is_hidden_name, parent_path, sorted_entries, tree_node_name, virtual_display, visible_entries,
 };
 use std::io;
 use std::path::PathBuf;
@@ -138,25 +138,29 @@ impl Panel {
         self.pending_path = None;
     }
 
-    pub fn rows(&self) -> Vec<FsEntry> {
-        sorted_entries(&self.entries, self.sort)
+    pub fn rows(&self, show_hidden: bool) -> Vec<FsEntry> {
+        if self.archives.is_empty() {
+            sorted_entries(&visible_entries(&self.entries, show_hidden), self.sort)
+        } else {
+            sorted_entries(&self.entries, self.sort)
+        }
     }
 
     pub fn apply_sort(&mut self, key: SortKey) {
         apply_sort(&mut self.sort, key);
     }
 
-    pub fn select_row(&mut self, name: &str, ctrl: bool, shift: bool) {
-        let rows = self.rows();
+    pub fn select_row(&mut self, name: &str, ctrl: bool, shift: bool, show_hidden: bool) {
+        let rows = self.rows(show_hidden);
         self.selection.select_row(&rows, name, ctrl, shift);
     }
 
-    pub fn select_all(&mut self) {
-        self.selection.select_all(&self.entries);
+    pub fn select_all(&mut self, show_hidden: bool) {
+        self.selection.select_all(&self.rows(show_hidden));
     }
 
-    pub fn invert_selection(&mut self) {
-        self.selection.invert(&self.entries);
+    pub fn invert_selection(&mut self, show_hidden: bool) {
+        self.selection.invert(&self.rows(show_hidden));
     }
 }
 
@@ -223,7 +227,16 @@ pub fn show(
                         let tree_width = (ui.available_width() * 0.35).clamp(80.0, 200.0);
                         ui.vertical(|ui| {
                             ui.set_width(tree_width);
-                            show_tree(ui, panel, index, commands, locale);
+                            show_tree(
+                                ui,
+                                panel,
+                                index,
+                                commands,
+                                TreeStyle {
+                                    locale,
+                                    show_hidden: options.show_hidden,
+                                },
+                            );
                         });
                         ui.separator();
                     }
@@ -243,11 +256,14 @@ pub fn show(
                                 size: None,
                                 modified: None,
                             };
-                            let rows: Vec<FsEntry> = if options.show_dots {
-                                std::iter::once(parent).chain(panel.rows()).collect()
-                            } else {
-                                panel.rows()
-                            };
+                            let rows: Vec<FsEntry> =
+                                if options.show_dots && parent_path(&panel.path).is_some() {
+                                    std::iter::once(parent)
+                                        .chain(panel.rows(options.show_hidden))
+                                        .collect()
+                                } else {
+                                    panel.rows(options.show_hidden)
+                                };
                             if let Some(icon_size) = icon_size {
                                 ui.horizontal_wrapped(|ui| {
                                     for entry in &rows {
@@ -535,12 +551,18 @@ fn show_context_menu(
         });
 }
 
+#[derive(Clone, Copy)]
+struct TreeStyle {
+    locale: Locale,
+    show_hidden: bool,
+}
+
 fn show_tree(
     ui: &mut egui::Ui,
     panel: &Panel,
     index: usize,
     commands: &mut Vec<Command>,
-    locale: Locale,
+    style: TreeStyle,
 ) {
     let Some(root) = ancestor_paths(&panel.path).into_iter().next() else {
         return;
@@ -549,7 +571,7 @@ fn show_tree(
         .id_salt(format!("panel-tree-{index}"))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            show_tree_node(ui, panel, index, &root, 0, commands, locale);
+            show_tree_node(ui, panel, index, &root, 0, commands, style);
         });
 }
 
@@ -560,7 +582,7 @@ fn show_tree_node(
     path: &str,
     depth: usize,
     commands: &mut Vec<Command>,
-    locale: Locale,
+    style: TreeStyle,
 ) {
     let expanded = panel.tree.expanded.contains(path);
     let pending = panel.tree.pending.contains(path);
@@ -572,7 +594,7 @@ fn show_tree_node(
                 egui::WidgetInfo::labeled(
                     egui::Role::Button,
                     false,
-                    Str::Loading.fmt(locale, &[("{path}", path)]),
+                    Str::Loading.fmt(style.locale, &[("{path}", path)]),
                 )
             });
         } else {
@@ -582,9 +604,9 @@ fn show_tree_node(
                     .frame(false),
             );
             let action = if expanded {
-                Str::Collapse.text(locale)
+                Str::Collapse.text(style.locale)
             } else {
-                Str::Expand.text(locale)
+                Str::Expand.text(style.locale)
             };
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{action} {path}"))
@@ -604,7 +626,7 @@ fn show_tree_node(
                 egui::Role::Button,
                 true,
                 current,
-                Str::TreeLabel.fmt(locale, &[("{path}", path)]),
+                Str::TreeLabel.fmt(style.locale, &[("{path}", path)]),
             )
         });
         if response.clicked() {
@@ -619,7 +641,10 @@ fn show_tree_node(
     });
     if expanded && let Some(children) = panel.tree.loaded.get(path) {
         for child in children {
-            show_tree_node(ui, panel, index, child, depth + 1, commands, locale);
+            if !style.show_hidden && is_hidden_name(&tree_node_name(child)) {
+                continue;
+            }
+            show_tree_node(ui, panel, index, child, depth + 1, commands, style);
         }
     }
 }

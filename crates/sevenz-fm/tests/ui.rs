@@ -1900,6 +1900,51 @@ fn fs_map() -> sevenz_fm::FsListerProvider {
     })
 }
 
+fn hidden_fs_map() -> sevenz_fm::FsListerProvider {
+    Arc::new(|path: String| {
+        Ok(match path.as_str() {
+            "/" => vec![fs_entry("fake", true, None, None)],
+            "/fake" => vec![
+                fs_entry("root", true, None, None),
+                fs_entry(".hidden_dir", true, None, None),
+                fs_entry("other", true, None, None),
+            ],
+            p if p == fake_path(&["root"]) => {
+                let mut entries = root_entries();
+                entries.push(fs_entry("arc.7z", false, Some(500), Some(1)));
+                entries.push(fs_entry(".secret", false, Some(9), Some(150)));
+                entries.push(fs_entry(".config", true, None, Some(160)));
+                entries
+            }
+            p if p == fake_path(&["root", "sub"]) => sub_entries(),
+            p if p == fake_path(&["other"]) => other_entries(),
+            _ => panic!("unexpected listing path: {path}"),
+        })
+    })
+}
+
+fn hidden_panel_app() -> App {
+    let mut app = App::new(None);
+    app.fs_lister = hidden_fs_map();
+    app.panels[0].path = fake_path(&["root"]);
+    app.panels[1].path = fake_path(&["other"]);
+    app.panel_count = 2;
+    app
+}
+
+fn dotfile_archive_entries() -> Vec<sevenz_fm_core::Entry> {
+    let mut entries = archive_entries();
+    entries.push(archive_entry(".member.txt", false, Some(4)));
+    entries.push(archive_entry(".hdir/inside.txt", false, Some(5)));
+    entries
+}
+
+fn hidden_archive_app() -> App {
+    let mut app = hidden_panel_app();
+    app.mount = Arc::new(|request| Ok(mount_outcome(&request, dotfile_archive_entries())));
+    app
+}
+
 fn default_panel_app() -> App {
     let mut app = App::new(None);
     app.fs_lister = fs_map();
@@ -5977,6 +6022,131 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_set
     assert!(!harness.state().view_options.show_dots);
     assert!(!harness.state().view_options.show_grid);
     assert!(harness.state().view_options.single_click);
+}
+
+#[test]
+fn root_folder_does_not_render_a_parent_row_when_show_dots_is_on() {
+    let mut app = App::new(None);
+    app.fs_lister = fs_map();
+    app.panels[0].path = "/".to_owned();
+    app.panels[0].address_input = "/".to_owned();
+    app.panels[1].path = fake_path(&["other"]);
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    assert!(harness.state().view_options.show_dots);
+    harness.root().get_by_label("fake");
+    assert!(
+        harness.root().query_by_label("..").is_none(),
+        "upstream suppresses the parent row at the root folder"
+    );
+}
+
+#[test]
+fn dotfiles_and_dotdirectories_are_hidden_by_default() {
+    let mut harness = state_harness(hidden_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    wait_for(&mut harness, |app| {
+        app.panels[0].tree.loaded.contains_key("/fake")
+    });
+    assert!(!harness.state().view_options.show_hidden);
+    let root = harness.root();
+    root.get_by_label("alpha.txt");
+    assert!(root.query_by_label(".secret").is_none());
+    assert!(root.query_by_label(".config").is_none());
+    assert!(
+        root.query_by_label(&format!("tree {}", fake_path(&[".hidden_dir"])))
+            .is_none()
+    );
+    assert!(
+        harness.state().panels[0]
+            .entries
+            .iter()
+            .any(|entry| entry.name == ".secret"),
+        "the listing keeps hidden entries so a toggle can reveal them"
+    );
+}
+
+#[test]
+fn ctrl_h_reveals_and_hides_dot_entries() {
+    let mut harness = state_harness(hidden_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::H);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowHidden,
+            enabled: true
+        })
+    );
+    assert!(harness.state().view_options.show_hidden);
+    harness.root().get_by_label(".secret");
+    harness.root().get_by_label(".config");
+    assert!(
+        harness
+            .root()
+            .query_all_by_label(&format!("tree {}", fake_path(&[".hidden_dir"])))
+            .count()
+            > 0
+    );
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::H);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowHidden,
+            enabled: false
+        })
+    );
+    assert!(!harness.state().view_options.show_hidden);
+    assert!(harness.root().query_by_label(".secret").is_none());
+}
+
+#[test]
+fn view_menu_show_hidden_files_reveals_dot_entries() {
+    let mut harness = state_harness(hidden_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("View").click();
+    harness.run();
+    harness.root().get_by_label("Show hidden files").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowHidden,
+            enabled: true
+        })
+    );
+    assert!(harness.state().view_options.show_hidden);
+    harness.root().get_by_label(".secret");
+    harness.root().get_by_label(".config");
+}
+
+#[test]
+fn hidden_toggle_never_filters_members_inside_a_mounted_archive() {
+    let mut harness = state_harness(hidden_archive_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
+    assert!(!harness.state().view_options.show_hidden);
+    let root = harness.root();
+    root.get_by_label("hello.txt");
+    root.get_by_label(".member.txt");
+    root.get_by_label(".hdir");
+    assert!(root.query_by_label(".secret").is_none());
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::H);
+    harness.run();
+    assert!(harness.state().view_options.show_hidden);
+    let root = harness.root();
+    root.get_by_label("hello.txt");
+    root.get_by_label(".member.txt");
+    root.get_by_label(".hdir");
+    assert!(root.query_by_label(".secret").is_none());
 }
 
 #[test]

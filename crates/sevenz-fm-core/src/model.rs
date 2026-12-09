@@ -107,6 +107,21 @@ impl Default for SortState {
 
 pub const PARENT_NAME: &str = "..";
 
+pub fn is_hidden_name(name: &str) -> bool {
+    name.starts_with('.') && name != "." && name != ".."
+}
+
+pub fn visible_entries(entries: &[FsEntry], show_hidden: bool) -> Vec<FsEntry> {
+    if show_hidden {
+        return entries.to_vec();
+    }
+    entries
+        .iter()
+        .filter(|entry| !is_hidden_name(&entry.name))
+        .cloned()
+        .collect()
+}
+
 pub fn sorted_entries(entries: &[FsEntry], sort: SortState) -> Vec<FsEntry> {
     let mut sorted = entries.to_vec();
     if sort.key == SortKey::Unsorted {
@@ -611,6 +626,34 @@ mod tests {
             ],
             SortState::default(),
         )
+    }
+
+    #[test]
+    fn hidden_dot_entries_are_excluded_until_the_toggle_is_on() {
+        let entries = [
+            entry(".env", false, Some(3), None),
+            entry(".config", true, None, None),
+            entry("visible.txt", false, Some(1), None),
+            entry("notes.md", false, Some(2), None),
+        ];
+        assert_eq!(
+            names(&visible_entries(&entries, false)),
+            ["visible.txt", "notes.md"]
+        );
+        assert_eq!(
+            names(&visible_entries(&entries, true)),
+            [".env", ".config", "visible.txt", "notes.md"]
+        );
+    }
+
+    #[test]
+    fn hidden_name_predicate_keeps_parent_rows_and_dots_inside_names() {
+        assert!(is_hidden_name(".secret"));
+        assert!(is_hidden_name(".hidden_dir"));
+        assert!(!is_hidden_name(".."));
+        assert!(!is_hidden_name("."));
+        assert!(!is_hidden_name("a.b"));
+        assert!(!is_hidden_name("visible"));
     }
 
     #[test]

@@ -1307,6 +1307,7 @@ impl WorkFolder {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ViewOptions {
     pub show_dots: bool,
+    pub show_hidden: bool,
     pub show_grid: bool,
     pub single_click: bool,
     pub show_archive_toolbar: bool,
@@ -1320,6 +1321,7 @@ impl Default for ViewOptions {
     fn default() -> Self {
         Self {
             show_dots: true,
+            show_hidden: false,
             show_grid: true,
             single_click: false,
             show_archive_toolbar: true,
@@ -1591,15 +1593,15 @@ impl App {
                 shift,
             } => {
                 self.focused_panel = panel;
-                self.panels[panel].select_row(&name, ctrl, shift);
+                self.panels[panel].select_row(&name, ctrl, shift, self.view_options.show_hidden);
             }
             Command::SelectAllPanel { panel } => {
                 self.focused_panel = panel;
-                self.panels[panel].select_all();
+                self.panels[panel].select_all(self.view_options.show_hidden);
             }
             Command::InvertPanelSelection { panel } => {
                 self.focused_panel = panel;
-                self.panels[panel].invert_selection();
+                self.panels[panel].invert_selection(self.view_options.show_hidden);
             }
             Command::DeselectAllPanel { panel } => {
                 self.focused_panel = panel;
@@ -1708,6 +1710,7 @@ impl App {
             }
             Command::SetViewOption { option, enabled } => match option {
                 ViewOption::ShowDots => self.view_options.show_dots = enabled,
+                ViewOption::ShowHidden => self.view_options.show_hidden = enabled,
                 ViewOption::ShowGrid => self.view_options.show_grid = enabled,
                 ViewOption::SingleClick => self.view_options.single_click = enabled,
                 ViewOption::ShowArchiveToolbar => {
@@ -1731,7 +1734,7 @@ impl App {
                 shift,
             } => {
                 self.focused_panel = panel;
-                let mut rows = self.panels[panel].rows();
+                let mut rows = self.panels[panel].rows(self.view_options.show_hidden);
                 rows.insert(
                     0,
                     FsEntry {
@@ -1745,7 +1748,7 @@ impl App {
             }
             Command::ToggleFocusedPanelRow { panel } => {
                 self.focused_panel = panel;
-                let rows = self.panels[panel].rows();
+                let rows = self.panels[panel].rows(self.view_options.show_hidden);
                 if let Some(name) = self.panels[panel].selection.focused_row.clone() {
                     self.panels[panel]
                         .selection
@@ -3690,6 +3693,16 @@ impl App {
             } else {
                 None
             }
+        } else if ctx.input(|i| {
+            i.key_pressed(egui::Key::H)
+                && i.modifiers.ctrl
+                && !i.modifiers.alt
+                && !i.modifiers.shift
+        }) {
+            Some(Command::SetViewOption {
+                option: ViewOption::ShowHidden,
+                enabled: !self.view_options.show_hidden,
+            })
         } else if self.archive.is_some() {
             None
         } else {
@@ -5404,6 +5417,16 @@ impl App {
                             }
                         }
                     });
+                    let show_hidden = self.view_options.show_hidden;
+                    let response = ui.add(
+                        egui::Button::new(Str::ShowHiddenLabel.text(locale)).selected(show_hidden),
+                    );
+                    if response.clicked() {
+                        command = Some(Command::SetViewOption {
+                            option: ViewOption::ShowHidden,
+                            enabled: !show_hidden,
+                        });
+                    }
                     if ui.button(Str::MenuFlatView.text(locale)).clicked() {
                         command = Some(Command::ToggleFlatView {
                             panel: self.focused_panel,

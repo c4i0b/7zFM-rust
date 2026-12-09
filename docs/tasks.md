@@ -469,7 +469,7 @@ DoD: release tag published with verified Linux asset and accurate notes, docs tr
 
 ## Post-pause parity tasks (DO NOT START until the owner resumes)
 
-Queued from the parity catalog after T12; T23–T38 have landed; T39 stays parked until the owner schedules it. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
+Queued from the parity catalog after T12; T23–T39 have landed; T40 is the next open task. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
 
 ### T23: View modes, toolbar toggles and column visibility (P1)
 
@@ -645,7 +645,7 @@ Landing note: the workflow pin in `tools/test_release_workflow.py` was changed f
 
 ### T39: Directory-navigation parity and hidden-file toggle (P2, after T34–T38)
 
-Status: open. Blocks: none. Recorded with T34; no implementation yet.
+Status: done (per-item verdict, one as-is gap fixed, hidden-file extension pinned; see the landing note). Blocks: none. T40 follows.
 
 Evidence: the owner asked (a) to review whether the directory-navigation panel, including how directories expand, is as-is with upstream 7zFM, and (b) to check whether upstream has a show/hide hidden-folders feature and its default. Read from the pinned clone at `d3296e39e1f1f92c7b41c0c3848e65640428d42d`: FileManager has no hidden-file toggle — `CPP/7zip/UI/FileManager/SettingsPage2.rc:17` offers only "Show system menu", and `git grep` for `FILE_ATTRIBUTE_HIDDEN`/`HIDDEN` in FileManager/Common finds no filtering (only the property label at `CPP/7zip/UI/Common/PropIDUtils.cpp:31`). Upstream inherits Windows Explorer's global hidden-file setting, so there is no dedicated 7zFM menu item, accelerator or 7zFM-owned default to match. This build's tree/panel navigation and lazy expansion come from T4b and T32 and still need a per-item verdict against `PanelFolderChange.cpp`, the FileManager tree-equivalent sources and `PanelKey.cpp`, with every difference cited.
 
@@ -655,7 +655,19 @@ Scope: produce a per-item parity verdict for panel navigation and directory expa
 
 DoD: per-item parity verdict for navigation/expansion with upstream citations; hidden-toggle unit pin on the pure filter, Ctrl+H and View-menu dispatch pins, i18n strings in all seven tables, a default-hidden pin, and no change to visible entries; `just check` green (including `just parity`); one commit; docs/features.md, docs/gaps.md, docs/tasks.md and docs/roadmap.md updated; pushed.
 
-T30–T39 are recorded; T30, T34, T35, T36 and T37 have landed, T38 wiring landed with remote verification deferred, T39 is P2 and is next per owner directive. T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
+Landing note: the upstream re-read covered `PanelFolderChange.cpp` (`BindToPath:76-128`, address combo `:522-530,550-557,627-698,803-821`, drives/computer/network `:766-796`, bookmarks `:335-343`, history `:406-411,866-890`, parent `:917-996`, close-one-level and flat flags `:999-1014`, root `:1025-1041`), `PanelKey.cpp:41-76,53-68,260-274`, `App.cpp:42-57,858-911`, `PanelItems.cpp:578`, `MyLoadMenu.cpp:431,436,508-546,755,890`, `App.h:123` and the tree-equivalent folder-binding surface (`IFolder.h::BindToFolder`; no `TreeView.cpp`/`PanelTree.cpp` exists in FileManager). Every item has an as-is / intentional-difference / gap verdict with file:line citations in docs/gaps.md#t39-navigation-and-directory-expansion-re-verification and in the commit body. One clear as-is gap was found: upstream suppresses the `..` row at the root folder (`PanelItems.cpp:578`), so `panel.rs::show` now requires `parent_path(&panel.path).is_some()`; `root_folder_does_not_render_a_parent_row_when_show_dots_is_on` was red then green and the `..` row inside a mounted archive is unchanged. The hidden-file absence was verified at `SettingsPage2.rc:8-19` (`:17` only "Show system &menu"), `RegistryUtils.h:19-30` (no flag) and by grepping `FILE_ATTRIBUTE_HIDDEN` across `CPP`: no FileManager filter exists; the only UI use is the `H` attribute char at `Console/List.cpp:160`, and `Windows/FileFind.h:42,111` defines an unused helper. The extension is a pure `core::visible_entries` filter (two unit pins), default off, toggled by Ctrl+H (before the legacy-archive early return) and View > Show hidden files through `SetViewOption`, with session-only `ViewOptions::show_hidden`, four kittest pins (default-hidden incl. tree dot-directory, key reveal/re-hide, menu reveal, no filtering of archive members) and `Str::ShowHiddenLabel` in all seven locale tables. No catalog row changed status, counts stay 264 applicable / 146 wired / 69 effect-pinned / 17 intentional-diff / 32 gaps; the checklist regenerates byte-identically. No new dependency, FFI, argv or blocking render work; 243→248 UI tests and 98→100 core unit tests.
+
+### T40: Verify the two-asset release remotely (P1, after T39)
+
+Status: open. Blocks: none. Bookkeeping task: diagnose and fix the CI setup failure, then verify the release remotely; no new user-visible feature.
+
+Evidence from the T38 handoff: run 48312979909 (`https://github.com/c4i0b/7zFM-rust/actions/runs/48312979909`) failed `check (windows)` with async UI races, fixed in commit 012ea29; the re-dispatch 48315248082 (`https://github.com/c4i0b/7zFM-rust/actions/runs/48315248082`) passed the Windows build and Linux smoke but `windows-smoke` failed in setup with `curl: (22) ... 403`, so the release job was skipped both times. The tag `v0.2.0` still has only the verified Linux asset `7zfm-rust-v0.2.0-linux-x86-64` with digest `sha256:5265afbe67b3c534bc9d389caeb27a5b527f93ec4e5b202c85eb4134ddfb6eff`.
+
+Scope: diagnose the `tools/ci-setup.sh` 403 with a focused test-first change (never silence the download or bypass verification), dispatch `gh workflow run release.yml --ref main -f tag=v0.2.0` from the host, wait for all five jobs, verify both assets and their SHA-256 on the release page, and check the notes for 7zz 26.06, the current parity counts, both asset rows and the wine-GUI limitation. Then mark T38 and T40 done with the cited run URL.
+
+DoD: both assets verified with their digests, Linux digest unchanged, `just check` green, docs updated, one commit; no claim without evidence. Priority P1 (release completeness), after T39.
+
+T30–T39 are recorded and landed; T38 wiring landed with remote verification tracked by T40, which is P1 and next per owner directive. T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
 
 ## Done
 
@@ -693,7 +705,8 @@ T30–T39 are recorded; T30, T34, T35, T36 and T37 have landed, T38 wiring lande
 - T20: tools-test invokes each shell test with its declared interpreter (bash for the wine smoke test, sh for the POSIX gate-freshness test; CI run 48151935143 evidence in its task block)
 - T21: panel archive flow tests assert platform-shaped paths derived from `PathBuf::join` (CI run 48151935143 Windows mismatch evidence in its task block)
 - T10: as-is release (Linux v0.2.0 asset published and smoke-verified in CI and in the 7zfm-rust distrobox; Windows asset deferred to T28)
-- T38 wiring: two-platform release job and pins landed, `just check` green; remote verification DEFERRED (see T38 block; no asset published by either dispatch)
+- T38 wiring: two-platform release job and pins landed, `just check` green; remote verification DEFERRED to T40 (no asset published by either dispatch)
+- T39: directory-navigation parity and hidden-file toggle (one as-is gap fixed, cited extension with unit and kittest pins, seven locale tables complete, no catalog row change; see roadmap Done)
 - T23: view modes, toolbar toggles and column visibility (ten `gap → wired` rows with tagged kittest pins; see roadmap Done)
 - T24: keyboard navigation and selection bindings (seven rows wired/effect-pinned with tagged kittest and core pins; four unbindable keys stay decided gaps; see roadmap Done)
 - T35: Test-operation parity (panel selection/multi/focused/mounted-entry targets, upstream `IDS_SELECT_FILES` error and `IDS_PROGRESS_TESTING` title, no context-menu entry; `S-SELECT-FILES` wired, 236→237 applicable denominator; see roadmap Done)

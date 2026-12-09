@@ -39,6 +39,7 @@ pub enum WorkFolderMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewOption {
     ShowDots,
+    ShowHidden,
     ShowGrid,
     SingleClick,
     ShowArchiveToolbar,
