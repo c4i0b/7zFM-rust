@@ -1,11 +1,12 @@
 mod common;
 
 use sevenz_fm_core::{
-    ConflictInfo, CopyRequest, FileOpOutcome, FileOverwrite, copy_items, create_file,
-    create_folder, delete_items, file_info, rename_item,
+    ConflictInfo, CopyRequest, FileOpOutcome, FileOverwrite, combine_files, copy_items,
+    create_file, create_folder, delete_items, discover_split_volumes, file_info, rename_item,
+    split_file,
 };
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn tmp(name: &str) -> common::TempDir {
     common::TempDir::new(name)
@@ -489,4 +490,173 @@ fn conflict_info_carries_the_sizes_for_the_dialog() {
     assert_eq!(seen[0].existing_size, Some(4));
     assert!(seen[0].source.ends_with("a.txt"));
     assert!(seen[0].destination.ends_with("a.txt"));
+}
+
+fn bytes(len: usize) -> Vec<u8> {
+    (0..len).map(|index| (index % 251) as u8).collect()
+}
+
+fn split(path: &Path, dest: &Path, volumes: &[u64]) -> std::io::Result<FileOpOutcome> {
+    split_file(path, dest, volumes, &mut |_| {}, &mut || false)
+}
+
+fn combine(parts: &[PathBuf], dest: &Path) -> std::io::Result<FileOpOutcome> {
+    combine_files(parts, dest, &mut |_| {}, &mut || false)
+}
+
+#[test]
+fn split_then_combine_reproduces_the_original_bytes_parity_ctx_split_parity_ctx_combine() {
+    let root = tmp("split-combine");
+    let source = root.join("payload.bin");
+    let content = bytes(10);
+    fs::write(&source, &content).unwrap();
+    let volumes = root.join("volumes");
+
+    let outcome = split(&source, &volumes, &[4, 4]).expect("split");
+    assert_eq!(outcome, FileOpOutcome::Completed);
+    assert_eq!(
+        names(&volumes),
+        vec![
+            "payload.bin.001".to_owned(),
+            "payload.bin.002".to_owned(),
+            "payload.bin.003".to_owned()
+        ]
+    );
+    assert_eq!(
+        fs::read(volumes.join("payload.bin.001")).unwrap(),
+        &content[..4]
+    );
+    assert_eq!(
+        fs::read(volumes.join("payload.bin.002")).unwrap(),
+        &content[4..8]
+    );
+    assert_eq!(
+        fs::read(volumes.join("payload.bin.003")).unwrap(),
+        &content[8..]
+    );
+
+    let parts = discover_split_volumes(&volumes.join("payload.bin.002")).expect("discover");
+    assert_eq!(parts.len(), 3);
+    let restored = root.join("restored");
+    let outcome = combine(&parts, &restored).expect("combine");
+    assert_eq!(outcome, FileOpOutcome::Completed);
+    assert_eq!(fs::read(restored.join("payload.bin")).unwrap(), content);
+}
+
+#[test]
+fn split_repeats_the_last_volume_size_for_the_remaining_chunks() {
+    let root = tmp("split-varying");
+    let source = root.join("payload.bin");
+    fs::write(&source, bytes(10)).unwrap();
+    let volumes = root.join("volumes");
+
+    split(&source, &volumes, &[4, 2]).expect("split");
+    let sizes: Vec<u64> = names(&volumes)
+        .iter()
+        .map(|name| fs::metadata(volumes.join(name)).unwrap().len())
+        .collect();
+    assert_eq!(sizes, vec![4, 2, 2, 2]);
+}
+
+#[test]
+fn split_refuses_to_overwrite_an_existing_volume() {
+    let root = tmp("split-overwrite");
+    let source = root.join("payload.bin");
+    fs::write(&source, bytes(8)).unwrap();
+    let volumes = root.join("volumes");
+    fs::create_dir_all(&volumes).unwrap();
+    fs::write(volumes.join("payload.bin.001"), b"keep").unwrap();
+
+    let error = split(&source, &volumes, &[4]).expect_err("must fail");
+    assert!(error.to_string().contains("payload.bin.001"), "{error}");
+    assert_eq!(fs::read(volumes.join("payload.bin.001")).unwrap(), b"keep");
+}
+
+#[test]
+fn split_requires_a_volume_size_smaller_than_the_file() {
+    let root = tmp("split-too-big");
+    let source = root.join("payload.bin");
+    fs::write(&source, bytes(10)).unwrap();
+    let error = split(&source, &root.join("volumes"), &[10]).expect_err("must fail");
+    assert!(error.to_string().contains("smaller"), "{error}");
+}
+
+#[test]
+fn split_cancels_before_writing_more_chunks() {
+    let root = tmp("split-cancel");
+    let source = root.join("payload.bin");
+    fs::write(&source, bytes(16)).unwrap();
+    let volumes = root.join("volumes");
+    let mut checks = 0;
+    let outcome = split_file(&source, &volumes, &[4], &mut |_| {}, &mut || {
+        checks += 1;
+        checks > 1
+    })
+    .expect("split");
+    assert_eq!(outcome, FileOpOutcome::Cancelled);
+    assert!(volumes.join("payload.bin.001").exists());
+    assert!(!volumes.join("payload.bin.004").exists());
+}
+
+#[test]
+fn combine_rejects_a_gap_or_a_missing_first_volume() {
+    let root = tmp("combine-gap");
+    let volumes = root.join("volumes");
+    fs::create_dir_all(&volumes).unwrap();
+    fs::write(volumes.join("payload.bin.001"), b"one").unwrap();
+    fs::write(volumes.join("payload.bin.003"), b"three").unwrap();
+
+    let error = combine(
+        &[
+            volumes.join("payload.bin.001"),
+            volumes.join("payload.bin.003"),
+        ],
+        &root.join("restored"),
+    )
+    .expect_err("gap");
+    assert!(error.to_string().contains("payload.bin.002"), "{error}");
+
+    let error = combine(&[volumes.join("payload.bin.003")], &root.join("restored"))
+        .expect_err("single part");
+    assert!(error.to_string().contains("more than one part"), "{error}");
+}
+
+#[test]
+fn combine_refuses_to_overwrite_the_reconstructed_file() {
+    let root = tmp("combine-overwrite");
+    let volumes = root.join("volumes");
+    fs::create_dir_all(&volumes).unwrap();
+    fs::write(volumes.join("payload.bin.001"), b"one").unwrap();
+    fs::write(volumes.join("payload.bin.002"), b"two").unwrap();
+    let restored = root.join("restored");
+    fs::create_dir_all(&restored).unwrap();
+    fs::write(restored.join("payload.bin"), b"keep").unwrap();
+
+    let error = combine(
+        &[
+            volumes.join("payload.bin.001"),
+            volumes.join("payload.bin.002"),
+        ],
+        &restored,
+    )
+    .expect_err("must fail");
+    assert!(error.to_string().contains("already"), "{error}");
+    assert_eq!(fs::read(restored.join("payload.bin")).unwrap(), b"keep");
+}
+
+#[test]
+fn split_volume_discovery_stops_at_the_first_gap_and_rejects_plain_files() {
+    let root = tmp("split-discover");
+    fs::write(root.join("payload.bin.001"), b"one").unwrap();
+    fs::write(root.join("payload.bin.002"), b"two").unwrap();
+    fs::write(root.join("payload.bin.004"), b"four").unwrap();
+
+    let parts = discover_split_volumes(&root.join("payload.bin.004")).expect("discover");
+    assert_eq!(
+        parts,
+        vec![root.join("payload.bin.001"), root.join("payload.bin.002")]
+    );
+
+    let error = discover_split_volumes(&root.join("payload.bin")).expect_err("plain file");
+    assert!(error.to_string().contains("split file"), "{error}");
 }

@@ -17,6 +17,19 @@ use crate::{Locale, MountOutcome, MountRequest, Str, ViewOptions};
 pub type FsListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 pub type FlatListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 
+#[derive(Clone, Copy)]
+pub struct ToolAvailability {
+    pub viewer: bool,
+    pub editor: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct PanelView<'a> {
+    pub locale: Locale,
+    pub options: &'a ViewOptions,
+    pub tools: ToolAvailability,
+}
+
 pub enum PanelListing {
     Real(io::Result<Vec<FsEntry>>),
     Mount {
@@ -213,9 +226,10 @@ pub fn show(
     index: usize,
     focused: bool,
     commands: &mut Vec<Command>,
-    locale: Locale,
-    options: &ViewOptions,
+    view: PanelView<'_>,
 ) {
+    let locale = view.locale;
+    let options = view.options;
     ui.scope_builder(
         egui::UiBuilder::new().scope_id(egui::Id::unique(format!("panel-{index}"))),
         |ui| {
@@ -329,7 +343,7 @@ pub fn show(
                                             Some(egui::vec2(icon_size, icon_size)),
                                         );
                                         show_context_menu(
-                                            ui, &response, panel, index, entry, commands, locale,
+                                            ui, &response, panel, index, entry, commands, view,
                                         );
                                     }
                                 });
@@ -430,7 +444,7 @@ pub fn show(
                                             Some(egui::vec2(row_width, 20.0)),
                                         );
                                         show_context_menu(
-                                            ui, &response, panel, index, entry, commands, locale,
+                                            ui, &response, panel, index, entry, commands, view,
                                         );
                                         if details {
                                             for (column, width) in
@@ -546,6 +560,49 @@ fn open_entry_command(index: usize, path: &str, entry: &FsEntry) -> Option<Comma
     }
 }
 
+fn menu_entry(ui: &mut egui::Ui, key: Str, locale: Locale, enabled: bool) -> egui::Response {
+    let label = key.text(locale);
+    let mut button = egui::Button::new(label);
+    if let Some(shortcut) = key.accelerator() {
+        button = button.shortcut_text(shortcut);
+    }
+    let response = ui.add_enabled(enabled, button);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    response
+}
+
+fn plain_menu_entry(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
+    ui.add_enabled(enabled, egui::Button::new(label))
+}
+
+fn select_target(commands: &mut Vec<Command>, panel: &Panel, index: usize, entry: &FsEntry) {
+    if entry.name != PARENT_NAME && !panel.selection.selected.contains(&entry.name) {
+        commands.push(Command::SelectPanelRow {
+            panel: index,
+            name: entry.name.clone(),
+            ctrl: false,
+            shift: false,
+        });
+    }
+}
+
+fn target_names(panel: &Panel, entry: &FsEntry) -> Vec<String> {
+    if entry.name != PARENT_NAME && panel.selection.selected.contains(&entry.name) {
+        panel.selection.operated_names()
+    } else if entry.name != PARENT_NAME {
+        vec![entry.name.clone()]
+    } else {
+        Vec::new()
+    }
+}
+
+fn target_is_file(panel: &Panel, name: &str) -> bool {
+    panel
+        .entries
+        .iter()
+        .any(|entry| entry.name == name && !entry.is_dir)
+}
+
 fn show_context_menu(
     ui: &mut egui::Ui,
     response: &egui::Response,
@@ -553,11 +610,21 @@ fn show_context_menu(
     index: usize,
     entry: &FsEntry,
     commands: &mut Vec<Command>,
-    locale: Locale,
+    view: PanelView<'_>,
 ) {
+    let locale = view.locale;
+    let tools = view.tools;
     egui::Popup::context_menu(response)
         .id(ui.scope_id().with(egui::IdSalt::new((index, &entry.name))))
         .show(|ui| {
+            let is_entry = entry.name != PARENT_NAME;
+            let targets = target_names(panel, entry);
+            let single_file = panel.archives.is_empty()
+                && targets.len() == 1
+                && target_is_file(panel, &targets[0]);
+            let all_files = panel.archives.is_empty()
+                && !targets.is_empty()
+                && targets.iter().all(|name| target_is_file(panel, name));
             let open = if entry.name == PARENT_NAME {
                 parent_path(&panel.path).map(|path| Command::NavigatePanel { panel: index, path })
             } else if entry.is_dir {
@@ -574,43 +641,74 @@ fn show_context_menu(
                 None
             };
             if let Some(command) = open
-                && ui.button(Str::MenuOpen.text(locale)).clicked()
+                && menu_entry(ui, Str::MenuOpen, locale, true).clicked()
             {
                 commands.push(command);
             }
             if sevenz_fm_core::is_archive_candidate(&entry.name)
-                && ui.button(Str::MenuOpenInside.text(locale)).clicked()
+                && menu_entry(ui, Str::MenuOpenInside, locale, true).clicked()
             {
                 commands.push(Command::OpenPanelEntry {
                     panel: index,
                     name: entry.name.clone(),
                 });
             }
-            ui.separator();
-            for (label, command) in [
-                (
-                    Str::MenuRename.text(locale),
-                    Command::OpenRename { panel: index },
-                ),
-                (
-                    Str::MenuCopyTo.text(locale),
-                    Command::RequestCopy { panel: index },
-                ),
-                (
-                    Str::MenuMoveTo.text(locale),
-                    Command::RequestMove { panel: index },
-                ),
-                (
-                    Str::MenuDelete.text(locale),
-                    Command::RequestDelete { panel: index },
-                ),
-            ] {
-                if ui.button(label).clicked() {
-                    commands.push(command);
-                }
+            if is_entry
+                && !entry.is_dir
+                && menu_entry(ui, Str::MenuOpenOutside, locale, true).clicked()
+            {
+                select_target(commands, panel, index, entry);
+                commands.push(Command::LaunchTool {
+                    kind: crate::ExternalTool::OpenOutside,
+                    panel: index,
+                });
+            }
+            if is_entry
+                && !entry.is_dir
+                && tools.viewer
+                && menu_entry(ui, Str::MenuFileView, locale, true).clicked()
+            {
+                select_target(commands, panel, index, entry);
+                commands.push(Command::LaunchTool {
+                    kind: crate::ExternalTool::Viewer,
+                    panel: index,
+                });
+            }
+            if is_entry
+                && !entry.is_dir
+                && tools.editor
+                && menu_entry(ui, Str::MenuFileEdit, locale, true).clicked()
+            {
+                select_target(commands, panel, index, entry);
+                commands.push(Command::LaunchTool {
+                    kind: crate::ExternalTool::Editor,
+                    panel: index,
+                });
             }
             ui.separator();
-            if ui.button(Str::MenuProperties.text(locale)).clicked() {
+            if menu_entry(ui, Str::MenuRename, locale, true).clicked() {
+                commands.push(Command::OpenRename { panel: index });
+            }
+            if menu_entry(ui, Str::MenuCopyTo, locale, true).clicked() {
+                commands.push(Command::RequestCopy { panel: index });
+            }
+            if menu_entry(ui, Str::MenuMoveTo, locale, true).clicked() {
+                commands.push(Command::RequestMove { panel: index });
+            }
+            if menu_entry(ui, Str::MenuDelete, locale, true).clicked() {
+                commands.push(Command::RequestDelete { panel: index });
+            }
+            ui.separator();
+            if menu_entry(ui, Str::MenuSplitFile, locale, single_file).clicked() {
+                select_target(commands, panel, index, entry);
+                commands.push(Command::RequestSplit { panel: index });
+            }
+            if menu_entry(ui, Str::MenuCombineFiles, locale, all_files).clicked() {
+                select_target(commands, panel, index, entry);
+                commands.push(Command::RequestCombine { panel: index });
+            }
+            ui.separator();
+            if menu_entry(ui, Str::MenuProperties, locale, true).clicked() {
                 commands.push(Command::ShowInfo { panel: index });
             }
             egui::menu::SubMenuButton::new(Str::MenuCrc.text(locale)).ui(ui, |ui| {
@@ -633,20 +731,38 @@ fn show_context_menu(
                 }
             });
             ui.separator();
-            for (label, command) in [
-                (
-                    Str::CreateFolder.text(locale),
-                    Command::OpenNewFolder { panel: index },
-                ),
-                (
-                    Str::MenuCreateFile.text(locale),
-                    Command::OpenCreateFile { panel: index },
-                ),
-            ] {
-                if ui.button(label).clicked() {
-                    commands.push(command);
-                }
+            if menu_entry(ui, Str::CreateFolder, locale, true).clicked() {
+                commands.push(Command::OpenNewFolder { panel: index });
             }
+            if menu_entry(ui, Str::MenuCreateFile, locale, true).clicked() {
+                commands.push(Command::OpenCreateFile { panel: index });
+            }
+            ui.separator();
+            let can_add = !targets.is_empty() && panel.archives.is_empty();
+            egui::menu::SubMenuButton::new(Str::MenuSevenZip.text(locale)).ui(ui, |ui| {
+                if plain_menu_entry(ui, Str::MenuAddToArchive.text(locale), can_add).clicked() {
+                    select_target(commands, panel, index, entry);
+                    commands.push(Command::OpenAddDialogForPanel { panel: index });
+                }
+                let paths: Vec<String> = targets
+                    .iter()
+                    .map(|name| child_path(&panel.path, name))
+                    .collect();
+                for (format, extension) in [
+                    (sevenz_fm_core::Format::SevenZ, "7z"),
+                    (sevenz_fm_core::Format::Zip, "zip"),
+                ] {
+                    let name = sevenz_fm_core::add_archive_name(&paths, extension);
+                    let label = Str::MenuAddTo.fmt(locale, &[("{name}", &name)]);
+                    if plain_menu_entry(ui, &label, can_add).clicked() {
+                        select_target(commands, panel, index, entry);
+                        commands.push(Command::AddPanelToArchive {
+                            panel: index,
+                            format,
+                        });
+                    }
+                }
+            });
         });
 }
 

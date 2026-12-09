@@ -42,6 +42,21 @@ impl BackendDecision {
     }
 }
 
+pub const fn open_outside_program() -> &'static str {
+    #[cfg(windows)]
+    {
+        "explorer"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "open"
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        "xdg-open"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,5 +1,5 @@
 use std::fs;
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -317,6 +317,269 @@ pub fn create_file(path: &Path) -> io::Result<()> {
         .map_err(|error| failure("create file", path, error))
 }
 
+pub fn parse_volume_sizes(input: &str) -> Option<Vec<u64>> {
+    let bytes = input.as_bytes();
+    let mut values: Vec<u64> = Vec::new();
+    let mut previous_was_number = false;
+    let mut index = 0;
+    while index < bytes.len() {
+        let c = bytes[index] as char;
+        index += 1;
+        if c == ' ' {
+            continue;
+        }
+        if c == '-' {
+            return Some(values);
+        }
+        if previous_was_number {
+            previous_was_number = false;
+            let bits = match c.to_ascii_lowercase() {
+                'b' => Some(0u32),
+                'k' => Some(10),
+                'm' => Some(20),
+                'g' => Some(30),
+                't' => Some(40),
+                _ => None,
+            };
+            if let Some(bits) = bits {
+                let value = values.last_mut()?;
+                if bits != 0 {
+                    if *value >= (1u64 << (64 - bits)) {
+                        return None;
+                    }
+                    *value <<= bits;
+                }
+                while index < bytes.len() && bytes[index] == b' ' {
+                    index += 1;
+                }
+                continue;
+            }
+        }
+        index -= 1;
+        let start = index;
+        let mut end = start;
+        while end < bytes.len() && bytes[end].is_ascii_digit() {
+            end += 1;
+        }
+        if start == end {
+            return None;
+        }
+        let value: u64 = input[start..end].parse().ok()?;
+        if value == 0 {
+            return None;
+        }
+        values.push(value);
+        previous_was_number = true;
+        index = end;
+    }
+    Some(values)
+}
+
+pub fn split_volume_count(size: u64, volumes: &[u64]) -> Option<u64> {
+    let last = *volumes.last()?;
+    let mut remaining = size;
+    for (index, volume) in volumes.iter().enumerate() {
+        if *volume >= remaining {
+            return Some(index as u64 + 1);
+        }
+        remaining -= volume;
+    }
+    if last == 0 {
+        return None;
+    }
+    Some(volumes.len() as u64 + remaining.saturating_sub(1) / last + 1)
+}
+
+pub fn split_volume_digits(count: u64) -> usize {
+    count.to_string().len().max(3)
+}
+
+pub fn split_volume_file_name(base: &str, index: u64, digits: usize) -> String {
+    format!("{base}.{index:0digits$}")
+}
+
+fn volume_parts(path: &Path) -> Option<(&str, u64, usize)> {
+    let name = path.file_name()?.to_str()?;
+    let (base, suffix) = name.rsplit_once('.')?;
+    if suffix.len() < 2 || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some((base, suffix.parse().ok()?, suffix.len()))
+}
+
+pub fn discover_split_volumes(path: &Path) -> io::Result<Vec<PathBuf>> {
+    let (base, _, digits) = volume_parts(path).ok_or_else(|| {
+        io::Error::other(format!("cannot detect {} as split file", path.display()))
+    })?;
+    let directory = path.parent().unwrap_or_else(|| Path::new(""));
+    let mut parts = Vec::new();
+    for index in 1u64.. {
+        let candidate = directory.join(split_volume_file_name(base, index, digits));
+        if !candidate.is_file() {
+            break;
+        }
+        parts.push(candidate);
+    }
+    Ok(parts)
+}
+
+pub fn split_file(
+    path: &Path,
+    dest_dir: &Path,
+    volumes: &[u64],
+    progress: &mut dyn FnMut(String),
+    cancelled: &mut dyn FnMut() -> bool,
+) -> io::Result<FileOpOutcome> {
+    let metadata = fs::metadata(path).map_err(|error| failure("read", path, error))?;
+    if metadata.is_dir() {
+        return Err(io::Error::other(format!(
+            "cannot split a folder: {}",
+            path.display()
+        )));
+    }
+    let count = split_volume_count(metadata.len(), volumes)
+        .ok_or_else(|| io::Error::other("no volume size"))?;
+    if count <= 1 {
+        return Err(io::Error::other(
+            "volume size must be smaller than size of original file",
+        ));
+    }
+    fs::create_dir_all(dest_dir).map_err(|error| failure("create", dest_dir, error))?;
+    let base = name_of(path)?;
+    let digits = split_volume_digits(count);
+    let mut input = fs::File::open(path).map_err(|error| failure("read", path, error))?;
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut output: Option<fs::File> = None;
+    let mut written = 0u64;
+    let mut volume_index = 0usize;
+    let mut file_index = 0u64;
+    let mut last_report = 0u64;
+    loop {
+        if cancelled() {
+            return Ok(FileOpOutcome::Cancelled);
+        }
+        let volume_size = volumes[volume_index.min(volumes.len() - 1)];
+        let want = (volume_size - written).min(buffer.len() as u64) as usize;
+        let read = input
+            .read(&mut buffer[..want])
+            .map_err(|error| failure("read", path, error))?;
+        if read == 0 {
+            break;
+        }
+        if output.is_none() {
+            file_index += 1;
+            let name = split_volume_file_name(&base, file_index, digits);
+            let target = dest_dir.join(&name);
+            progress(format!("creating {}", target.display()));
+            output = Some(
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&target)
+                    .map_err(|error| failure("create", &target, error))?,
+            );
+            written = 0;
+        }
+        output
+            .as_mut()
+            .expect("volume output")
+            .write_all(&buffer[..read])
+            .map_err(|error| failure("write", dest_dir, error))?;
+        written += read as u64;
+        if written == volume_size {
+            output = None;
+            written = 0;
+            if volume_index + 1 < volumes.len() {
+                volume_index += 1;
+            }
+        }
+        if written.saturating_sub(last_report) >= 4 << 20 {
+            last_report = written;
+            progress(format!("writing {}", dest_dir.display()));
+        }
+    }
+    Ok(FileOpOutcome::Completed)
+}
+
+pub fn combine_files(
+    parts: &[PathBuf],
+    dest_dir: &Path,
+    progress: &mut dyn FnMut(String),
+    cancelled: &mut dyn FnMut() -> bool,
+) -> io::Result<FileOpOutcome> {
+    if parts.len() < 2 {
+        return Err(io::Error::other(
+            "cannot find more than one part of split file",
+        ));
+    }
+    let mut parsed = Vec::new();
+    for part in parts {
+        let (base, index, digits) = volume_parts(part).ok_or_else(|| {
+            io::Error::other(format!("cannot detect {} as split file", part.display()))
+        })?;
+        parsed.push((part, base.to_owned(), index, digits));
+    }
+    let first_base = parsed[0].1.clone();
+    let first_digits = parsed[0].3;
+    for (part, base, index, digits) in &parsed {
+        if *base != first_base || *digits != first_digits || *index == 0 {
+            return Err(io::Error::other(format!(
+                "cannot combine {} with the other parts",
+                part.display()
+            )));
+        }
+    }
+    parsed.sort_by_key(|(_, _, index, _)| *index);
+    for (position, (part, _, index, _)) in parsed.iter().enumerate() {
+        if *index != position as u64 + 1 {
+            let missing = split_volume_file_name(&first_base, position as u64 + 1, first_digits);
+            return Err(io::Error::other(format!(
+                "missing part {missing} next to {}",
+                part.display()
+            )));
+        }
+    }
+    fs::create_dir_all(dest_dir).map_err(|error| failure("create", dest_dir, error))?;
+    let output_path = dest_dir.join(first_base);
+    if output_path.exists() {
+        return Err(io::Error::other(format!(
+            "file {} is already exist",
+            output_path.display()
+        )));
+    }
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&output_path)
+        .map_err(|error| failure("create", &output_path, error))?;
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut total = 0u64;
+    for (part, _, _, _) in &parsed {
+        if cancelled() {
+            return Ok(FileOpOutcome::Cancelled);
+        }
+        progress(format!("reading {}", part.display()));
+        let mut input = fs::File::open(part).map_err(|error| failure("read", part, error))?;
+        loop {
+            let read = input
+                .read(&mut buffer)
+                .map_err(|error| failure("read", part, error))?;
+            if read == 0 {
+                break;
+            }
+            output
+                .write_all(&buffer[..read])
+                .map_err(|error| failure("write", &output_path, error))?;
+            total += read as u64;
+            if total >= 4 << 20 {
+                total = 0;
+                progress(format!("writing {}", output_path.display()));
+            }
+        }
+    }
+    Ok(FileOpOutcome::Completed)
+}
+
 pub fn file_info(path: &Path) -> io::Result<FileInfo> {
     let metadata = fs::metadata(path).map_err(|error| failure("read", path, error))?;
     let mut attributes = String::new();
@@ -342,4 +605,44 @@ pub fn file_info(path: &Path) -> io::Result<FileInfo> {
         accessed: epoch(&metadata, fs::Metadata::accessed),
         attributes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn volume_sizes_parse_upstream_units_spaces_and_the_stop_marker() {
+        assert_eq!(parse_volume_sizes("10M"), Some(vec![10 << 20]));
+        assert_eq!(parse_volume_sizes("10 M"), Some(vec![10 << 20]));
+        assert_eq!(parse_volume_sizes("650M - CD"), Some(vec![650 << 20]));
+        assert_eq!(
+            parse_volume_sizes("4 2K 1G"),
+            Some(vec![4, 2 << 10, 1 << 30])
+        );
+        assert_eq!(parse_volume_sizes("1b"), Some(vec![1]));
+        assert_eq!(parse_volume_sizes("0"), None);
+        assert_eq!(parse_volume_sizes("10X"), None);
+        assert_eq!(parse_volume_sizes(""), Some(Vec::new()));
+    }
+
+    #[test]
+    fn volume_count_matches_the_upstream_split_formula() {
+        assert_eq!(split_volume_count(10, &[4, 4]), Some(3));
+        assert_eq!(split_volume_count(8, &[4, 4]), Some(2));
+        assert_eq!(split_volume_count(10, &[4, 2]), Some(4));
+        assert_eq!(split_volume_count(10, &[10]), Some(1));
+        assert_eq!(split_volume_count(10, &[]), None);
+    }
+
+    #[test]
+    fn volume_names_use_at_least_three_digit_sequences() {
+        assert_eq!(
+            split_volume_file_name("payload.bin", 1, 3),
+            "payload.bin.001"
+        );
+        assert_eq!(split_volume_digits(3), 3);
+        assert_eq!(split_volume_digits(999), 3);
+        assert_eq!(split_volume_digits(1000), 4);
+    }
 }

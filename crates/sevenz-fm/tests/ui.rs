@@ -4172,9 +4172,16 @@ fn recording_fs_ops(
                         new_size: None,
                     }
                 }
-                FsOp::Rename { path, .. } => sevenz_fm::ConflictInfo {
+                FsOp::Rename { path, .. } | FsOp::Split { path, .. } => sevenz_fm::ConflictInfo {
                     source: path.clone(),
                     destination: path.clone(),
+                    existing_size: None,
+                    existing_modified: None,
+                    new_size: None,
+                },
+                FsOp::Combine { parts, dest } => sevenz_fm::ConflictInfo {
+                    source: parts.first().cloned().unwrap_or_default(),
+                    destination: dest.clone(),
                     existing_size: None,
                     existing_modified: None,
                     new_size: None,
@@ -5065,14 +5072,18 @@ fn right_clicking_a_panel_row_opens_the_upstream_file_entries_parity_ctx_open_in
     let labels = [
         "Open",
         "Open Inside",
+        "Open Outside",
         "Rename",
         "Copy To…",
         "Move To…",
         "Delete",
+        "Split file...",
+        "Combine files...",
         "Properties",
         "CRC",
         "Create Folder",
         "Create File",
+        "7-Zip",
     ];
     let before: Vec<usize> = labels
         .iter()
@@ -5081,11 +5092,8 @@ fn right_clicking_a_panel_row_opens_the_upstream_file_entries_parity_ctx_open_in
     let absent = [
         "Open Inside *",
         "Open Inside #",
-        "Open Outside",
         "View",
         "Edit",
-        "Split file...",
-        "Combine files...",
         "Comment...",
         "Diff",
         "Link...",
@@ -5250,6 +5258,280 @@ fn context_menu_crc_submenu_dispatches_every_upstream_algorithm_parity_ctx_crc()
             "{label}"
         );
     }
+}
+
+#[test]
+fn context_menu_view_edit_and_open_outside_launch_the_configured_tools_parity_ctx_file_view_parity_ctx_file_edit_parity_ctx_open_outside()
+ {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let mut app = context_menu_app();
+    app.options.editor.viewer = "/bin/view".to_owned();
+    app.options.editor.editor = "/bin/edit".to_owned();
+    app.external_tool = Arc::new(move |program, paths| {
+        recorded.lock().unwrap().push((program, paths));
+        Ok(())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+
+    for (label, kind) in [
+        ("View", ExternalTool::Viewer),
+        ("Edit", ExternalTool::Editor),
+        ("Open Outside", ExternalTool::OpenOutside),
+    ] {
+        right_click_row(&mut harness, "readme.txt");
+        click_context_entry(&harness, label);
+        harness.run();
+        assert_eq!(
+            harness.state().last_command(),
+            Some(&Command::LaunchTool { kind, panel: 0 }),
+            "{label}"
+        );
+    }
+
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0].0, "/bin/view");
+    assert_eq!(calls[1].0, "/bin/edit");
+    assert_eq!(calls[2].0, sevenz_fm_core::open_outside_program());
+    assert!(calls[1].1.contains(&fake_path(&["root", "readme.txt"])));
+}
+
+#[test]
+fn context_menu_hides_view_and_edit_without_a_tool_and_for_directories() {
+    let mut harness = state_harness(context_menu_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    let views_before = harness.root().query_all_by_label("View").count();
+    let edits_before = harness.root().query_all_by_label("Edit").count();
+
+    right_click_row(&mut harness, "readme.txt");
+    assert_eq!(
+        harness.root().query_all_by_label("View").count(),
+        views_before,
+        "View needs a configured viewer"
+    );
+    assert_eq!(
+        harness.root().query_all_by_label("Edit").count(),
+        edits_before,
+        "Edit needs a configured editor"
+    );
+    assert_eq!(
+        harness.root().query_all_by_label("Open Outside").count(),
+        1,
+        "Open Outside uses the system default and stays available"
+    );
+    press_key(&mut harness, egui::Key::Escape);
+
+    right_click_row(&mut harness, "sub");
+    assert_eq!(
+        harness.root().query_all_by_label("View").count(),
+        views_before,
+        "directories cannot be viewed"
+    );
+    assert_eq!(
+        harness.root().query_all_by_label("Edit").count(),
+        edits_before,
+        "directories cannot be edited"
+    );
+    assert_eq!(
+        harness.root().query_all_by_label("Open Outside").count(),
+        0,
+        "directories cannot be opened outside"
+    );
+}
+
+#[test]
+fn context_menu_seven_zip_submenu_prefills_or_runs_the_add_flow_parity_ctx_7z() {
+    let mut app = context_menu_app();
+    app.op_runner = Arc::new(|_op, _control| Ok(OpOutcome::Completed));
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+
+    right_click_row(&mut harness, "readme.txt");
+    click_context_entry(&harness, "7-Zip");
+    harness.run();
+    for label in [
+        "Add to archive...",
+        "Add to \"readme.7z\"",
+        "Add to \"readme.zip\"",
+    ] {
+        assert_eq!(
+            harness.root().query_all_by_label(label).count(),
+            1,
+            "{label} must be in the 7-Zip submenu"
+        );
+    }
+    click_context_entry(&harness, "Add to archive...");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenAddDialogForPanel { panel: 0 })
+    );
+    assert!(harness.state().add.open);
+    assert_eq!(
+        harness.state().add.archive_path,
+        fake_path(&["root", "readme.7z"])
+    );
+    assert_eq!(
+        harness.state().add.paths,
+        vec![fake_path(&["root", "readme.txt"])]
+    );
+
+    let mut app = context_menu_app();
+    app.op_runner = Arc::new(|_op, _control| Ok(OpOutcome::Completed));
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    right_click_row(&mut harness, "readme.txt");
+    click_context_entry(&harness, "7-Zip");
+    harness.run();
+    click_context_entry(&harness, "Add to \"readme.zip\"");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::AddPanelToArchive {
+            panel: 0,
+            format: sevenz_fm_core::Format::Zip,
+        })
+    );
+    assert_eq!(
+        harness.state().add.archive_path,
+        fake_path(&["root", "readme.zip"])
+    );
+    assert_eq!(
+        harness.state().add.paths,
+        vec![fake_path(&["root", "readme.txt"])]
+    );
+}
+
+#[test]
+fn context_menu_split_dialog_renders_and_dispatches_a_real_file_parity_ctx_split() {
+    let tree = TempTree::new("context-split");
+    std::fs::write(tree.path().join("payload.bin"), [0u8; 20]).expect("write payload");
+    let volumes = tree.path().join("volumes");
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = App::new(None);
+    app.panels[0].path = tree.path().display().to_string();
+    app.panels[0].address_input = tree.path().display().to_string();
+    app.panel_count = 1;
+    app.fs_ops = recording_fs_ops(&records, 0);
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+
+    right_click_row(&mut harness, "payload.bin");
+    click_context_entry(&harness, "Split file...");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestSplit { panel: 0 })
+    );
+    assert!(harness.state().split.open);
+    harness.root().get_by_label_contains("Split File");
+    harness.root().get_by_label("Split to volumes,  bytes:");
+
+    harness.state_mut().split.volume = "4".to_owned();
+    harness.state_mut().split.destination = volumes.display().to_string();
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("Split File")
+        .get_by_label("OK")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::SubmitSplit));
+    wait_for(&mut harness, |_| !records.lock().unwrap().is_empty());
+    let records = records.lock().unwrap();
+    assert_eq!(
+        records[0].op,
+        FsOp::Split {
+            path: tree.path().join("payload.bin").display().to_string(),
+            dest: volumes.display().to_string(),
+            volumes: vec![4],
+        }
+    );
+}
+
+#[test]
+fn context_menu_combine_dialog_renders_and_dispatches_the_selected_volumes_parity_ctx_combine() {
+    let tree = TempTree::new("context-combine");
+    std::fs::write(tree.path().join("payload.bin.001"), b"one").expect("part one");
+    std::fs::write(tree.path().join("payload.bin.002"), b"two").expect("part two");
+    let restored = tree.path().join("restored");
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut app = App::new(None);
+    app.panels[0].path = tree.path().display().to_string();
+    app.panels[0].address_input = tree.path().display().to_string();
+    app.panel_count = 1;
+    app.fs_ops = recording_fs_ops(&records, 0);
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+
+    right_click_row(&mut harness, "payload.bin.001");
+    click_context_entry(&harness, "Combine files...");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCombine { panel: 0 })
+    );
+    assert!(harness.state().combine.open);
+    harness.root().get_by_label_contains("Combine Files");
+    harness.root().get_by_label("Combine to:");
+
+    harness.state_mut().combine.destination = restored.display().to_string();
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("Combine Files")
+        .get_by_label("OK")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SubmitCombine)
+    );
+    wait_for(&mut harness, |_| !records.lock().unwrap().is_empty());
+    let records = records.lock().unwrap();
+    assert_eq!(
+        records[0].op,
+        FsOp::Combine {
+            parts: vec![
+                tree.path().join("payload.bin.001").display().to_string(),
+                tree.path().join("payload.bin.002").display().to_string(),
+            ],
+            dest: restored.display().to_string(),
+        }
+    );
+}
+
+#[test]
+fn context_menu_combine_reports_a_file_it_cannot_detect_as_a_split_volume_parity_ctx_combine() {
+    let tree = TempTree::new("context-combine-invalid");
+    std::fs::write(tree.path().join("notes.txt"), b"plain").expect("write notes");
+    let mut app = App::new(None);
+    app.panels[0].path = tree.path().display().to_string();
+    app.panels[0].address_input = tree.path().display().to_string();
+    app.panel_count = 1;
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+
+    right_click_row(&mut harness, "notes.txt");
+    click_context_entry(&harness, "Combine files...");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCombine { panel: 0 })
+    );
+    assert_eq!(
+        harness.state().error.as_deref(),
+        Some(Str::CombineCantDetect.text(Locale::En))
+    );
 }
 
 #[test]
@@ -6631,6 +6913,56 @@ fn f3_f4_and_edit_diff_launch_the_configured_external_tools_parity_m_diff() {
     assert_eq!(calls[1].0, "/bin/edit");
     assert_eq!(calls[2].0, "/bin/compare");
     assert!(calls[0].1.contains(&fake_path(&["root", "alpha.txt"])));
+}
+
+#[test]
+fn open_outside_and_open_inside_accelerators_stay_bound() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let mut app = default_panel_app();
+    app.external_tool = Arc::new(move |program, paths| {
+        recorded.lock().unwrap().push((program, paths));
+        Ok(())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt").click();
+    harness.run();
+
+    harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::LaunchTool {
+            kind: ExternalTool::OpenOutside,
+            panel: 0,
+        })
+    );
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, sevenz_fm_core::open_outside_program());
+    assert!(calls[0].1.contains(&fake_path(&["root", "alpha.txt"])));
+
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0]
+            .entries
+            .iter()
+            .any(|entry| entry.name == "arc.7z")
+    });
+    harness.root().get_by_label("arc.7z").click();
+    harness.run();
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::PageDown);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenPanelEntry {
+            panel: 0,
+            name: "arc.7z".to_owned(),
+        })
+    );
 }
 
 #[test]

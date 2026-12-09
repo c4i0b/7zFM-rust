@@ -1,5 +1,5 @@
 use sevenz_fm_core::{
-    Column, FileOverwrite, HashAlgorithm, Locale, OverwriteMode, SortKey, TimeDisplay,
+    Column, FileOverwrite, Format, HashAlgorithm, Locale, OverwriteMode, SortKey, TimeDisplay,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +11,8 @@ pub enum DialogKind {
     AddFiles,
     AddFolder,
     CopyDestination,
+    SplitDestination,
+    CombineDestination,
     OptionsWorkFolder,
     EditorViewer,
     EditorEditor,
@@ -21,6 +23,7 @@ pub enum DialogKind {
 pub enum ExternalTool {
     Viewer,
     Editor,
+    OpenOutside,
     Diff,
 }
 
@@ -84,6 +87,10 @@ pub enum Command {
     OpenAddDialog,
     OpenAddDialogForPanel {
         panel: usize,
+    },
+    AddPanelToArchive {
+        panel: usize,
+        format: Format,
     },
     OpenAddDialogForDropped {
         paths: Vec<String>,
@@ -174,6 +181,22 @@ pub enum Command {
         panel: usize,
     },
     CloseInfo,
+    RequestSplit {
+        panel: usize,
+    },
+    SetSplitDestination {
+        path: String,
+    },
+    SubmitSplit,
+    CancelSplit,
+    RequestCombine {
+        panel: usize,
+    },
+    SetCombineDestination {
+        path: String,
+    },
+    SubmitCombine,
+    CancelCombine,
     OpenNewFolder {
         panel: usize,
     },

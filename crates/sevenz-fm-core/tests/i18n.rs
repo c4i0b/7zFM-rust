@@ -43,6 +43,7 @@ fn is_intentionally_identical(locale: Locale, key: Str) -> bool {
             | Str::AboutHomepage
             | Str::BrowseEllipsis
             | Str::MenuCrc
+            | Str::MenuSevenZip
             | Str::MenuHashCrc32
             | Str::MenuHashCrc64
             | Str::MenuHashXxh64
@@ -134,6 +135,28 @@ fn upstream_engine_captions_use_exact_resource_and_help_strings_parity_m_crc32_p
         Str::ChecksumCrcData.text(Locale::En),
         "CRC checksum for data:"
     );
+}
+
+#[test]
+fn menu_accelerators_use_the_upstream_key_names() {
+    for (key, accelerator) in [
+        (Str::MenuOpen, "Enter"),
+        (Str::MenuOpenInside, "Ctrl+PgDn"),
+        (Str::MenuOpenOutside, "Shift+Enter"),
+        (Str::MenuFileView, "F3"),
+        (Str::MenuFileEdit, "F4"),
+        (Str::MenuRename, "F2"),
+        (Str::MenuCopyTo, "F5"),
+        (Str::MenuMoveTo, "F6"),
+        (Str::MenuDelete, "Del"),
+        (Str::MenuProperties, "Alt+Enter"),
+        (Str::CreateFolder, "F7"),
+        (Str::MenuCreateFile, "Ctrl+N"),
+    ] {
+        assert_eq!(key.accelerator(), Some(accelerator), "{key:?}");
+    }
+    assert_eq!(Str::MenuSplitFile.accelerator(), None);
+    assert_eq!(Str::MenuCombineFiles.accelerator(), None);
 }
 
 #[test]

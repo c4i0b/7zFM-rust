@@ -211,6 +211,15 @@ pub enum FsOp {
         path: String,
         new_name: String,
     },
+    Split {
+        path: String,
+        dest: String,
+        volumes: Vec<u64>,
+    },
+    Combine {
+        parts: Vec<String>,
+        dest: String,
+    },
 }
 
 #[derive(Debug)]
@@ -262,6 +271,36 @@ pub struct CopyPrompt {
     pub panel: usize,
     pub sources: Vec<String>,
     pub dest: String,
+    pub info: String,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct SplitDialog {
+    pub open: bool,
+    pub panel: usize,
+    pub source: String,
+    pub destination: String,
+    pub volume: String,
+}
+
+impl Default for SplitDialog {
+    fn default() -> Self {
+        Self {
+            open: false,
+            panel: 0,
+            source: String::new(),
+            destination: String::new(),
+            volume: "10M".to_owned(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct CombineDialog {
+    pub open: bool,
+    pub panel: usize,
+    pub parts: Vec<String>,
+    pub destination: String,
     pub info: String,
 }
 
@@ -445,6 +484,8 @@ fn real_dialogs() -> DialogsProvider {
         | DialogKind::PanelExtractDestination
         | DialogKind::AddFolder
         | DialogKind::CopyDestination
+        | DialogKind::SplitDestination
+        | DialogKind::CombineDestination
         | DialogKind::OptionsWorkFolder => rfd::FileDialog::new().pick_folder().map(|p| vec![p]),
         DialogKind::AddArchivePath => rfd::FileDialog::new()
             .set_file_name("archive.7z")
@@ -686,6 +727,30 @@ fn real_fs_ops() -> FsOpsProvider {
         FsOp::Rename { path, new_name } => {
             sevenz_fm_core::rename_item(Path::new(&path), &new_name)?;
             Ok(OpOutcome::Completed)
+        }
+        FsOp::Split {
+            path,
+            dest,
+            volumes,
+        } => {
+            let outcome = sevenz_fm_core::split_file(
+                Path::new(&path),
+                Path::new(&dest),
+                &volumes,
+                &mut |line| control.progress(line),
+                &mut || control.cancel_requested(),
+            )?;
+            Ok(fs_outcome(outcome))
+        }
+        FsOp::Combine { parts, dest } => {
+            let parts: Vec<PathBuf> = parts.iter().map(PathBuf::from).collect();
+            let outcome = sevenz_fm_core::combine_files(
+                &parts,
+                Path::new(&dest),
+                &mut |line| control.progress(line),
+                &mut || control.cancel_requested(),
+            )?;
+            Ok(fs_outcome(outcome))
         }
     })
 }
@@ -1383,6 +1448,8 @@ pub struct App {
     pub password_prompt: PasswordPrompt,
     pub overwrite_prompt: OverwritePrompt,
     pub copy_prompt: CopyPrompt,
+    pub split: SplitDialog,
+    pub combine: CombineDialog,
     pub file_overwrite_prompt: FileOverwritePrompt,
     pub delete_prompt: DeletePrompt,
     pub info_dialog: InfoDialog,
@@ -1460,6 +1527,8 @@ impl App {
             password_prompt: PasswordPrompt::default(),
             overwrite_prompt: OverwritePrompt::default(),
             copy_prompt: CopyPrompt::default(),
+            split: SplitDialog::default(),
+            combine: CombineDialog::default(),
             file_overwrite_prompt: FileOverwritePrompt::default(),
             delete_prompt: DeletePrompt::default(),
             info_dialog: InfoDialog::default(),
@@ -1585,6 +1654,9 @@ impl App {
             }
             Command::OpenAddDialog => self.add.open = true,
             Command::OpenAddDialogForPanel { panel } => self.open_add_dialog_for_panel(panel),
+            Command::AddPanelToArchive { panel, format } => {
+                self.add_panel_to_archive(panel, format)
+            }
             Command::OpenAddDialogForDropped { paths } => self.open_add_dialog_for_dropped(paths),
             Command::SetDestination { path } => self.dest = path,
             Command::RemoveFileFromAddDialog { index } => {
@@ -1674,6 +1746,20 @@ impl App {
             }
             Command::ShowInfo { panel } => self.show_info(panel),
             Command::CloseInfo => self.info_dialog = InfoDialog::default(),
+            Command::RequestSplit { panel } => self.request_split(panel),
+            Command::SetSplitDestination { path } => self.split.destination = path,
+            Command::SubmitSplit => self.submit_split(),
+            Command::CancelSplit => {
+                self.split.open = false;
+                self.error = None;
+            }
+            Command::RequestCombine { panel } => self.request_combine(panel),
+            Command::SetCombineDestination { path } => self.combine.destination = path,
+            Command::SubmitCombine => self.submit_combine(),
+            Command::CancelCombine => {
+                self.combine.open = false;
+                self.error = None;
+            }
             Command::OpenNewFolder { panel } => self.request_new_folder(panel),
             Command::SubmitNewFolder => self.submit_new_folder(),
             Command::CancelNewFolder => {
@@ -2292,6 +2378,246 @@ impl App {
         self.add.open = true;
     }
 
+    fn add_panel_to_archive(&mut self, panel: usize, format: Format) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some(Str::AddInsideArchive.text(self.locale).to_owned());
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
+            return;
+        }
+        let names = self.operated_names(panel);
+        if names.is_empty() {
+            self.error = Some(Str::NothingSelected.text(self.locale).to_owned());
+            return;
+        }
+        let paths: Vec<String> = names
+            .iter()
+            .map(|name| sevenz_fm_core::child_path(&self.panels[panel].path, name))
+            .collect();
+        let extension = match format {
+            Format::SevenZ => "7z",
+            Format::Zip => "zip",
+        };
+        let archive_path = sevenz_fm_core::child_path(
+            &self.panels[panel].path,
+            &sevenz_fm_core::add_archive_name(&paths, extension),
+        );
+        self.add = AddDialog {
+            archive_path,
+            paths,
+            format,
+            ..AddDialog::default()
+        };
+        self.request_add();
+    }
+
+    fn split_default_destination(&self, panel: usize) -> String {
+        if self.panel_count > 1 {
+            let other = 1 - panel;
+            if self.panels[other].archives.is_empty() {
+                return self.panels[other].path.clone();
+            }
+        }
+        self.panels[panel].path.clone()
+    }
+
+    fn request_split(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some(Str::SplitInsideArchive.text(self.locale).to_owned());
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some(Str::FileOpAlready.text(self.locale).to_owned());
+            return;
+        }
+        let names = self.operated_names(panel);
+        if names.len() != 1 {
+            self.error = Some(Str::SelectOneFile.text(self.locale).to_owned());
+            return;
+        }
+        let is_dir = self.panels[panel]
+            .entries
+            .iter()
+            .any(|entry| entry.name == names[0] && entry.is_dir);
+        if is_dir {
+            self.error = Some(Str::SelectOneFile.text(self.locale).to_owned());
+            return;
+        }
+        let source = sevenz_fm_core::child_path(&self.panels[panel].path, &names[0]);
+        let destination = self.split_default_destination(panel);
+        self.error = None;
+        self.split = SplitDialog {
+            open: true,
+            panel,
+            source,
+            destination,
+            volume: SplitDialog::default().volume,
+        };
+    }
+
+    fn submit_split(&mut self) {
+        let dialog = self.split.clone();
+        if !dialog.open {
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some(Str::FileOpAlready.text(self.locale).to_owned());
+            return;
+        }
+        let Some(volumes) = sevenz_fm_core::parse_volume_sizes(&dialog.volume) else {
+            self.error = Some(Str::IncorrectVolumeSize.text(self.locale).to_owned());
+            return;
+        };
+        if volumes.is_empty() {
+            self.error = Some(Str::IncorrectVolumeSize.text(self.locale).to_owned());
+            return;
+        }
+        if dialog.destination.trim().is_empty() {
+            self.error = Some(Str::ChooseDest.text(self.locale).to_owned());
+            return;
+        }
+        if let Ok(metadata) = std::fs::metadata(&dialog.source)
+            && sevenz_fm_core::split_volume_count(metadata.len(), &volumes).unwrap_or(0) <= 1
+        {
+            self.error = Some(Str::SplitVolumeTooBig.text(self.locale).to_owned());
+            return;
+        }
+        self.error = None;
+        self.split.open = false;
+        let description = Str::Splitting.text(self.locale).to_owned();
+        self.status = Some(description.clone());
+        let op = FsOp::Split {
+            path: dialog.source,
+            dest: dialog.destination,
+            volumes,
+        };
+        self.fs_op = Some(self.spawn_fs_op(
+            op,
+            description,
+            Str::SplitDone.text(self.locale).to_owned(),
+            Str::FileWorkerDied.text(self.locale),
+        ));
+    }
+
+    fn combine_default_destination(&self, panel: usize, first: &str) -> String {
+        if self.panel_count > 1 {
+            let other = 1 - panel;
+            if self.panels[other].archives.is_empty() {
+                return self.panels[other].path.clone();
+            }
+        }
+        sevenz_fm_core::parent_path(first).unwrap_or_else(|| self.panels[panel].path.clone())
+    }
+
+    fn request_combine(&mut self, panel: usize) {
+        self.focused_panel = panel;
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some(Str::CombineInsideArchive.text(self.locale).to_owned());
+            return;
+        }
+        if self.panels[panel].list_rx.is_some() {
+            self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some(Str::FileOpAlready.text(self.locale).to_owned());
+            return;
+        }
+        let names = self.operated_names(panel);
+        if names.is_empty() {
+            self.error = Some(Str::NothingSelected.text(self.locale).to_owned());
+            return;
+        }
+        let mut parts: Vec<String> = if names.len() == 1 {
+            let selected = sevenz_fm_core::child_path(&self.panels[panel].path, &names[0]);
+            match sevenz_fm_core::discover_split_volumes(Path::new(&selected)) {
+                Ok(found) if found.len() > 1 => found
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect(),
+                Ok(_) => {
+                    self.error = Some(Str::CombineCantFindMoreThanOne.text(self.locale).to_owned());
+                    return;
+                }
+                Err(_) => {
+                    self.error = Some(Str::CombineCantDetect.text(self.locale).to_owned());
+                    return;
+                }
+            }
+        } else {
+            names
+                .iter()
+                .map(|name| sevenz_fm_core::child_path(&self.panels[panel].path, name))
+                .collect()
+        };
+        parts.sort();
+        if parts.len() < 2 {
+            self.error = Some(Str::CombineCantFindMoreThanOne.text(self.locale).to_owned());
+            return;
+        }
+        let total: u64 = parts
+            .iter()
+            .filter_map(|part| std::fs::metadata(part).ok())
+            .map(|metadata| metadata.len())
+            .sum();
+        let info = format!(
+            "{}\n{}\n\n{}",
+            Str::FilesN.fmt(self.locale, &[("{n}", &parts.len().to_string())]),
+            Str::SizeWithValue.fmt(self.locale, &[("{n}", &format_size(total))]),
+            sevenz_fm_core::parent_path(&parts[0]).unwrap_or_default()
+        );
+        let destination = self.combine_default_destination(panel, &parts[0]);
+        self.error = None;
+        self.combine = CombineDialog {
+            open: true,
+            panel,
+            parts,
+            destination,
+            info,
+        };
+    }
+
+    fn submit_combine(&mut self) {
+        let dialog = self.combine.clone();
+        if !dialog.open {
+            return;
+        }
+        if self.fs_op.is_some() {
+            self.error = Some(Str::FileOpAlready.text(self.locale).to_owned());
+            return;
+        }
+        if dialog.destination.trim().is_empty() {
+            self.error = Some(Str::ChooseDest.text(self.locale).to_owned());
+            return;
+        }
+        if dialog.parts.len() < 2 {
+            self.error = Some(Str::CombineCantFindMoreThanOne.text(self.locale).to_owned());
+            return;
+        }
+        self.error = None;
+        self.combine.open = false;
+        let description = Str::Combining.text(self.locale).to_owned();
+        self.status = Some(description.clone());
+        let op = FsOp::Combine {
+            parts: dialog.parts,
+            dest: dialog.destination,
+        };
+        self.fs_op = Some(self.spawn_fs_op(
+            op,
+            description,
+            Str::CombineDone.text(self.locale).to_owned(),
+            Str::FileWorkerDied.text(self.locale),
+        ));
+    }
+
     fn request_extract_from_panel(&mut self, panel: usize) {
         self.focused_panel = panel;
         if self.panels[panel].list_rx.is_some() {
@@ -2395,8 +2721,9 @@ impl App {
             ExternalTool::Viewer => self.options.editor.viewer.clone(),
             ExternalTool::Editor => self.options.editor.editor.clone(),
             ExternalTool::Diff => self.options.editor.diff.clone(),
+            ExternalTool::OpenOutside => sevenz_fm_core::open_outside_program().to_owned(),
         };
-        if program.trim().is_empty() {
+        if kind != ExternalTool::OpenOutside && program.trim().is_empty() {
             self.error = Some(Str::ExternalToolNotSet.text(self.locale).to_owned());
             return;
         }
@@ -3548,6 +3875,12 @@ impl App {
                     DialogKind::CopyDestination => Command::SetCopyDestination {
                         path: picked[0].clone(),
                     },
+                    DialogKind::SplitDestination => Command::SetSplitDestination {
+                        path: picked[0].clone(),
+                    },
+                    DialogKind::CombineDestination => Command::SetCombineDestination {
+                        path: picked[0].clone(),
+                    },
                     DialogKind::OptionsWorkFolder => Command::SetWorkFolderPath {
                         path: picked[0].clone(),
                     },
@@ -3847,6 +4180,34 @@ impl App {
                             _ => None,
                         }
                     }
+                })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::PageDown)
+                    && i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                panel.selection.focused_row.as_deref().and_then(|name| {
+                    sevenz_fm_core::is_archive_candidate(name).then(|| Command::OpenPanelEntry {
+                        panel: index,
+                        name: name.to_owned(),
+                    })
+                })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::Enter)
+                    && i.modifiers.shift
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+            }) {
+                panel.selection.focused_row.as_deref().and_then(|name| {
+                    panel
+                        .entries
+                        .iter()
+                        .find(|entry| entry.name == name && !entry.is_dir)
+                        .map(|_| Command::LaunchTool {
+                            kind: ExternalTool::OpenOutside,
+                            panel: index,
+                        })
                 })
             } else if ctx.input(|i| {
                 i.key_pressed(egui::Key::Backspace)
@@ -4453,6 +4814,104 @@ impl App {
         }
         if cancel {
             self.dispatch(Command::CancelNewFolder);
+        }
+    }
+
+    fn render_split_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.split.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        let mut browse = false;
+        let name = Path::new(&self.split.source)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let title = format!("{} {name}", Str::SplitTitle.text(locale));
+        ui_kit::prompt_window(ctx, &title, true, |ui| {
+            if ui_kit::dialog_field_row(
+                ui,
+                &mut self.split.destination,
+                Str::SplitToLabel.text(locale),
+                Str::DestinationFolder.text(locale),
+                Some("..."),
+            ) {
+                browse = true;
+            }
+            ui_kit::dialog_field_row(
+                ui,
+                &mut self.split.volume,
+                Str::SplitVolumeLabel.text(locale),
+                Str::SplitVolumeHint.text(locale),
+                None,
+            );
+            match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                Some(0) => submit = true,
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
+        if browse {
+            self.dispatch(Command::RequestDialog {
+                kind: DialogKind::SplitDestination,
+            });
+        }
+        if submit {
+            self.dispatch(Command::SubmitSplit);
+        }
+        if cancel {
+            self.dispatch(Command::CancelSplit);
+        }
+    }
+
+    fn render_combine_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.combine.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        let mut browse = false;
+        let name = self
+            .combine
+            .parts
+            .first()
+            .map(|part| {
+                Path::new(part)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        let title = format!("{} {name}", Str::CombineTitle.text(locale));
+        ui_kit::prompt_window(ctx, &title, true, |ui| {
+            if ui_kit::dialog_field_row(
+                ui,
+                &mut self.combine.destination,
+                Str::CombineToLabel.text(locale),
+                Str::DestinationFolder.text(locale),
+                Some("..."),
+            ) {
+                browse = true;
+            }
+            ui.add_space(4.0);
+            ui.monospace(&self.combine.info);
+            match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                Some(0) => submit = true,
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
+        if browse {
+            self.dispatch(Command::RequestDialog {
+                kind: DialogKind::CombineDestination,
+            });
+        }
+        if submit {
+            self.dispatch(Command::SubmitCombine);
+        }
+        if cancel {
+            self.dispatch(Command::CancelCombine);
         }
     }
 
@@ -5404,6 +5863,8 @@ impl App {
         }
         self.render_extract_dialog(ui.ctx(), locale);
         self.render_create_file_dialog(ui.ctx(), locale);
+        self.render_split_dialog(ui.ctx(), locale);
+        self.render_combine_dialog(ui.ctx(), locale);
         self.render_copy_prompt(ui.ctx(), locale);
         self.render_file_overwrite_prompt(ui.ctx(), locale);
         self.render_delete_prompt(ui.ctx(), locale);
@@ -5956,6 +6417,10 @@ impl App {
                     });
             } else {
                 let mut commands = Vec::new();
+                let tools = panel::ToolAvailability {
+                    viewer: !self.options.editor.viewer.trim().is_empty(),
+                    editor: !self.options.editor.editor.trim().is_empty(),
+                };
                 if self.panel_count == 2 {
                     let focused = self.focused_panel;
                     let (left, right) = self.panels.split_at_mut(1);
@@ -5966,8 +6431,11 @@ impl App {
                             0,
                             focused == 0,
                             &mut commands,
-                            locale,
-                            &self.view_options,
+                            panel::PanelView {
+                                locale,
+                                options: &self.view_options,
+                                tools,
+                            },
                         );
                         panel::show(
                             &mut columns[1],
@@ -5975,8 +6443,11 @@ impl App {
                             1,
                             focused == 1,
                             &mut commands,
-                            locale,
-                            &self.view_options,
+                            panel::PanelView {
+                                locale,
+                                options: &self.view_options,
+                                tools,
+                            },
                         );
                     });
                 } else {
@@ -5989,8 +6460,11 @@ impl App {
                             index,
                             true,
                             &mut commands,
-                            locale,
-                            &self.view_options,
+                            panel::PanelView {
+                                locale,
+                                options: &self.view_options,
+                                tools,
+                            },
                         );
                     });
                 }

@@ -15,7 +15,9 @@ pub use command::{
 };
 pub use fsops::{
     ConflictInfo, CopyRequest, FileInfo, FileOpOutcome, FileOverwrite, auto_rename_path,
-    copy_items, create_file, create_folder, delete_items, file_info, rename_item,
+    combine_files, copy_items, create_file, create_folder, delete_items, discover_split_volumes,
+    file_info, parse_volume_sizes, rename_item, split_file, split_volume_count,
+    split_volume_digits, split_volume_file_name,
 };
 pub use i18n::{Locale, Str};
 pub use model::{
@@ -35,7 +37,7 @@ pub use paths::{
     add_archive_name, archive_member_path, extract_destination_name, flat_entries,
     is_archive_candidate, mount_join, split_archive_target, strip_archive_prefix,
 };
-pub use platform::{Backend, BackendDecision, backend_decision};
+pub use platform::{Backend, BackendDecision, backend_decision, open_outside_program};
 pub use run::{
     SevenzStream, StreamItem, add, benchmark, delete_from_archive, extract, format_info, hash,
     is_overwrite_error, is_password_error, list_archive, list_archive_with_password, list_entries,
