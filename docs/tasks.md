@@ -810,6 +810,23 @@ Scope: default the T17 Settings checkbox to off, keep the toggle (and the existi
 
 DoD: default off with a kittest pin (row absent by default, appears when toggled); `just check` green; one commit; docs updated; pushed.
 
+### T57: All ten approved themes, Segoe default, Automatic/Light/Dark switch
+
+Status: open. Priority P1. Owner decision (2026-12-09): all 22 prototype screenshots (`~/Desktop/screenshots/prototypes/summary.md`) were approved. Implement all ten themes in the theme registry, with **Segoe typography** as the code default, following the system light/dark by default ("Automatic"), plus a runtime switch.
+
+Scope:
+- Extend `ThemeId` with the ten prototype themes: egui default, Win32 classic, Fluent, flat-minimal, compact, comfortable, accent-blue, Segoe typography, high-contrast, soft-neutral (plus the existing System/Classic compatibility — fold or alias as needed, say which). Each theme gets its own palette/style module with the light/dark pair from `summary.md`, including rounded corners, spacing, selection accent, shadows where egui can express them (verify via local crate source), and the font scale that defines it.
+- Separate THEME (which style) from MODE (`Automatic` = follow system, `Light`/`Dark` = forced). `theme::apply(ctx, theme, mode)` preserves the once-per-change doctrine. Default = `Segoe` + `Automatic`; dark mode from the system is honoured.
+- Runtime switch reachable from the menu: `View > Theme` submenu with the ten themes (checked current), and a `Mode` submenu with **Automatic / Light / Dark** (checked current). Keep upstream captions for surrounding menu items; add the new keys to all seven i18n tables. Choose the exact nesting that fits the 7zFM View menu and state it in the report.
+- Repin/extend kittest: default is Segoe+Automatic, switching theme applies its palette/mode, forced Light/Dark override the system, menu shows all ten + three modes, all 7 i18n tables complete. Existing tests keep passing.
+- Prototype-only staged visuals (full-row selection, per-row gridlines, tree indent guides/icons/sections, sectioned sidebar, status sunken cells) stay follow-up work (T59) — do NOT fake them inside this task unless egui can express them declaratively; say which are included.
+
+DoD: ten selectable themes with light/dark pairs, Segoe+Automatic default, menu switch with the three modes, kittest pins, `just check` green (incl `just parity`), one commit, docs/features.md + tasks.md + roadmap.md updated, pushed.
+
+### T59: Implement the prototype's structural visuals
+
+Status: open. Blocks: T57. Owner approved the prototypes' structural treatments: full-row file-list selection (all seven columns), visible row separators/grid, PeaZip-inspired sectioned navigation sidebar with icons/chevrons/indent guides and a breadcrumb address row with the in-archive segment highlighted, sunken status cells, per-widget borders and theme-appropriate shadows. Read `~/Desktop/screenshots/prototypes/summary.md` (sections "Full-row selection", "PeaZip-inspired navigation sidebar", "Border treatment by surface group", "What is renderable today vs follow-up work") and turn each into a task-sized slice with real component work in `ui_kit.rs`/`panel.rs`, pinned by kittest. Do not start before the owner picks the final theme direction.
+
 ### T40: Verify the two-asset release remotely (P1, after T39)
 
 Status: done (all five release jobs green in run 48356226445; both assets published and verified; see landing note). Blocks: none. Bookkeeping task: diagnose and fix the CI setup failure, then verify the release remotely; no new user-visible feature.
