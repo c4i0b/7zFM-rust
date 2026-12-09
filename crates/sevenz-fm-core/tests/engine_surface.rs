@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/cwd.rs"]
+mod cwd;
 
 use sevenz_fm_core::{
     AddOptions, BenchmarkOptions, ExtractOptions, HashAlgorithm, HashOptions, benchmark,
@@ -6,29 +8,8 @@ use sevenz_fm_core::{
     sevenz_binary,
 };
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::Mutex;
-
-static CWD_LOCK: Mutex<()> = Mutex::new(());
-
-struct CwdGuard(PathBuf);
-
-impl Drop for CwdGuard {
-    fn drop(&mut self) {
-        let _ = std::env::set_current_dir(&self.0);
-    }
-}
-
-fn in_temp_cwd(root: &Path) -> (std::sync::MutexGuard<'static, ()>, CwdGuard) {
-    let lock = CWD_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let previous = std::env::current_dir().expect("current dir");
-    let guard = CwdGuard(previous);
-    std::env::set_current_dir(root).expect("cd into temp dir");
-    (lock, guard)
-}
 
 fn tmp(name: &str) -> common::TempDir {
     common::TempDir::new(name)
@@ -243,7 +224,7 @@ fn format_info_command_lists_supported_archive_formats_parity_cli_i() {
 #[test]
 fn archive_editing_and_hash_commands_keep_dash_named_archives_and_members_behind_the_separator() {
     let root = tmp("dash-engine-surface");
-    let (_lock, _cwd) = in_temp_cwd(&root);
+    let _cwd = cwd::in_temp_cwd(&root);
     fs::write("-old.txt", "OLD\n").expect("write first member");
     fs::write("keep.txt", "KEEP\n").expect("write second member");
     fs::write("hash.txt", "HASH\n").expect("write hash source");

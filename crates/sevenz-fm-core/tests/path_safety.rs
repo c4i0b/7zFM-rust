@@ -1,30 +1,11 @@
 mod common;
+#[path = "common/cwd.rs"]
+mod cwd;
 
 use sevenz_fm_core::{AddOptions, ExtractOptions, OverwriteMode};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::sync::Mutex;
-
-static CWD_LOCK: Mutex<()> = Mutex::new(());
-
-struct CwdGuard(PathBuf);
-
-impl Drop for CwdGuard {
-    fn drop(&mut self) {
-        let _ = std::env::set_current_dir(&self.0);
-    }
-}
-
-fn in_temp_cwd(root: &Path) -> (std::sync::MutexGuard<'static, ()>, CwdGuard) {
-    let lock = CWD_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let previous = std::env::current_dir().expect("current dir");
-    let guard = CwdGuard(previous);
-    std::env::set_current_dir(root).expect("cd into temp dir");
-    (lock, guard)
-}
 
 fn extract_options(archive: &Path, paths: &[&str], dest: &Path) -> ExtractOptions {
     ExtractOptions {
@@ -158,7 +139,7 @@ fn extract_does_not_treat_wildcard_metacharacters_as_patterns() {
 
 fn relative_archive_roundtrip(name: &str, tag: &str) {
     let root = tmp(tag);
-    let _cwd = in_temp_cwd(&root);
+    let _cwd = cwd::in_temp_cwd(&root);
     write(Path::new("src/a.txt"), "ARCHIVED\n");
     sevenz_fm_core::add(&AddOptions {
         archive: name.to_owned(),
@@ -199,7 +180,7 @@ fn a_relative_at_named_archive_survives_add_list_extract_and_test() {
 #[test]
 fn adversarial_entry_names_extract_from_a_relative_dash_named_archive() {
     let root = tmp("relative-adversarial");
-    let _cwd = in_temp_cwd(&root);
+    let _cwd = cwd::in_temp_cwd(&root);
     let names = ["-aoa", "@list.txt", "*", "a?b"];
     for name in names {
         write(&Path::new("src").join(name), &format!("CONTENT-{name}\n"));
@@ -237,7 +218,7 @@ fn adversarial_entry_names_extract_from_a_relative_dash_named_archive() {
 #[test]
 fn split_relative_dash_archive_produces_parts_and_extracts_from_the_first() {
     let root = tmp("relative-split");
-    let _cwd = in_temp_cwd(&root);
+    let _cwd = cwd::in_temp_cwd(&root);
     let mut content = String::new();
     for i in 0..40_000u32 {
         content.push_str(&format!("{:08x}\n", i.wrapping_mul(2_654_435_761)));
@@ -270,7 +251,7 @@ fn split_relative_dash_archive_produces_parts_and_extracts_from_the_first() {
 #[test]
 fn overwrite_variant_accepts_a_relative_dash_named_archive() {
     let root = tmp("relative-overwrite");
-    let _cwd = in_temp_cwd(&root);
+    let _cwd = cwd::in_temp_cwd(&root);
     write(Path::new("file.txt"), "NEW\n");
     sevenz_fm_core::add(&AddOptions {
         archive: "-arc.7z".to_owned(),
@@ -295,7 +276,7 @@ fn overwrite_variant_accepts_a_relative_dash_named_archive() {
 #[test]
 fn password_and_password_overwrite_variants_accept_a_relative_dash_named_archive() {
     let root = tmp("relative-password");
-    let _cwd = in_temp_cwd(&root);
+    let _cwd = cwd::in_temp_cwd(&root);
     write(Path::new("file.txt"), "SECRET\n");
     sevenz_fm_core::add(&AddOptions {
         archive: "-enc.7z".to_owned(),

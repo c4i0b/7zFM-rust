@@ -4955,6 +4955,7 @@ fn view_menu_refresh_and_ctrl_r_restart_the_panel_listing_parity_m_view_refresh(
         harness.state().last_command(),
         Some(&sevenz_fm::Command::RefreshPanels)
     );
+    wait_for(&mut harness, |_| calls.load(Ordering::SeqCst) >= before + 2);
     assert_eq!(calls.load(Ordering::SeqCst), before + 2);
     wait_for(&mut harness, |app| app.panels[0].list_rx.is_none());
     harness.key_down_modifiers(
