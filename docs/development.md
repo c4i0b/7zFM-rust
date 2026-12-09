@@ -60,7 +60,11 @@ Two surfaces, one flow:
 
 ## Runtime smoke
 
-`7zfm-rust --smoke` is headless: it makes a unique temp dir, adds a file to a real archive with 7zz, lists and extracts the entry, tests the archive, verifies the extracted bytes and prints `smoke ok: add, list, extract, test`. Any failure prints the error and exits non-zero; the argument does not affect normal GUI launches. The gate pins it with `cargo test --test smoke_cli`; `release.yml` runs the downloaded Linux artifact with a bounded timeout before publishing.
+`7zfm-rust --smoke` is headless: it makes a unique temp dir, adds a file to a real archive with 7zz, lists and extracts the entry, tests the archive, verifies the extracted bytes and prints `smoke ok: add, list, extract, test`. Any failure prints the error and exits non-zero; the argument does not affect normal GUI launches. The gate pins it with `cargo test --test smoke_cli`; `release.yml` runs the downloaded Linux artifact with a bounded timeout before publishing. The exact command inside the distrobox, running the same stripped binary and verified 7zz 26.06 that the GUI launch below uses, is:
+
+    distrobox enter 7zfm-rust -- 7zfm-rust --smoke
+
+It succeeds there (T9a); the binary and 7zz live in `/usr/local/bin` in that box.
 
 Windows acceptance uses the same `--smoke` mode in `tools/wine-smoke.sh`. The script reads `SEVENZ_VERSION` from the Containerfile, downloads the matching official x64 installer, verifies its digest against the GitHub release metadata through `gh`, extracts `7z.exe`/`7z.dll` with 7zz, copies the shipped `.exe` into the work directory and runs the pinned wine image from the script (a dedicated wine container, nothing installed in the shared tooling image). The container gets `WINEPATH=Z:\work` so the binary's PATH-based `7z.exe` resolution is exercised rather than bypassed with an override. The container is bounded at 90 s inside a 300 s outer timeout that also covers the image pull; any non-zero exit, crash or timeout fails, and stdout must be exactly `smoke ok: add, list, extract, test`. The image used for this acceptance carries wine 11.0; the host's wine 11.22 was not used.
 
@@ -76,19 +80,21 @@ It printed `smoke ok: add, list, extract, test` on stdout and exited 0. The `7zz
 
 GUI-start under wine is not part of the acceptance floor. Under Xvfb with software rendering, including a throwaway container with the lavapipe Vulkan ICD installed, the binary panics in winit's window creation on `RegisterDragDrop` with `E_NOINTERFACE` (0x80004002) before egui/wgpu renders. `xwininfo` shows only small helper windows, never the 900x600 viewport. This is a wine/winit drag-and-drop limitation, not proof of GUI parity; T9c decided GUI-under-wine out of scope for the as-is release, with the evidence and reason recorded in docs/decisions.md, and the headless smoke remains the acceptance floor.
 
-Interactive testing uses the distrobox `7zfm-rust` (Debian trixie, matching the tooling image's glibc), holding the stripped release binary and the verified 7zz in `/usr/local/bin`. Launch the GUI with the host display forwarded:
+Interactive testing uses the distrobox `7zfm-rust` (Debian trixie, matching the tooling image's glibc), holding the stripped release binary and the verified 7zz 26.06 in `/usr/local/bin`. Since T29, when `DISPLAY` is available and `SEVENZ_FM_WAYLAND` is not `1`, startup removes `WAYLAND_DISPLAY` and `WAYLAND_SOCKET` before eframe creates the event loop, so winit 0.30.13 selects X11/XWayland and file drop-in works. The plain launch therefore already picks the working backend:
 
     distrobox enter 7zfm-rust -- 7zfm-rust
 
-When `DISPLAY` is available and `SEVENZ_FM_WAYLAND` is not `1`, startup removes `WAYLAND_DISPLAY` and `WAYLAND_SOCKET` before eframe creates the event loop, so winit 0.30.13 selects X11/XWayland and file drop-in works (`libxkbcommon-x11-0` is installed in the box for that path). The equivalent manual launch, useful when testing an older build that predates that default, is:
+The equivalent manual launch, useful when testing an older build that predates that default, is:
 
     distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust
 
-Native Wayland is opt-in:
+T34 re-verified this exact command with host `DISPLAY=:0` and `WAYLAND_DISPLAY=wayland-1`: it added a real `7zFM-rust` window `0x01400002 ... 7zFM-rust` to `wmctrl -l` (the earlier T29 observation on 2026-12-08 was `0x01800002 ... 7zFM-rust`). The X11 path needs the X11 client libraries in the box: `libxkbcommon-x11-0` was installed for it, matching the required-X11-libraries list in WordCraft's README, the reference project whose XWayland DnD path T29 followed.
+
+Native Wayland is opt-in, not the default, and not a supported drop target:
 
     distrobox enter 7zfm-rust -- env SEVENZ_FM_WAYLAND=1 7zfm-rust
 
-It shows a short in-app notice that file drop needs XWayland. Native Wayland drop-in is not claimed to work on the pinned winit (`storytold/photocraft#386`, `emilk/egui#8805`); use File > Open archive or a panel there. Manual evidence on 2026-12-08 (host `DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-1`): the XWayland command added a real `7zFM-rust` window `0x01800002 ... 7zFM-rust` to `wmctrl -l`; the native launch produced no new `wmctrl` window and only `libEGL warning: egl: failed to create dri2 screen`. Winit 0.30 removed `WINIT_UNIX_BACKEND`, so unsetting the Wayland variables is the supported way to select X11 without a fork; a winit backport/fork or an egui upgrade to winit 0.31 would be needed for native Wayland drop-in and OS-level drag-out, and is deferred.
+It shows a short in-app notice that file drop needs XWayland; use File > Open archive or a panel there. The decision to default to X11/XWayland and leave native Wayland opt-in is T29 Part B in docs/tasks.md: winit 0.30.13 delivers `DroppedFile`/`HoveredFile` only on its X11 backend (storytold/photocraft issue #386, emilk/egui issue #8805), and the winit backport/fork or an egui upgrade to winit 0.31 needed for native-Wayland DnD and OS-level drag-out is deferred. The T34 check confirmed the native failure too: even with `WAYLAND_DISPLAY=wayland-1`, the launch produced no new `wmctrl` window and exited immediately with only `libEGL warning: egl: failed to create dri2 screen`. Winit 0.30 removed `WINIT_UNIX_BACKEND`, so unsetting the Wayland variables is the supported way to select X11 without a fork. Native Wayland DnD is not claimed to work.
 
 ## CI
 

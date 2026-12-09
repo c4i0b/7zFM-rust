@@ -589,11 +589,13 @@ Landing note: upstream tracks all these menus in Win32 (`CPP/Windows/Menu.h:146`
 
 ### T34: GUI launch under distrobox/Wayland (P3, after T28)
 
-Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority. Investigation RESOLVED by the XWayland evidence in T29: `distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust` showed a real `7zFM-rust` window in `wmctrl -l` (`0x01400002`), while the native Wayland launch exits with only `libEGL warning: failed to create dri2 screen`.
+Status: done (docs-only; exact launch and smoke commands, X11/XWayland evidence and the native-Wayland decision recorded in docs/development.md and docs/features.md; `just check` green). Blocks: none. Investigation RESOLVED by the XWayland evidence in T29: `distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust` showed a real `7zFM-rust` window in `wmctrl -l` (`0x01400002`), while the native Wayland launch exits with only `libEGL warning: failed to create dri2 screen`.
 
 Scope: docs-only — record the working XWayland launch command in docs/development.md and docs/features.md and note the native Wayland failure; no repo behavior change is needed. Stays open until those docs land.
 
 DoD: exact launch command and observed evidence in the docs, cited decision for native Wayland; one commit if docs/tools change; `just check` green.
+
+Landing note: docs-only, no code/workflow/dependency change. docs/development.md now gives the exact commands — `distrobox enter 7zfm-rust -- 7zfm-rust` (the T29 default that removes `WAYLAND_DISPLAY`/`WAYLAND_SOCKET` when `DISPLAY` is present), the manual `distrobox enter 7zfm-rust -- env -u WAYLAND_DISPLAY DISPLAY=:0 7zfm-rust`, the smoke `distrobox enter 7zfm-rust -- 7zfm-rust --smoke` and the native-Wayland opt-in `distrobox enter 7zfm-rust -- env SEVENZ_FM_WAYLAND=1 7zfm-rust` — with the T34 re-verification (a real `7zFM-rust` window `0x01400002 ... 7zFM-rust` in `wmctrl -l`; native launch exits immediately with only `libEGL warning: egl: failed to create dri2 screen`, even with `WAYLAND_DISPLAY=wayland-1`), the `libxkbcommon-x11-0` requirement (also listed in WordCraft's README, the reference project behind T29's XWayland plan) and the T29 Part B decision citation. docs/features.md carries the same command, evidence and libraries at the drop-in surface. GUI-under-wine stays out of scope (T9c, docs/decisions.md). Parity counts are unchanged at 264 applicable / 146 wired / 69 effect-pinned / 17 intentional-diff / 32 gaps; a stale count in features.md's Runtime targets was corrected to HEAD. No catalog row moved.
 
 ### T35: Test-operation parity (P1, released-user-visible)
 
