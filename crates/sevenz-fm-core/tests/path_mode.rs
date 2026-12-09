@@ -61,7 +61,7 @@ fn full_paths_and_no_paths_extraction_have_distinct_effects_parity_cli_e() {
     assert!(
         full_files
             .iter()
-            .any(|path| path.ends_with("nested/file.txt")),
+            .any(|path| Path::new(path).ends_with("nested/file.txt")),
         "full paths must preserve the stored subfolder: {full_files:?}"
     );
     assert!(
@@ -71,7 +71,9 @@ fn full_paths_and_no_paths_extraction_have_distinct_effects_parity_cli_e() {
         "a leading dash must be a literal entry name: {full_files:?}"
     );
     assert!(
-        !flat_files.iter().any(|path| path.contains('/')),
+        !flat_files
+            .iter()
+            .any(|path| Path::new(path).components().count() > 1),
         "no paths must flatten every entry: {flat_files:?}"
     );
     assert!(
