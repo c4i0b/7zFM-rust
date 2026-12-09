@@ -17,7 +17,7 @@ mod panel;
 pub mod theme;
 mod ui_kit;
 
-pub use theme::AppTheme;
+pub use theme::ThemeId;
 
 pub use command::{
     Command, DialogKind, ExternalTool, OptionsPage, ViewMode, ViewOption, WorkFolderMode,
@@ -1432,8 +1432,8 @@ pub struct App {
     pub focused_panel: usize,
     pub icons: Icons,
     pub icons_rendered: Vec<&'static str>,
-    pub theme: theme::AppTheme,
-    theme_rendered: Option<theme::AppTheme>,
+    pub theme: theme::ThemeId,
+    theme_rendered: Option<theme::ThemeId>,
     locale: Locale,
     cjk_font_ready: bool,
     last_render_locale: Locale,
@@ -1511,7 +1511,7 @@ impl App {
             icons_rendered: Vec::new(),
             locale: Locale::En,
             cjk_font_ready: false,
-            theme: theme::AppTheme::default(),
+            theme: theme::ThemeId::default(),
             theme_rendered: None,
             last_render_locale: Locale::En,
         }
@@ -1694,6 +1694,7 @@ impl App {
                 }
             }
             Command::SetLocale { locale } => self.set_locale(locale),
+            Command::SetTheme { id } => self.theme = id,
             Command::RefreshPanels => self.refresh_panels(),
             Command::FocusAddressBar { panel } => {
                 self.focused_panel = panel;

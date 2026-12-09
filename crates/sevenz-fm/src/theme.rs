@@ -8,20 +8,56 @@ pub const WHITE: egui::Color32 = egui::Color32::WHITE;
 pub const NAVY: egui::Color32 = egui::Color32::from_rgb(0x00, 0x00, 0x80);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum AppTheme {
+pub enum ThemeId {
     #[default]
-    ClassicLight,
-    Dark,
+    System,
+    Classic,
 }
 
-pub fn apply(ctx: &egui::Context, theme: AppTheme) {
-    match theme {
-        AppTheme::ClassicLight => {
-            ctx.set_theme(egui::ThemePreference::Light);
-            ctx.set_style_of(egui::Theme::Light, classic_light_style());
+impl ThemeId {
+    pub const ALL: [ThemeId; 2] = [ThemeId::System, ThemeId::Classic];
+
+    pub fn theme_preference(self) -> egui::ThemePreference {
+        match self {
+            ThemeId::System => egui::ThemePreference::System,
+            ThemeId::Classic => egui::ThemePreference::Light,
         }
-        AppTheme::Dark => ctx.set_theme(egui::ThemePreference::Dark),
     }
+
+    fn apply_style(self, ctx: &egui::Context) {
+        match self {
+            ThemeId::System => ctx.set_style_of(
+                egui::Theme::Light,
+                egui::Style {
+                    visuals: egui::Visuals::light(),
+                    ..egui::Style::default()
+                },
+            ),
+            ThemeId::Classic => ctx.set_style_of(egui::Theme::Light, classic_light_style()),
+        }
+    }
+
+    pub fn bevels(self) -> bool {
+        matches!(self, ThemeId::Classic)
+    }
+}
+
+pub fn apply(ctx: &egui::Context, id: ThemeId) {
+    ctx.set_theme(id.theme_preference());
+    id.apply_style(ctx);
+    set_bevels(ctx, id.bevels());
+}
+
+fn bevels_key() -> egui::Id {
+    egui::Id::unique("sevenz-fm-classic-bevels")
+}
+
+pub fn set_bevels(ctx: &egui::Context, enabled: bool) {
+    ctx.data_mut(|data| data.insert_temp(bevels_key(), enabled));
+}
+
+pub fn bevels_enabled(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp(bevels_key()).unwrap_or(false))
 }
 
 fn classic_light_style() -> egui::Style {
@@ -60,6 +96,9 @@ fn classic_light_style() -> egui::Style {
 }
 
 pub fn bevel_frame(painter: &egui::Painter, rect: egui::Rect, sunken: bool) {
+    if !bevels_enabled(painter.ctx()) {
+        return;
+    }
     let (top_left, bottom_right) = if sunken {
         (SHADOW, WHITE)
     } else {

@@ -267,6 +267,10 @@ Upstream's two dialog styles are `MY_MODAL_DIALOG_STYLE` (`DS_MODALFRAME | DS_CE
 
 Each decision has a kittest pin in `crates/sevenz-fm/tests/ui.rs` that drags the window's bottom-right corner and asserts the width grows only for the resizable set. No catalog row changed status, so no parity checklist was regenerated with different content and the counts in docs/parity.md stay exact.
 
+## T45 theme divergence resolution
+
+The golden2 comparison (`~/Desktop/screenshots/golden2/report-list-nav.md`) measured "list background gray vs white" as a divergence. Cause: the T43 Win32-classic palette painted egui's light theme face `#C0C0C0`; the reference list background is white. Resolution (T45, owner decision 2026-12-09: structural parity, not chromatic): the classic palette moved out of the default into the selectable `ThemeId::Classic` registry module, the shipped default (`ThemeId::System`) follows the system theme via egui's `ThemePreference::System`, and the light list background is egui's default white `extreme_bg_color`. The divergence is closed; the remaining golden2 deltas (row pitch, columns, date format, size grouping, status bar cells, font metrics) stay in T48. Pinned by `the_default_theme_is_the_system_following_registry_entry` in `crates/sevenz-fm/tests/ui.rs`.
+
 ## What would change the estimate
 
 An upstream bump changes the denominator, not just the numerator: the monthly report-only freshness job detects a new tag or moved pin and opens one deduplicated investigation issue. An effect test added without a catalog row does not move these numbers; a row cannot become `effect-pinned` unless its cited test exists and carries the row ID.

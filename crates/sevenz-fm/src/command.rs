@@ -188,6 +188,9 @@ pub enum Command {
     SetLocale {
         locale: Locale,
     },
+    SetTheme {
+        id: crate::theme::ThemeId,
+    },
     RefreshPanels,
     FocusAddressBar {
         panel: usize,
