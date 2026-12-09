@@ -1091,9 +1091,13 @@ pub struct AddDialog {
     pub update: UpdateMode,
     pub password: String,
     pub password_repeat: String,
+    pub show_password: bool,
     pub encrypt_filenames: bool,
     pub solid: bool,
     pub split: String,
+    pub compress_shared: bool,
+    pub delete_after: bool,
+    pub parameters: String,
 }
 
 impl fmt::Debug for AddDialog {
@@ -1110,9 +1114,13 @@ impl fmt::Debug for AddDialog {
             .field("update", &self.update)
             .field("password", &"<redacted>")
             .field("password_repeat", &"<redacted>")
+            .field("show_password", &self.show_password)
             .field("encrypt_filenames", &self.encrypt_filenames)
             .field("solid", &self.solid)
             .field("split", &self.split)
+            .field("compress_shared", &self.compress_shared)
+            .field("delete_after", &self.delete_after)
+            .field("parameters", &self.parameters)
             .finish()
     }
 }
@@ -1131,9 +1139,13 @@ impl Default for AddDialog {
             update: UpdateMode::AddAndReplace,
             password: String::new(),
             password_repeat: String::new(),
+            show_password: false,
             encrypt_filenames: false,
             solid: false,
             split: String::new(),
+            compress_shared: false,
+            delete_after: false,
+            parameters: String::new(),
         }
     }
 }
@@ -1266,6 +1278,9 @@ impl AddDialog {
             encrypt_filenames: self.encrypt_filenames,
             solid: self.solid,
             split: (!self.split.is_empty()).then(|| self.split.clone()),
+            compress_shared: self.compress_shared,
+            delete_after: self.delete_after,
+            parameters: (!self.parameters.is_empty()).then(|| self.parameters.clone()),
         }
     }
 
@@ -1552,6 +1567,10 @@ impl App {
                 self.error = None;
             }
             Command::RequestAdd => self.request_add(),
+            Command::CancelAdd => {
+                self.add.open = false;
+                self.error = None;
+            }
             Command::OpenAddDialog => self.add.open = true,
             Command::OpenAddDialogForPanel { panel } => self.open_add_dialog_for_panel(panel),
             Command::OpenAddDialogForDropped { paths } => self.open_add_dialog_for_dropped(paths),
@@ -4908,6 +4927,8 @@ impl App {
 
     fn render_add_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
         let mut request = false;
+        let mut cancel = false;
+        let mut help = false;
         let mut open = self.add.open;
         egui::Window::new(Str::AddToArchive.text(locale))
             .open(&mut open)
@@ -4992,19 +5013,25 @@ impl App {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.add.dict_mb)
                             .hint_text(Str::DefaultHint.text(locale))
-                            .desired_width(60.0),
+                            .desired_width(40.0),
                     );
                     ui.strong(Str::Threads.text(locale));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.add.threads)
                             .hint_text(Str::DefaultHint.text(locale))
-                            .desired_width(60.0),
+                            .desired_width(40.0),
                     );
                     ui.strong(Str::Split.text(locale));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.add.split)
                             .hint_text(Str::SplitHint.text(locale))
-                            .desired_width(80.0),
+                            .desired_width(50.0),
+                    );
+                    ui.strong(Str::ParametersLabel.text(locale));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.add.parameters)
+                            .hint_text(Str::DefaultHint.text(locale))
+                            .desired_width(70.0),
                     );
                 });
                 ui.horizontal(|ui| {
@@ -5025,19 +5052,36 @@ impl App {
                             }
                         });
                 });
+                ui.strong(Str::Options.text(locale));
+                ui.horizontal(|ui| {
+                    ui.checkbox(
+                        &mut self.add.compress_shared,
+                        Str::CompressShared.text(locale),
+                    );
+                    ui.checkbox(
+                        &mut self.add.delete_after,
+                        Str::DeleteAfterCompress.text(locale),
+                    );
+                });
+                ui.strong(Str::EncryptionGroup.text(locale));
                 ui.horizontal(|ui| {
                     ui.strong(Str::PasswordLabel.text(locale));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.add.password)
-                            .password(true)
-                            .hint_text(Str::PasswordHint.text(locale)),
+                            .password(!self.add.show_password)
+                            .hint_text(Str::PasswordHint.text(locale))
+                            .desired_width(90.0),
                     );
                     ui.strong(Str::RepeatLabel.text(locale));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.add.password_repeat)
-                            .password(true)
-                            .hint_text(Str::RepeatHint.text(locale)),
+                            .password(!self.add.show_password)
+                            .hint_text(Str::RepeatHint.text(locale))
+                            .desired_width(90.0),
                     );
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.add.show_password, Str::ShowPassword.text(locale));
                     ui.checkbox(
                         &mut self.add.encrypt_filenames,
                         Str::EncryptFilenames.text(locale),
@@ -5071,13 +5115,27 @@ impl App {
                 }
                 ui.separator();
                 ui.weak(self.add.summary(locale));
-                if ui.button(Str::AddButton.text(locale)).clicked() {
-                    request = true;
-                }
+                ui.horizontal(|ui| {
+                    if ui.button(Str::AddButton.text(locale)).clicked() {
+                        request = true;
+                    }
+                    if ui.button(Str::Cancel.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                    if ui.button(Str::MenuHelp.text(locale)).clicked() {
+                        help = true;
+                    }
+                });
             });
         self.add.open = open;
         if request {
             self.dispatch(Command::RequestAdd);
+        }
+        if cancel {
+            self.dispatch(Command::CancelAdd);
+        }
+        if help {
+            self.dispatch(Command::ShowHelp);
         }
     }
 

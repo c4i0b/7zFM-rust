@@ -140,6 +140,49 @@ fn zip_accepts_the_lzma_method() {
 }
 
 #[test]
+fn delete_after_compression_removes_the_source_and_keeps_the_archive_readable() {
+    let root = tmp("sdel");
+    let src = root.join("gone.txt");
+    fs::write(&src, "payload\n").expect("write source");
+    add_archive(&root, "arc.7z", std::slice::from_ref(&src), |o| {
+        o.delete_after = true;
+    });
+    assert!(!src.exists(), "7zz 26.06 -sdel removes the source");
+    let raw = list_archive(&root.join("arc.7z")).expect("list archive");
+    assert!(raw.contains("Path = gone.txt"), "{raw}");
+    test_archive(&root.join("arc.7z")).expect("archive passes t");
+}
+
+#[test]
+fn compress_shared_files_switch_is_accepted_and_produces_a_readable_archive() {
+    let root = tmp("ssw");
+    let src = root.join("shared.txt");
+    compressible(&src, 100);
+    add_archive(&root, "arc.7z", std::slice::from_ref(&src), |o| {
+        o.compress_shared = true;
+    });
+    assert!(src.exists(), "-ssw does not remove the source");
+    let raw = list_archive(&root.join("arc.7z")).expect("list archive");
+    assert!(raw.contains("Path = shared.txt"), "{raw}");
+    test_archive(&root.join("arc.7z")).expect("archive passes t");
+}
+
+#[test]
+fn raw_method_parameters_change_the_real_dictionary_in_the_archive() {
+    let root = tmp("parameters");
+    let src = root.join("big.txt");
+    compressible(&src, 2000);
+    add_archive(&root, "default.7z", std::slice::from_ref(&src), |_| {});
+    add_archive(&root, "override.7z", std::slice::from_ref(&src), |o| {
+        o.parameters = Some("d=64k".to_owned());
+    });
+    let default = list_archive(&root.join("default.7z")).expect("list default");
+    let override_raw = list_archive(&root.join("override.7z")).expect("list override");
+    assert_eq!(entry_method(&default, "big.txt"), "LZMA2:96k");
+    assert_eq!(entry_method(&override_raw, "big.txt"), "LZMA2:16");
+}
+
+#[test]
 fn level_orders_archive_sizes_and_store_keeps_entries_uncompressed_parity_cli_sw_mx() {
     let root = tmp("level");
     let src = root.join("big.txt");

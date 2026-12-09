@@ -83,6 +83,15 @@ pub fn add_command(options: &AddOptions) -> Vec<String> {
     if let Some(split) = &options.split {
         args.push(format!("-v{split}"));
     }
+    if options.compress_shared {
+        args.push("-ssw".to_owned());
+    }
+    if options.delete_after {
+        args.push("-sdel".to_owned());
+    }
+    if let Some(parameters) = &options.parameters {
+        args.push(format!("-m{parameters}"));
+    }
     args.push("--".to_owned());
     args.push(options.archive.clone());
     args.extend(options.paths.iter().cloned());

@@ -54,6 +54,9 @@ fn is_intentionally_identical(locale: Locale, key: Str) -> bool {
             | Str::MenuHashSha3_256
             | Str::MenuHashBlake2Sp
             | Str::MenuHashAll
+            | Str::PageSevenZip
+            | Str::PageEditor
+            | Str::EditorLabel
     ) {
         return true;
     }

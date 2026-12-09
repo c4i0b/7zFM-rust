@@ -160,6 +160,9 @@ pub struct AddOptions {
     pub encrypt_filenames: bool,
     pub solid: bool,
     pub split: Option<String>,
+    pub compress_shared: bool,
+    pub delete_after: bool,
+    pub parameters: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -200,6 +203,9 @@ impl fmt::Debug for AddOptions {
             .field("encrypt_filenames", &self.encrypt_filenames)
             .field("solid", &self.solid)
             .field("split", &self.split)
+            .field("compress_shared", &self.compress_shared)
+            .field("delete_after", &self.delete_after)
+            .field("parameters", &self.parameters)
             .finish()
     }
 }
@@ -219,6 +225,9 @@ impl Default for AddOptions {
             encrypt_filenames: false,
             solid: false,
             split: None,
+            compress_shared: false,
+            delete_after: false,
+            parameters: None,
         }
     }
 }

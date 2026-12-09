@@ -232,6 +232,92 @@ fn add_dialog_summary_reflects_current_options() {
 }
 
 #[test]
+fn add_dialog_renders_the_upstream_option_and_encryption_fields() {
+    let mut harness = state_harness(app());
+    harness.run();
+    click_file_menu(&mut harness, "New archive");
+    harness.run();
+    let dialog = harness.root().get_by_label("Add to archive");
+    dialog.get_by_label("Options");
+    dialog.get_by_label("Delete files after compression");
+    dialog.get_by_label("Compress shared files");
+    dialog.get_by_label("Parameters:");
+    dialog.get_by_label("Encryption");
+    dialog.get_by_label("Password:");
+    dialog.get_by_label("Repeat:");
+    dialog.get_by_label("Show password");
+    dialog.get_by_label("Cancel");
+    dialog.get_by_label("Help");
+}
+
+#[test]
+fn add_dialog_show_password_cancel_and_help_dispatch() {
+    let mut harness = state_harness(app());
+    harness.run();
+    click_file_menu(&mut harness, "New archive");
+    harness.run();
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Show password")
+        .click();
+    harness.run();
+    assert!(harness.state().add.show_password);
+    let cancels = harness.root().query_all_by_label("Cancel").count();
+    assert_eq!(cancels, 1, "one cancel button in the add dialog");
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Cancel")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::CancelAdd));
+    assert!(!harness.state().add.open);
+    harness.state_mut().dispatch(Command::OpenAddDialog);
+    harness.run();
+    harness
+        .root()
+        .get_by_label("Add to archive")
+        .get_by_label("Help")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::ShowHelp));
+}
+
+#[test]
+fn add_dialog_option_fields_reach_the_core_runner() {
+    let seen = Arc::new(Mutex::new(None));
+    let capture = seen.clone();
+    let mut app = app();
+    app.op_runner = Arc::new(move |op, _control| {
+        *capture.lock().unwrap() = Some(op.clone());
+        Ok(OpOutcome::Completed)
+    });
+    app.add.open = true;
+    app.add.archive_path = "/tmp/arc.7z".to_owned();
+    app.add.paths = vec!["/tmp/source.txt".to_owned()];
+    app.add.compress_shared = true;
+    app.add.delete_after = true;
+    app.add.parameters = "d=64k".to_owned();
+    app.dispatch(Command::RequestAdd);
+    for _ in 0..500 {
+        if seen.lock().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let op = seen.lock().unwrap().clone().expect("add was dispatched");
+    match op {
+        Op::Add(options) => {
+            assert!(options.compress_shared);
+            assert!(options.delete_after);
+            assert_eq!(options.parameters.as_deref(), Some("d=64k"));
+        }
+        other => panic!("expected add, got {other:?}"),
+    }
+}
+
+#[test]
 fn valid_add_request_clears_errors_and_reports_status() {
     let (_release, gate) = mpsc::channel::<()>();
     let gate = Mutex::new(gate);

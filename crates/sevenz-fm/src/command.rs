@@ -68,6 +68,7 @@ pub enum Command {
     SubmitPanelExtract,
     CancelPanelExtract,
     RequestAdd,
+    CancelAdd,
     OpenAddDialog,
     OpenAddDialogForPanel {
         panel: usize,
