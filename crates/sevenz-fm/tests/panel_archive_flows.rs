@@ -233,7 +233,9 @@ fn panel_extract_dialog_renders_upstream_options_and_dispatches_the_selection_pa
     let window = harness.root().get_by_label_contains(&title);
     window.get_by_label("Extract to:");
     window.get_by_label("sample.7z");
-    window.get_by_label("Store full paths");
+    window.get_by_label("Path mode:");
+    window.get_by_label("Full pathnames");
+    window.get_by_label("No pathnames");
     window.get_by_label("OK");
     window.get_by_label("Cancel");
 
@@ -250,6 +252,7 @@ fn panel_extract_dialog_renders_upstream_options_and_dispatches_the_selection_pa
             dest: panel_child("sample"),
             password: None,
             overwrite: None,
+            eliminate_dup: true,
         }]
     );
     let _ = release.send(());
@@ -404,7 +407,7 @@ fn panel_extract_no_paths_mode_reaches_the_core_builder_options() {
     harness
         .root()
         .get_by_label_contains(&title)
-        .get_by_label("Store full paths")
+        .get_by_label("No pathnames")
         .click();
     harness.run();
     assert!(!harness.state().extract.full_paths);
@@ -421,6 +424,7 @@ fn panel_extract_no_paths_mode_reaches_the_core_builder_options() {
                 dest: panel_child("sample"),
                 password: None,
                 overwrite: None,
+                eliminate_dup: true,
             },
             PathMode::NoPaths
         )]

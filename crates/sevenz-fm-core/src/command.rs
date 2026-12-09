@@ -139,6 +139,9 @@ pub fn extract_command(options: &ExtractOptions) -> Vec<String> {
     if let Some(overwrite) = options.overwrite {
         args.push(overwrite_switch(overwrite).to_owned());
     }
+    if options.eliminate_dup && options.path_mode == PathMode::Full {
+        args.push("-spe".to_owned());
+    }
     push_password(&mut args, options.password.as_deref());
     args.push(format!("-o{}", options.dest.display()));
     args.push("--".to_owned());

@@ -74,6 +74,16 @@ fn language_name(locale: Locale) -> Str {
     }
 }
 
+fn overwrite_mode_label(mode: Option<OverwriteMode>, locale: Locale) -> &'static str {
+    match mode {
+        None => Str::OverwriteAsk.text(locale),
+        Some(OverwriteMode::Overwrite) => Str::OverwriteWithoutPrompt.text(locale),
+        Some(OverwriteMode::Skip) => Str::OverwriteSkip.text(locale),
+        Some(OverwriteMode::RenameNew) => Str::OverwriteAutoRename.text(locale),
+        Some(OverwriteMode::RenameExisting) => Str::OverwriteRenameExisting.text(locale),
+    }
+}
+
 fn toolbar_icon(
     ui: &mut egui::Ui,
     slot: &mut Option<egui::TextureHandle>,
@@ -127,6 +137,7 @@ pub enum Op {
         dest: String,
         password: Option<String>,
         overwrite: Option<OverwriteMode>,
+        eliminate_dup: bool,
     },
     Add(AddOptions),
     Test {
@@ -155,6 +166,7 @@ impl fmt::Debug for Op {
                 dest,
                 password,
                 overwrite,
+                eliminate_dup,
             } => f
                 .debug_struct("Extract")
                 .field("archive", archive)
@@ -162,6 +174,7 @@ impl fmt::Debug for Op {
                 .field("dest", dest)
                 .field("password", &password.as_ref().map(|_| "<redacted>"))
                 .field("overwrite", overwrite)
+                .field("eliminate_dup", eliminate_dup)
                 .finish(),
             Op::Add(options) => f.debug_tuple("Add").field(options).finish(),
             Op::Test { targets, password } => f
@@ -559,6 +572,7 @@ fn real_op_runner() -> OpRunnerProvider {
                 dest,
                 password,
                 overwrite,
+                eliminate_dup,
             } => vec![sevenz_fm_core::extract_command(
                 &sevenz_fm_core::ExtractOptions {
                     archive: PathBuf::from(archive),
@@ -567,6 +581,7 @@ fn real_op_runner() -> OpRunnerProvider {
                     password: password.clone(),
                     overwrite: *overwrite,
                     path_mode: control.path_mode(),
+                    eliminate_dup: *eliminate_dup,
                 },
             )],
             Op::Add(options) => {
@@ -879,6 +894,7 @@ struct ExtractJob {
     dest: String,
     password: Option<String>,
     path_mode: PathMode,
+    eliminate_dup: bool,
 }
 
 impl fmt::Debug for ExtractJob {
@@ -888,6 +904,7 @@ impl fmt::Debug for ExtractJob {
             .field("paths", &self.paths)
             .field("dest", &self.dest)
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("eliminate_dup", &self.eliminate_dup)
             .finish()
     }
 }
@@ -1158,7 +1175,10 @@ pub struct ExtractDialog {
     pub items: Vec<String>,
     pub dest: String,
     pub password: Option<String>,
+    pub show_password: bool,
     pub full_paths: bool,
+    pub eliminate_dup: bool,
+    pub overwrite: Option<OverwriteMode>,
 }
 
 impl fmt::Debug for ExtractDialog {
@@ -1170,7 +1190,10 @@ impl fmt::Debug for ExtractDialog {
             .field("items", &self.items)
             .field("dest", &self.dest)
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("show_password", &self.show_password)
             .field("full_paths", &self.full_paths)
+            .field("eliminate_dup", &self.eliminate_dup)
+            .field("overwrite", &self.overwrite)
             .finish()
     }
 }
@@ -1184,7 +1207,10 @@ impl Default for ExtractDialog {
             items: Vec::new(),
             dest: String::new(),
             password: None,
+            show_password: false,
             full_paths: true,
+            eliminate_dup: true,
+            overwrite: None,
         }
     }
 }
@@ -2144,6 +2170,7 @@ impl App {
                 dest,
                 password,
                 path_mode: PathMode::Full,
+                eliminate_dup: true,
             },
             overwrite,
             remember_password,
@@ -2174,6 +2201,7 @@ impl App {
             dest: job.dest.clone(),
             password: job.password.clone(),
             overwrite,
+            eliminate_dup: job.eliminate_dup,
         };
         let running = self.spawn_op(
             OpKind::Extract,
@@ -2331,7 +2359,7 @@ impl App {
             items: names,
             dest,
             password,
-            full_paths: true,
+            ..ExtractDialog::default()
         };
     }
 
@@ -2350,6 +2378,7 @@ impl App {
         }
         self.error = None;
         self.extract.open = false;
+        self.extract.password = None;
         self.start_extract_job(
             ExtractJob {
                 archive: dialog.archive,
@@ -2361,8 +2390,9 @@ impl App {
                 } else {
                     PathMode::NoPaths
                 },
+                eliminate_dup: dialog.eliminate_dup,
             },
-            None,
+            dialog.overwrite,
             false,
         );
     }
@@ -5145,8 +5175,16 @@ impl App {
         }
         let mut submit = false;
         let mut cancel = false;
+        let mut help = false;
         let mut browse = false;
+        let mut dest = self.extract.dest.clone();
+        let mut password = self.extract.password.clone().unwrap_or_default();
+        let mut full_paths = self.extract.full_paths;
+        let mut eliminate_dup = self.extract.eliminate_dup;
+        let mut overwrite = self.extract.overwrite;
+        let mut show_password = self.extract.show_password;
         let title = Str::ExtractTitle.fmt(locale, &[("{archive}", &self.extract.archive)]);
+        let items = self.extract.items.clone();
         egui::Window::new(title)
             .resizable(false)
             .collapsible(false)
@@ -5154,23 +5192,68 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.strong(Str::ExtractTo.text(locale));
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.extract.dest)
+                        egui::TextEdit::singleline(&mut dest)
                             .hint_text(Str::DestinationFolder.text(locale))
-                            .desired_width(240.0),
+                            .desired_width(220.0),
                     );
                     if ui.button("...").clicked() {
                         browse = true;
                     }
                 });
-                ui.separator();
-                ui.strong(Str::SelectedItems.text(locale));
-                for item in &self.extract.items {
-                    ui.monospace(item);
-                }
-                ui.checkbox(
-                    &mut self.extract.full_paths,
-                    Str::StoreFullPaths.text(locale),
-                );
+                ui.horizontal(|ui| {
+                    ui.strong(Str::SelectedItems.text(locale));
+                    for item in &items {
+                        ui.monospace(item);
+                    }
+                });
+                ui.strong(Str::PathModeLabel.text(locale));
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut full_paths, true, Str::FullPathnames.text(locale));
+                    ui.radio_value(&mut full_paths, false, Str::NoPathnames.text(locale));
+                });
+                ui.checkbox(&mut eliminate_dup, Str::EliminateDup.text(locale));
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_label(Str::OverwriteModeLabel.text(locale))
+                        .selected_text(overwrite_mode_label(overwrite, locale))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut overwrite,
+                                None,
+                                Str::OverwriteAsk.text(locale),
+                            );
+                            ui.selectable_value(
+                                &mut overwrite,
+                                Some(OverwriteMode::Overwrite),
+                                Str::OverwriteWithoutPrompt.text(locale),
+                            );
+                            ui.selectable_value(
+                                &mut overwrite,
+                                Some(OverwriteMode::Skip),
+                                Str::OverwriteSkip.text(locale),
+                            );
+                            ui.selectable_value(
+                                &mut overwrite,
+                                Some(OverwriteMode::RenameNew),
+                                Str::OverwriteAutoRename.text(locale),
+                            );
+                            ui.selectable_value(
+                                &mut overwrite,
+                                Some(OverwriteMode::RenameExisting),
+                                Str::OverwriteRenameExisting.text(locale),
+                            );
+                        });
+                });
+                ui.strong(Str::PasswordGroup.text(locale));
+                ui.horizontal(|ui| {
+                    ui.strong(Str::PasswordLabel.text(locale));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut password)
+                            .password(!show_password)
+                            .hint_text(Str::PasswordHint.text(locale))
+                            .desired_width(90.0),
+                    );
+                });
+                ui.checkbox(&mut show_password, Str::ShowPassword.text(locale));
                 ui.horizontal(|ui| {
                     if ui.button(Str::Ok.text(locale)).clicked() {
                         submit = true;
@@ -5178,8 +5261,17 @@ impl App {
                     if ui.button(Str::Cancel.text(locale)).clicked() {
                         cancel = true;
                     }
+                    if ui.button(Str::MenuHelp.text(locale)).clicked() {
+                        help = true;
+                    }
                 });
             });
+        self.extract.dest = dest;
+        self.extract.password = (!password.is_empty()).then_some(password);
+        self.extract.full_paths = full_paths;
+        self.extract.eliminate_dup = eliminate_dup;
+        self.extract.overwrite = overwrite;
+        self.extract.show_password = show_password;
         if browse {
             self.dispatch(Command::RequestDialog {
                 kind: DialogKind::PanelExtractDestination,
@@ -5190,6 +5282,9 @@ impl App {
         }
         if cancel {
             self.dispatch(Command::CancelPanelExtract);
+        }
+        if help {
+            self.dispatch(Command::ShowHelp);
         }
     }
 

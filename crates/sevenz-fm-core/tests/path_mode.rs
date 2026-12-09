@@ -35,12 +35,18 @@ fn collect_files(dir: &Path, base: &Path, found: &mut Vec<String>) {
     }
 }
 
-fn extract_to(archive: &Path, dest: &Path, path_mode: PathMode) -> Vec<String> {
+fn extract_with(
+    archive: &Path,
+    dest: &Path,
+    path_mode: PathMode,
+    eliminate_dup: bool,
+) -> Vec<String> {
     fs::create_dir_all(dest).expect("create dest");
     sevenz_fm_core::extract(&ExtractOptions {
         archive: archive.to_path_buf(),
         dest: dest.to_path_buf(),
         path_mode,
+        eliminate_dup,
         ..ExtractOptions::default()
     })
     .expect("extract");
@@ -56,8 +62,8 @@ fn full_paths_and_no_paths_extraction_have_distinct_effects_parity_cli_e() {
     let archive = archive_with_nested_entry(root.as_ref());
     let full = root.join("full");
     let flat = root.join("flat");
-    let full_files = extract_to(&archive, &full, PathMode::Full);
-    let flat_files = extract_to(&archive, &flat, PathMode::NoPaths);
+    let full_files = extract_with(&archive, &full, PathMode::Full, false);
+    let flat_files = extract_with(&archive, &flat, PathMode::NoPaths, false);
     assert!(
         full_files
             .iter()
@@ -82,6 +88,38 @@ fn full_paths_and_no_paths_extraction_have_distinct_effects_parity_cli_e() {
     );
     assert_eq!(
         fs::read_to_string(flat.join("file.txt")).expect("read flat file"),
+        "payload\n"
+    );
+}
+
+#[test]
+fn eliminate_duplication_of_root_folder_strips_the_shared_entry_prefix() {
+    let root = common::TempDir::new("eliminate-dup");
+    let archive = archive_with_nested_entry(root.as_ref());
+    let plain = root.join("plain");
+    let stripped = root.join("stripped");
+    let plain_files = extract_with(&archive, &plain.join("src"), PathMode::Full, false);
+    let stripped_files = extract_with(&archive, &stripped.join("src"), PathMode::Full, true);
+    assert!(
+        plain_files
+            .iter()
+            .any(|path| Path::new(path).starts_with("src")),
+        "the default keeps the archive root: {plain_files:?}"
+    );
+    assert!(
+        stripped_files
+            .iter()
+            .any(|path| Path::new(path) == Path::new("nested/file.txt")),
+        "-spe strips the shared root: {stripped_files:?}"
+    );
+    assert!(
+        !stripped_files
+            .iter()
+            .any(|path| Path::new(path).starts_with("src")),
+        "no duplicated root remains: {stripped_files:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(stripped.join("src/nested/file.txt")).expect("read stripped file"),
         "payload\n"
     );
 }

@@ -173,6 +173,7 @@ pub struct ExtractOptions {
     pub password: Option<String>,
     pub overwrite: Option<OverwriteMode>,
     pub path_mode: PathMode,
+    pub eliminate_dup: bool,
 }
 
 impl fmt::Debug for ExtractOptions {
@@ -184,6 +185,7 @@ impl fmt::Debug for ExtractOptions {
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
             .field("overwrite", &self.overwrite)
             .field("path_mode", &self.path_mode)
+            .field("eliminate_dup", &self.eliminate_dup)
             .finish()
     }
 }
@@ -241,6 +243,7 @@ impl Default for ExtractOptions {
             password: None,
             overwrite: None,
             path_mode: PathMode::Full,
+            eliminate_dup: false,
         }
     }
 }

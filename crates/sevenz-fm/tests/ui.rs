@@ -378,6 +378,78 @@ fn extract_without_destination_or_selection_fails_loud() {
 }
 
 #[test]
+fn extract_dialog_renders_upstream_path_overwrite_and_password_fields() {
+    let mut app = app();
+    app.extract.open = true;
+    app.extract.archive = "sample.7z".to_owned();
+    let mut harness = state_harness(app);
+    harness.run();
+    {
+        let window = harness.root().get_by_label_contains("Extract : sample.7z");
+        window.get_by_label("Path mode:");
+        window.get_by_label("Full pathnames");
+        window.get_by_label("No pathnames");
+        window.get_by_label("Eliminate duplication of root folder");
+        window.get_by_label("Overwrite mode:");
+    }
+    harness.root().get_by_role(Role::ComboBox).click();
+    harness.run();
+    harness.root().get_by_label("Ask before overwrite");
+    harness.root().get_by_label("Overwrite without prompt");
+    harness.root().get_by_label("Skip existing files");
+    harness.root().get_by_label("Auto rename");
+    harness.root().get_by_label("Auto rename existing files");
+    harness.key_down(egui::Key::Escape);
+    harness.key_up(egui::Key::Escape);
+    harness.run();
+    let window = harness.root().get_by_label_contains("Extract : sample.7z");
+    window.get_by_label("Password");
+    window.get_by_label("Show password");
+    window.get_by_label("Help");
+}
+
+#[test]
+fn extract_dialog_fields_reach_the_runner_and_password_is_cleared() {
+    let seen = Arc::new(Mutex::new(None));
+    let capture = seen.clone();
+    let mut app = app();
+    app.op_runner = Arc::new(move |op, _control| {
+        *capture.lock().unwrap() = Some(op.clone());
+        Ok(OpOutcome::Completed)
+    });
+    app.extract.open = true;
+    app.extract.archive = "sample.7z".to_owned();
+    app.extract.dest = "/tmp/out".to_owned();
+    app.extract.password = Some("secret".to_owned());
+    app.extract.eliminate_dup = false;
+    app.extract.overwrite = Some(OverwriteMode::Overwrite);
+    app.dispatch(Command::SubmitPanelExtract);
+    for _ in 0..500 {
+        if seen.lock().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let op = seen
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("extract was dispatched");
+    assert_eq!(
+        op,
+        Op::Extract {
+            archive: "sample.7z".to_owned(),
+            paths: Vec::new(),
+            dest: "/tmp/out".to_owned(),
+            password: Some("secret".to_owned()),
+            overwrite: Some(OverwriteMode::Overwrite),
+            eliminate_dup: false,
+        }
+    );
+    assert!(app.extract.password.is_none(), "password must be cleared");
+}
+
+#[test]
 fn dispatch_open_archive_reports_listing_failure_when_the_lister_fails() {
     let mut app = App::from_entries(None, Vec::new());
     app.lister =
@@ -3780,6 +3852,7 @@ fn password_prompt_and_ops_debug_never_leak_the_password() {
         dest: "out".to_owned(),
         password: Some("hunter2".to_owned()),
         overwrite: None,
+        eliminate_dup: true,
     };
     let extract_debug = format!("{extract:?}");
     assert!(!extract_debug.contains("hunter2"), "{extract_debug}");
