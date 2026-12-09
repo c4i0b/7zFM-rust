@@ -1331,6 +1331,7 @@ fn test_dispatches_every_selected_archive_from_the_focused_panel_parity_tb_test(
     harness.run();
     harness.root().get_by_label("Test").click();
     harness.run();
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::Test {
@@ -1419,6 +1420,7 @@ fn test_tests_selected_entries_inside_a_mounted_archive_parity_cli_t() {
     harness.run();
     harness.root().get_by_label("Test").click();
     harness.run();
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::Test {
@@ -5614,6 +5616,7 @@ fn open_root_folder_and_up_one_level_navigate_the_focused_panel_parity_m_open_ro
             path: "/".to_owned()
         })
     );
+    wait_for(&mut harness, |app| app.panels[0].list_rx.is_none());
     harness.state_mut().dispatch(Command::NavigatePanel {
         panel: 0,
         path: fake_path(&["root"]),
@@ -6283,6 +6286,7 @@ fn tools_benchmark_opens_the_options_dialog_and_dispatches_the_core_runner_parit
         harness.state().last_command(),
         Some(&Command::SubmitBenchmark)
     );
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::Benchmark(sevenz_fm_core::BenchmarkOptions {
@@ -6317,6 +6321,7 @@ fn file_crc_submenu_offers_every_upstream_algorithm_parity_m_crc_parity_m_crc32_
             algorithm: HashAlgorithm::Sha3_256
         })
     );
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::Hash(sevenz_fm_core::HashOptions {
@@ -6361,6 +6366,7 @@ fn crc_action_hashes_the_selected_archive_files_from_the_focused_panel_parity_cl
         algorithm: HashAlgorithm::Crc32,
     });
     harness.run();
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::Hash(sevenz_fm_core::HashOptions {
@@ -6483,6 +6489,7 @@ fn tools_format_info_dispatches_and_shows_the_formats_output_parity_cli_i() {
         harness.state().last_command(),
         Some(&Command::RequestFormatInfo)
     );
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     assert_eq!(seen.lock().unwrap().as_slice(), &[Op::FormatInfo]);
     let _ = release.send(());
     wait_for(&mut harness, |app| app.engine_output.open);
@@ -6536,6 +6543,7 @@ fn file_delete_from_archive_uses_selected_entries_in_a_mounted_archive_parity_cl
     );
     harness.root().get_by_label("Entry name:");
     harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     harness.run();
     assert_eq!(
         seen.lock().unwrap().as_slice(),
@@ -6635,6 +6643,7 @@ fn file_rename_in_archive_collects_the_new_name_and_dispatches_parity_cli_rn() {
         });
     harness.run();
     harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     harness.run();
     assert_eq!(
         seen.lock().unwrap().as_slice(),
