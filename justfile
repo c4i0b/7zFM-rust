@@ -24,6 +24,7 @@ tools-test:
     {{ runner }} python3 -m unittest discover -s tools -p 'test_*.py'
     sh tools/test_gate_freshness.sh
     sh tools/test_gate_freshness_git_env.sh
+    sh tools/test_install_desktop.sh
     bash tools/test_wine_smoke.sh
 
 # Run the offline test suite
