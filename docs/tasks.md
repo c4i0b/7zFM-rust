@@ -513,11 +513,13 @@ Landing note: File > CRC offers the eleven upstream `resource.rc:56-68` algorith
 
 ### T27: wired → effect-pinned conversion (P1, after the UI gaps)
 
-Status: open. Blocks: none (T23, T24, T25 and T26 landed). Do not start before the owner resumes.
+Status: done (29 rows converted; see the landing note). Blocks: none (T23, T24, T25 and T26 landed).
 
 Scope: convert at least 15 high-use `wired` rows to `effect-pinned` with observable real-7zz or filesystem effects (open, list, extract, add, copy, move, delete, rename, info and panel navigation). One pin per behavior at its existing layer; argv-equality unit tests are never cited as effect verification. Update each row's history and `test` tag and regenerate the generated checklist. No behavior change.
 
 DoD: at least 15 rows carry `effect-pinned` with a real pinned test whose name carries its `parity_<row_id>` tag; no duplicate pins; `just parity`, docs and `just check` green; one commit per coherent batch; pushed.
+
+Landing note: 29 rows moved `wired → effect-pinned` with no behavior change — copy/move/delete/rename/Create Folder/Properties surfaces cite the real-filesystem tests in `crates/sevenz-fm-core/tests/fileops.rs`, the Copy-dialog and Delete-key smokes keep their one-per-family real-FS UI provider pins, panel parent-folder and folder-history rows cite kittest state/render effects, and File > Open plus toolbar Add/Extract/Test cite the existing real-7zz 26.06 core effects (list/add/extract/test) with added row tags. Every original dispatch/render pin stays in the row's evidence; no effect was re-pinned at a second layer. Counts 165→136 wired, 38→67 effect-pinned, 240 applicable, 12 intentional differences and 25 gaps unchanged. Rows whose evidence is dispatch-only or whose rendered-state pin already exists stay `wired` with the reasons in docs/gaps.md#T27-conversions-and-rejected-rows.
 
 ### T28: Windows second plan (P3, never before the Linux release)
 

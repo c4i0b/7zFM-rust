@@ -4,7 +4,7 @@ use sevenz_fm_core::AddOptions;
 use std::path::Path;
 
 #[test]
-fn adds_files_to_a_new_archive_with_real_7zz_parity_cli_a() {
+fn adds_files_to_a_new_archive_with_real_7zz_parity_cli_a_parity_tb_add() {
     let root = common::TempDir::new("add");
     let src = root.join("src");
     std::fs::create_dir_all(src.join("inner")).expect("create src");

@@ -47,7 +47,8 @@ fn copy(request: &CopyRequest) -> std::io::Result<FileOpOutcome> {
 }
 
 #[test]
-fn copy_file_lands_in_the_destination_and_keeps_the_source() {
+fn copy_file_lands_in_the_destination_and_keeps_the_source_parity_m_copy_to_parity_tb_copy_to_parity_ctx_copy_to_parity_k_f5()
+ {
     let root = tmp("copy-file");
     let src = root.join("src");
     let dest = root.join("dest");
@@ -245,7 +246,8 @@ fn cancel_stops_the_run_after_the_files_already_copied() {
 }
 
 #[test]
-fn move_removes_the_source_file_after_copying() {
+fn move_removes_the_source_file_after_copying_parity_m_move_to_parity_tb_move_to_parity_ctx_move_to_parity_k_f6()
+ {
     let root = tmp("move-file");
     let src = root.join("src");
     let dest = root.join("dest");
@@ -344,7 +346,7 @@ fn file_and_folder_name_conflicts_report_the_upstream_error() {
 }
 
 #[test]
-fn delete_removes_a_file_and_a_directory_tree() {
+fn delete_removes_a_file_and_a_directory_tree_parity_m_delete_parity_tb_delete_parity_ctx_delete() {
     let root = tmp("delete");
     write(&root.join("a.txt"), "data\n");
     write(&root.join("folder/nested/b.txt"), "b\n");
@@ -388,7 +390,8 @@ fn delete_cancels_between_items() {
 }
 
 #[test]
-fn create_folder_makes_a_single_directory_and_reports_existing_ones() {
+fn create_folder_makes_a_single_directory_and_reports_existing_ones_parity_m_create_folder_parity_d_combodialog()
+ {
     let root = tmp("mkdir");
     let folder = root.join("New Folder");
     create_folder(&folder).expect("create folder");
@@ -410,7 +413,8 @@ fn create_file_makes_an_empty_file_and_refuses_to_replace_one_parity_m_create_fi
 }
 
 #[test]
-fn file_info_reports_name_path_size_and_dates() {
+fn file_info_reports_name_path_size_and_dates_parity_m_properties_parity_tb_properties_parity_ctx_properties()
+ {
     let root = tmp("info");
     let file = root.join("a.txt");
     write(&file, "12345");
@@ -444,7 +448,7 @@ fn auto_rename_skips_taken_candidates_and_keeps_the_extension() {
 }
 
 #[test]
-fn renaming_an_item_keeps_its_content_and_removes_the_old_name() {
+fn renaming_an_item_keeps_its_content_and_removes_the_old_name_parity_m_rename_parity_k_f2() {
     let root = tmp("rename-item");
     let source = root.join("before.txt");
     write(&source, "kept\n");

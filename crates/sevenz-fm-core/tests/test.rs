@@ -25,7 +25,7 @@ fn collect_lines(stream: &mut sevenz_fm_core::SevenzStream, deadline: Duration) 
 }
 
 #[test]
-fn tests_fixture_archive_with_real_7zz_parity_cli_t() {
+fn tests_fixture_archive_with_real_7zz_parity_cli_t_parity_tb_test() {
     test_archive(&fixture_archive()).expect("7zz t");
 }
 
