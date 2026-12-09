@@ -316,8 +316,8 @@ jobs:
               || { echo "missing asset: $LINUX/$ASSET_LINUX" >&2; exit 1; }
           [ -f "$WINDOWS/$ASSET_WINDOWS" ] \
               || { echo "missing asset: $WINDOWS/$ASSET_WINDOWS" >&2; exit 1; }
-          SUM_L="$(awk -v name="$ASSET_LINUX" '$2 == name { print $1; exit }' "$LINUX/sha256.txt")"
-          SUM_W="$(awk -v name="$ASSET_WINDOWS" '$2 == name { print $1; exit }' "$WINDOWS/sha256.txt")"
+          SUM_L="$(bash "$GITHUB_WORKSPACE/tools/sha256-digest.sh" "$LINUX/sha256.txt" "$ASSET_LINUX")"
+          SUM_W="$(bash "$GITHUB_WORKSPACE/tools/sha256-digest.sh" "$WINDOWS/sha256.txt" "$ASSET_WINDOWS")"
           [ -n "$SUM_L" ] || { echo "no digest for $ASSET_LINUX" >&2; exit 1; }
           [ -n "$SUM_W" ] || { echo "no digest for $ASSET_WINDOWS" >&2; exit 1; }
           echo "SUM_L=$SUM_L" >> "$GITHUB_ENV"
