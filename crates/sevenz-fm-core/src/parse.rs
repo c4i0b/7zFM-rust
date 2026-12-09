@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn parses_the_same_entries_from_crlf_output() {
-        let crlf = FIXTURE.replace('\n', "\r\n");
+        let crlf = FIXTURE.replace("\r\n", "\n").replace('\n', "\r\n");
         let entries = parse_slt(&crlf);
         assert_eq!(entries.len(), 7);
         assert_eq!(by_path(&entries, "hello.txt").size, Some(23));

@@ -326,7 +326,7 @@ mod tests {
                         modified: None,
                     },
                 ],
-                "/base/sub" => vec![
+                p if p == child_path("/base", "sub") => vec![
                     FsEntry {
                         name: "deep".into(),
                         is_dir: true,
@@ -340,7 +340,7 @@ mod tests {
                         modified: None,
                     },
                 ],
-                "/base/sub/deep" => vec![FsEntry {
+                p if p == child_path(&child_path("/base", "sub"), "deep") => vec![FsEntry {
                     name: "last.txt".into(),
                     is_dir: false,
                     size: Some(3),
