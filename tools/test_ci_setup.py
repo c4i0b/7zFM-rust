@@ -54,6 +54,16 @@ echo "install-7zz" >> "$FAKE_INSTALL_LOG"
 FAKE_SLEEP = '#!/bin/sh\n'
 
 
+def without_just(path: str) -> str:
+    kept = []
+    for entry in path.split(os.pathsep):
+        directory = Path(entry) if entry else Path(".")
+        if (directory / "just").exists():
+            continue
+        kept.append(entry)
+    return os.pathsep.join(kept)
+
+
 class CiSetup(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -67,6 +77,10 @@ class CiSetup(unittest.TestCase):
         self.script = tools / "ci-setup.sh"
         self.script.write_text(SCRIPT.read_text())
         (tools / "install-7zz.sh").write_text(FAKE_INSTALL_7ZZ)
+        self.inherited = self.root / "inherited"
+        self.inherited.mkdir()
+        (self.inherited / "just").write_text('#!/bin/sh\necho "inherited just"\n')
+        (self.inherited / "just").chmod(0o755)
         self.bin = self.root / "bin"
         self.bin.mkdir()
         for name, body in (("curl", FAKE_CURL), ("sleep", FAKE_SLEEP)):
@@ -82,8 +96,10 @@ class CiSetup(unittest.TestCase):
             just.write_text('#!/bin/sh\necho "just present"\n')
             just.chmod(0o755)
         env = dict(os.environ)
+        inherited_path = f"{self.inherited}{os.pathsep}{env['PATH']}"
         env.update({
-            "PATH": f"{self.bin}{os.pathsep}{self.home / '.local' / 'bin'}{os.pathsep}{env['PATH']}",
+            "PATH": (f"{self.bin}{os.pathsep}{self.home / '.local' / 'bin'}"
+                     f"{os.pathsep}{without_just(inherited_path)}"),
             "HOME": str(self.home),
             "FAKE_CURL_MODE": mode,
             "FAKE_CURL_LOG": str(self.logs["curl"]),
@@ -122,6 +138,10 @@ class CiSetup(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(logs["curl"], [])
         self.assertIn("just present", result.stdout)
+
+    def test_an_inherited_just_is_removed_from_the_test_path(self):
+        self.assertEqual(without_just(f"{self.inherited}{os.pathsep}/usr/bin"),
+                         "/usr/bin")
 
     def test_every_ci_setup_step_passes_the_github_token(self):
         missing = []
