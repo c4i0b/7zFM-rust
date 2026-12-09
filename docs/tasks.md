@@ -579,11 +579,13 @@ Landing note: the review read `CPP/7zip/UI/FileManager/PanelFolderChange.cpp` (`
 
 ### T33: Menu dismissal behavior (P2, after T28)
 
-Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+Status: done (fifteen kittest dismissal pins; one stale-flag fix for Folders History; see roadmap Done). Blocks: none. Landed after T32.
 
 Scope: read upstream `MyLoadMenu.cpp`/`PanelMenu.cpp` handling and verify that the menu bar and context menus close on outside click and Escape the way 7zFM does, with no stale menu state left in the app.
 
 DoD: outside-click and Escape paths pinned with kittest; no stale menu state; docs updated; `just check` green; one commit.
+
+Landing note: upstream tracks all these menus in Win32 (`CPP/Windows/Menu.h:146` wraps `TrackPopupMenuEx`; `PanelMenu.cpp:1142-1150` returns on `id == 0`, the cancelled track; `PanelItems.cpp:1396-1421` does the same for the column popup). The menu bar is rebuilt at activation (`MyLoadMenu.cpp:385-403`, called from `FM.cpp:914-916`) while `FM.cpp:918-928` leaves the `WM_EXITMENULOOP`/`WM_UNINITMENUPOPUP` hooks commented out as ineffective, so there is no application-side open flag upstream. The File/Edit/View/Favorites/Tools/Help menus, the panel context menu, the View > Toolbars and File/context CRC submenus, the address "Ancestor folders" dropdown and the Favorites menu already closed through egui's own `MenuBar`/`Popup` state; new kittest pins assert Escape and an outside click remove every menu entry without dispatching a command, toggling a view option or navigating a panel, and the context-menu outside-click pin also keeps focus and selection untouched alongside the existing Escape pin. Folders History was the one stale flag: upstream opens it as a modal `CListViewDialog` with OK/Cancel (`ListViewDialog.rc:13`, `PanelFolderChange.cpp:866-890`), where Escape cancels; `render_folder_history` now closes the egui window on Escape and clears `history_open` in the same frame, while an outside click deliberately leaves the window and its flag open as a modal dialog does. Both history paths are pinned against the flag and the rendered title. All existing dispatch/render pins are untouched, no new keybinding or source comment was added, no blocking work entered render, and no catalog row moved: counts stay 264 applicable / 146 wired / 69 effect-pinned / 17 intentional-diff / 32 gaps with a byte-identical regenerated checklist.
 
 ### T34: GUI launch under distrobox/Wayland (P3, after T28)
 

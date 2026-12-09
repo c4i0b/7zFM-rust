@@ -7304,3 +7304,359 @@ fn folders_history_removes_a_selected_entry_parity_nav_history_delete() {
     );
     assert_eq!(harness.state().folder_history, vec![fake_path(&["root"])]);
 }
+
+fn outside_menu_click(harness: &Harness<'static, App>) {
+    let label = Str::ObjectsSelected.fmt(Locale::En, &[("{n}", "0")]);
+    harness.root().get_by_label(&label).click();
+}
+
+#[test]
+fn menu_bar_file_popup_closes_on_escape_without_dispatching() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    let before = harness.state().last_command().cloned();
+    open_top_menu(&mut harness, "File");
+    harness
+        .root()
+        .get_by_label(Str::MenuOpenArchive.text(Locale::En));
+
+    press_key(&mut harness, egui::Key::Escape);
+
+    assert!(
+        harness
+            .root()
+            .query_by_label(Str::MenuOpenArchive.text(Locale::En))
+            .is_none(),
+        "Escape must close the File menu"
+    );
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn menu_bar_file_popup_closes_on_outside_click_without_dispatching() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    let before = harness.state().last_command().cloned();
+    open_top_menu(&mut harness, "File");
+    harness
+        .root()
+        .get_by_label(Str::MenuOpenArchive.text(Locale::En));
+
+    outside_menu_click(&harness);
+    harness.run();
+
+    assert!(
+        harness
+            .root()
+            .query_by_label(Str::MenuOpenArchive.text(Locale::En))
+            .is_none(),
+        "an outside click must close the File menu"
+    );
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn toolbars_submenu_closes_on_escape_without_changing_view_options() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    let before = harness.state().view_options;
+    let before_command = harness.state().last_command().cloned();
+    open_toolbars_submenu(&mut harness);
+    harness.root().get_by_label("Show Buttons Text");
+
+    press_key(&mut harness, egui::Key::Escape);
+
+    assert!(
+        harness.root().query_by_label("Show Buttons Text").is_none(),
+        "Escape must close the Toolbars submenu"
+    );
+    assert_eq!(harness.state().view_options, before);
+    assert_eq!(harness.state().last_command(), before_command.as_ref());
+}
+
+#[test]
+fn toolbars_submenu_closes_on_outside_click_without_changing_view_options() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    let before = harness.state().view_options;
+    let before_command = harness.state().last_command().cloned();
+    open_toolbars_submenu(&mut harness);
+    harness.root().get_by_label("Show Buttons Text");
+
+    outside_menu_click(&harness);
+    harness.run();
+
+    assert!(
+        harness.root().query_by_label("Show Buttons Text").is_none(),
+        "an outside click must close the Toolbars submenu"
+    );
+    assert_eq!(harness.state().view_options, before);
+    assert_eq!(harness.state().last_command(), before_command.as_ref());
+}
+
+#[test]
+fn crc_submenu_closes_on_escape_without_dispatching_a_hash() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    let before = harness.state().last_command().cloned();
+    open_crc_submenu(&mut harness);
+    harness.root().get_by_label("CRC-32");
+
+    press_key(&mut harness, egui::Key::Escape);
+
+    assert!(
+        harness.root().query_by_label("CRC-32").is_none(),
+        "Escape must close the CRC submenu"
+    );
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn crc_submenu_closes_on_outside_click_without_dispatching_a_hash() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    let before = harness.state().last_command().cloned();
+    open_crc_submenu(&mut harness);
+    harness.root().get_by_label("CRC-32");
+
+    outside_menu_click(&harness);
+    harness.run();
+
+    assert!(
+        harness.root().query_by_label("CRC-32").is_none(),
+        "an outside click must close the CRC submenu"
+    );
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn context_menu_outside_click_keeps_focus_selection_and_no_command() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().panels[0]
+        .selection
+        .selected
+        .insert("alpha.txt".to_owned());
+    harness
+        .state_mut()
+        .dispatch(Command::FocusPanel { panel: 1 });
+    let before = harness.state().last_command().cloned();
+
+    right_click_row(&mut harness, "readme.txt");
+    harness.root().get_by_label("Create Folder");
+
+    outside_menu_click(&harness);
+    harness.run();
+
+    assert!(
+        harness.root().query_by_label("Create Folder").is_none(),
+        "an outside click must close the panel context menu"
+    );
+    assert_eq!(harness.state().focused_panel, 1);
+    assert_eq!(harness.state().panels[0].selection.selected.len(), 1);
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn address_ancestor_popup_closes_on_escape_without_navigation() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "sub");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
+    });
+    let before = harness.state().last_command().cloned();
+    harness.root().get_by_label("Ancestor folders").click();
+    harness.run();
+    harness.root().get_by_label("/fake");
+
+    press_key(&mut harness, egui::Key::Escape);
+
+    assert!(
+        harness.root().query_by_label("/fake").is_none(),
+        "Escape must close the ancestor popup"
+    );
+    assert_eq!(harness.state().panels[0].path, fake_path(&["root", "sub"]));
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn address_ancestor_popup_closes_on_outside_click_without_navigation() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "sub");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
+    });
+    let before = harness.state().last_command().cloned();
+    harness.root().get_by_label("Ancestor folders").click();
+    harness.run();
+    harness.root().get_by_label("/fake");
+
+    outside_menu_click(&harness);
+    harness.run();
+
+    assert!(
+        harness.root().query_by_label("/fake").is_none(),
+        "an outside click must close the ancestor popup"
+    );
+    assert_eq!(harness.state().panels[0].path, fake_path(&["root", "sub"]));
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn favorites_menu_closes_on_escape_without_dispatching() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness
+        .state_mut()
+        .dispatch(Command::SetBookmark { panel: 0, index: 4 });
+    harness.run();
+    let before = harness.state().last_command().cloned();
+    let slot = format!("Bookmark 4: {}", fake_path(&["root"]));
+    open_top_menu(&mut harness, "Favorites");
+    harness.root().get_by_label(&slot);
+
+    press_key(&mut harness, egui::Key::Escape);
+
+    assert!(
+        harness.root().query_by_label(&slot).is_none(),
+        "Escape must close the Favorites menu"
+    );
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn favorites_menu_closes_on_outside_click_without_dispatching() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness
+        .state_mut()
+        .dispatch(Command::SetBookmark { panel: 0, index: 4 });
+    harness.run();
+    let before = harness.state().last_command().cloned();
+    let slot = format!("Bookmark 4: {}", fake_path(&["root"]));
+    open_top_menu(&mut harness, "Favorites");
+    harness.root().get_by_label(&slot);
+
+    outside_menu_click(&harness);
+    harness.run();
+
+    assert!(
+        harness.root().query_by_label(&slot).is_none(),
+        "an outside click must close the Favorites menu"
+    );
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn folders_history_closes_on_escape_and_clears_the_open_flag() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    harness.state_mut().folder_history = vec![fake_path(&["root"])];
+    harness.state_mut().dispatch(Command::OpenFoldersHistory);
+    harness.run();
+    assert!(harness.state().history_open);
+    harness
+        .root()
+        .get_by_label(Str::FoldersHistoryTitle.text(Locale::En));
+
+    press_key(&mut harness, egui::Key::Escape);
+
+    assert!(
+        !harness.state().history_open,
+        "Escape must clear the history window's open flag"
+    );
+    assert!(
+        harness
+            .root()
+            .query_by_label(Str::FoldersHistoryTitle.text(Locale::En))
+            .is_none(),
+        "Escape must close the history window"
+    );
+}
+
+#[test]
+fn context_menu_crc_submenu_closes_on_escape_without_dispatching() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
+    let before = harness.state().last_command().cloned();
+    right_click_row(&mut harness, "gamma.txt");
+    click_context_entry(&harness, "CRC");
+    harness.run();
+    harness.run();
+    harness.root().get_by_label("CRC-32");
+
+    press_key(&mut harness, egui::Key::Escape);
+
+    assert!(
+        harness.root().query_by_label("CRC-32").is_none(),
+        "Escape must close the context menu's CRC submenu"
+    );
+    assert!(
+        harness.root().query_by_label("Create Folder").is_none(),
+        "Escape must close the whole context menu"
+    );
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn context_menu_crc_submenu_closes_on_outside_click_without_dispatching() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
+    let before = harness.state().last_command().cloned();
+    right_click_row(&mut harness, "gamma.txt");
+    click_context_entry(&harness, "CRC");
+    harness.run();
+    harness.run();
+    harness.root().get_by_label("CRC-32");
+
+    outside_menu_click(&harness);
+    harness.run();
+
+    assert!(
+        harness.root().query_by_label("CRC-32").is_none(),
+        "an outside click must close the context menu's CRC submenu"
+    );
+    assert!(
+        harness.root().query_by_label("Create Folder").is_none(),
+        "an outside click must close the whole context menu"
+    );
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn folders_history_stays_open_on_outside_click_with_no_stale_flag() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    harness.state_mut().folder_history = vec![fake_path(&["root"])];
+    harness.state_mut().dispatch(Command::OpenFoldersHistory);
+    harness.run();
+    harness
+        .root()
+        .get_by_label(Str::FoldersHistoryTitle.text(Locale::En));
+
+    outside_menu_click(&harness);
+    harness.run();
+
+    assert!(
+        harness.state().history_open,
+        "upstream's Folders History is a modal dialog: an outside click does not close it"
+    );
+    assert!(
+        harness
+            .root()
+            .query_by_label(Str::FoldersHistoryTitle.text(Locale::En))
+            .is_some(),
+        "the window and its open flag must agree after an outside click"
+    );
+}

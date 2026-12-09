@@ -4483,7 +4483,7 @@ impl App {
         if !self.history_open {
             return;
         }
-        let mut open = true;
+        let mut open = !ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let mut navigate: Option<String> = None;
         let mut remove: Option<String> = None;
         let paths = self.folder_history.clone();

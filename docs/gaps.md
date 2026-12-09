@@ -41,6 +41,22 @@ Upstream navigation was read from `CPP/7zip/UI/FileManager/PanelFolderChange.cpp
 
 Nine of these entries have no new code: they were already wired, effect-pinned or decided in T14/T24/T27, and are recorded here so the whole navigation surface has an explicit decision. The seven newly wired rows and the two new effect-pinned rows each carry a `parity_nav_*` tag in their cited test name; no 7zz effect was re-pinned at the UI layer, and no new dependency, FFI call or blocking render work was added.
 
+## T33 menu dismissal decisions
+
+Upstream tracks menus in Win32: `CMenu::Track` calls `TrackPopupMenuEx` (`CPP/Windows/Menu.h:146`), the panel popup treats `id == 0` as a cancelled track (`CPP/7zip/UI/FileManager/PanelMenu.cpp:1142-1150`), the column popup uses the same call (`PanelItems.cpp:1396-1421`), and the menu bar is rebuilt on activation (`MyLoadMenu.cpp:385-403`, `FM.cpp:914-916`) with the exit/uninit hooks commented out (`FM.cpp:918-928`). No application-side open flag is kept, so Escape and an outside click only close the native popup.
+
+| Surface | Upstream source | Decision |
+|---|---|---|
+| Menu bar (File/Edit/View/Favorites/Tools/Help) | `MyLoadMenu.cpp:385-403`, `FM.cpp:914-928` | egui `MenuBar`/`MenuButton` owns the open state; both paths pinned, no command dispatched and no entry left rendered |
+| Panel context menu | `PanelMenu.cpp:1142-1150` | `Popup::context_menu` closes on Escape/outside click; both paths pinned, focus, selection and command stream unchanged |
+| View > Toolbars submenu | `MyLoadMenu.cpp:385-403,903-907` | closes with its parent; both paths pinned with no view-option or command change |
+| File and context CRC submenus | `MyLoadMenu.cpp:763-774`, `PanelMenu.cpp:1140-1150` | closes with its parent; both paths pinned with no `RequestHash` dispatch |
+| Address "Ancestor folders" dropdown | `PanelFolderChange.cpp:532-540,627-698` | closes on Escape as the native combo does; the outside-click path is pinned too; the panel path never changes on either dismissal |
+| Favorites menu | `MyLoadMenu.cpp:508-560`, `MyLoadMenu.cpp:945-952` | closes on both paths with no bookmark dispatch |
+| Folders History window | `ListViewDialog.rc:13`, `PanelFolderChange.cpp:866-890` | upstream is a modal dialog: Escape cancels and closes; this build now clears `history_open` on Escape so the flag cannot go stale. An outside click keeps the window and the flag open, matching modal behavior, and both states are pinned |
+
+No catalog row changed status, so counts stay 264 applicable / 146 wired / 69 effect-pinned / 17 intentional-diff / 32 gaps and `just parity` regenerates a byte-identical checklist.
+
 ## T31 per-entry context-menu decisions
 
 Upstream's panel popup is built from the File menu at `CPP/7zip/UI/FileManager/PanelMenu.cpp:1083-1160` (`CreateFileMenu(..., programMenu=false)` at `:1140`, `Track` at `:1142`, `ExecuteFileCommand` at `:1157`); `MyLoadMenu.cpp::CFileMenu::Load` (588-739) copies the File-menu items, skips `IDCLOSE` at `:611` and grays entries for read-only/hash folders, non-file selections and unsupported alternate streams at `:616-676`. The captions and dispatch IDs come from `resource.rc:37-76` and `MyLoadMenu.cpp:745-792`. Every static entry has one decision below; entries with no implementation are absent rather than dead, and T31 does not gray the offered entries by selection state because the popup only contains commands that exist (a documented adaptation, not an upstream pixel copy).
