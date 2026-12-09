@@ -751,6 +751,19 @@ Scope: keep the tree code but make it an explicit, toggleable extension (View > 
 
 DoD: tree hidden by default; toggle in View menu dispatching a registry command; kittest pins for default state and toggle; catalog/features wording corrected (tree = extension); `just check` green; one commit; docs updated; pushed.
 
+### T51: Parity re-audit against the RUNNING original, including our extensions
+
+Status: open. Priority P1 after the prototypes. Owner finding (2026-12-09): with the real 7zFM 26.06 (build date 2026-11-06, the same build as our Containerfile pin — confirmed, no version drift) installed on Windows, structural divergences we had never catalogued are obvious: the original has **no folder tree** and **no inline extract strip**, its address row is a **drive combo** (icon + `Computer\` + arrow), and the bottom is a **single status bar** with four sunken parts. Our golden rounds measured regions (menubar/toolbar/list/status) but never flagged these as deviations, and the parity catalog only counts UPSTREAM items — features we ADD are invisible to it. That is the gap.
+
+Scope (audit only, no implementation):
+1. Side-by-side walkthrough of every surface against the running original under wine (infra exists: pinned wine image, digest-verified `7z2606-x64.exe`, Xvfb, matched window size). Use the real binary — not source inference — for the visual/behavioral verdicts; cite upstream source only for intent.
+2. Record per surface: `replicated` / `divergent` / `extension` (ours only) / `missing`. At minimum: folder tree, inline extract strip + drop zone, address row (combo vs editable+Go+Ancestors), status bar parts, toolbar labels/height, menu contents, Add/Extract/Options/Properties dialog shapes, panel columns, view modes.
+3. Fix the MECHANISM: add an `extension` concept to the parity artifacts — a section in `docs/parity.md` (or a `[[extensions]]` list in `parity/catalog.toml` if the validator can take it cheaply) enumerating features this build adds with an explicit keep/remove decision and owner reference. Extensions must stop being invisible; the parity percentage must state that extensions are excluded from upstream coverage by definition.
+4. Produce a ranked list of divergences (severity, effort) and generate one task per fix or one explicit decision per keep. Do not change feature code in this task.
+5. Cross-check the two earlier golden reports for anything they missed and say explicitly what they did not catch and why (e.g. region cropping hid the strip inside the "status bar" crop).
+
+DoD: the four-way verdict table with evidence (capture paths under ~/Desktop/screenshots/parity-audit/), extension tracking landed in the parity artifacts, validator/`just parity` green, new tasks/decisions queued, docs updated, one commit, pushed. No claim without a capture or a cited source line.
+
 ### T40: Verify the two-asset release remotely (P1, after T39)
 
 Status: done (all five release jobs green in run 48356226445; both assets published and verified; see landing note). Blocks: none. Bookkeeping task: diagnose and fix the CI setup failure, then verify the release remotely; no new user-visible feature.
