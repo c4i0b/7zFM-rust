@@ -1368,6 +1368,8 @@ pub struct App {
     pub folder_history: Vec<String>,
     pub history_open: bool,
     pub favorites: Vec<String>,
+    pub bookmarks: Vec<Option<String>>,
+    pub address_focus: Option<usize>,
     pub about_open: bool,
     pub options: OptionsDialog,
     pub work_folder: WorkFolder,
@@ -1440,6 +1442,8 @@ impl App {
             folder_history: Vec::new(),
             history_open: false,
             favorites: Vec::new(),
+            bookmarks: vec![None; 10],
+            address_focus: None,
             about_open: false,
             options: OptionsDialog::default(),
             work_folder: WorkFolder::default(),
@@ -1656,6 +1660,16 @@ impl App {
             }
             Command::SetLocale { locale } => self.set_locale(locale),
             Command::RefreshPanels => self.refresh_panels(),
+            Command::FocusAddressBar { panel } => {
+                self.focused_panel = panel;
+                self.address_focus = Some(panel);
+                self.panels[panel].focus_address = true;
+            }
+            Command::SetBookmark { panel, index } => self.set_bookmark(panel, index),
+            Command::OpenBookmark { panel, index } => self.open_bookmark(panel, index),
+            Command::RemoveFolderHistory { path } => {
+                self.folder_history.retain(|old| old != &path);
+            }
             Command::ToggleFlatView { panel } => self.toggle_flat_view(panel),
             Command::SetViewMode { panel, mode } => {
                 self.focused_panel = panel;
@@ -3064,6 +3078,23 @@ impl App {
         self.status = Some(Str::FavoriteAdded.text(self.locale).to_owned());
     }
 
+    fn set_bookmark(&mut self, panel: usize, index: usize) {
+        self.focused_panel = panel;
+        if index < self.bookmarks.len() {
+            self.bookmarks[index] = Some(self.panels[panel].path.clone());
+            self.error = None;
+        }
+    }
+
+    fn open_bookmark(&mut self, panel: usize, index: usize) {
+        self.focused_panel = panel;
+        let Some(path) = self.bookmarks.get(index).and_then(Option::as_deref) else {
+            return;
+        };
+        let path = path.to_owned();
+        self.navigate_panel(panel, &path);
+    }
+
     fn request_rename(&mut self, panel: usize) {
         self.focused_panel = panel;
         if !self.panels[panel].archives.is_empty() {
@@ -3611,6 +3642,26 @@ impl App {
         }
     }
 
+    fn address_focus_key_command(&self, ctx: &egui::Context) -> Option<Command> {
+        if ctx.input(|i| {
+            (i.key_pressed(egui::Key::F1) || i.key_pressed(egui::Key::F2))
+                && i.modifiers.alt
+                && !i.modifiers.ctrl
+                && !i.modifiers.shift
+        }) {
+            let panel = ctx.input(|i| if i.key_pressed(egui::Key::F1) { 0 } else { 1 });
+            Some(Command::FocusAddressBar {
+                panel: if self.panel_count == 1 {
+                    self.focused_panel
+                } else {
+                    panel
+                },
+            })
+        } else {
+            None
+        }
+    }
+
     fn panel_key_command(&mut self, ctx: &egui::Context) -> Option<Command> {
         if ctx.input(|i| {
             i.key_pressed(egui::Key::F9)
@@ -3626,12 +3677,55 @@ impl App {
                 && !i.modifiers.shift
         }) {
             Some(Command::ShowHelp)
+        } else if ctx.input(|i| {
+            i.key_pressed(egui::Key::Tab)
+                && !i.modifiers.ctrl
+                && !i.modifiers.alt
+                && !i.modifiers.shift
+        }) {
+            if self.panel_count == 2 {
+                Some(Command::FocusPanel {
+                    panel: 1 - self.focused_panel,
+                })
+            } else {
+                None
+            }
         } else if self.archive.is_some() {
             None
         } else {
             let index = self.focused_panel;
             let panel = &self.panels[index];
-            if ctx.input(|i| {
+            let digits = [
+                egui::Key::Num0,
+                egui::Key::Num1,
+                egui::Key::Num2,
+                egui::Key::Num3,
+                egui::Key::Num4,
+                egui::Key::Num5,
+                egui::Key::Num6,
+                egui::Key::Num7,
+                egui::Key::Num8,
+                egui::Key::Num9,
+            ];
+            if let Some((slot, set)) = ctx.input(|i| {
+                digits
+                    .iter()
+                    .position(|key| i.key_pressed(*key))
+                    .map(|slot| (slot, i.modifiers.shift))
+            }) && ctx.input(|i| i.modifiers.alt && !i.modifiers.ctrl)
+            {
+                Some(if set {
+                    Command::SetBookmark {
+                        panel: index,
+                        index: slot,
+                    }
+                } else {
+                    Command::OpenBookmark {
+                        panel: index,
+                        index: slot,
+                    }
+                })
+            } else if ctx.input(|i| {
                 i.key_pressed(egui::Key::Enter)
                     && !i.modifiers.ctrl
                     && !i.modifiers.alt
@@ -4391,6 +4485,7 @@ impl App {
         }
         let mut open = true;
         let mut navigate: Option<String> = None;
+        let mut remove: Option<String> = None;
         let paths = self.folder_history.clone();
         egui::Window::new(Str::FoldersHistoryTitle.text(locale))
             .open(&mut open)
@@ -4398,9 +4493,15 @@ impl App {
             .collapsible(false)
             .show(ctx, |ui| {
                 for path in paths {
-                    if ui.button(&path).clicked() {
-                        navigate = Some(path);
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(&path).clicked() {
+                            navigate = Some(path.clone());
+                        }
+                        let label = format!("{} {}", Str::MenuDelete.text(locale), path);
+                        if ui.button(label).clicked() {
+                            remove = Some(path.clone());
+                        }
+                    });
                 }
             });
         if let Some(path) = navigate {
@@ -4408,6 +4509,9 @@ impl App {
                 panel: self.focused_panel,
                 path,
             });
+        }
+        if let Some(path) = remove {
+            self.dispatch(Command::RemoveFolderHistory { path });
         }
         if !open {
             self.history_open = false;
@@ -5049,6 +5153,9 @@ impl App {
                 self.begin_panel_listing(index, &path);
             }
         }
+        if let Some(command) = self.address_focus_key_command(ui.ctx()) {
+            self.dispatch(command);
+        }
         if !ui.ctx().egui_wants_keyboard_input()
             && let Some(command) = self.panel_key_command(ui.ctx())
         {
@@ -5332,6 +5439,29 @@ impl App {
                         command = Some(Command::AddFavorite {
                             panel: self.focused_panel,
                         });
+                    }
+                    for slot in 0..self.bookmarks.len() {
+                        let label = Str::BookmarkSlot.fmt(locale, &[("{n}", &slot.to_string())]);
+                        if ui.button(&label).clicked() {
+                            command = Some(Command::SetBookmark {
+                                panel: self.focused_panel,
+                                index: slot,
+                            });
+                        }
+                    }
+                    for (slot, bookmark) in self.bookmarks.iter().enumerate() {
+                        let Some(path) = bookmark else { continue };
+                        let label = format!(
+                            "{}: {}",
+                            Str::BookmarkSlot.fmt(locale, &[("{n}", &slot.to_string())]),
+                            path
+                        );
+                        if ui.button(&label).clicked() {
+                            command = Some(Command::OpenBookmark {
+                                panel: self.focused_panel,
+                                index: slot,
+                            });
+                        }
                     }
                     for path in self.favorites.clone() {
                         if ui.button(&path).clicked() {

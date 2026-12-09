@@ -175,6 +175,20 @@ pub enum Command {
         locale: Locale,
     },
     RefreshPanels,
+    FocusAddressBar {
+        panel: usize,
+    },
+    SetBookmark {
+        panel: usize,
+        index: usize,
+    },
+    OpenBookmark {
+        panel: usize,
+        index: usize,
+    },
+    RemoveFolderHistory {
+        path: String,
+    },
     ToggleFlatView {
         panel: usize,
     },

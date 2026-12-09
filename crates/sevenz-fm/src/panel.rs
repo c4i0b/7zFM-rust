@@ -90,6 +90,7 @@ pub struct Panel {
     pub flat: bool,
     pub view_mode: ViewMode,
     pub columns: ColumnVisibility,
+    pub focus_address: bool,
 }
 
 impl Panel {
@@ -110,6 +111,7 @@ impl Panel {
             flat: false,
             view_mode: ViewMode::Details,
             columns: ColumnVisibility::default(),
+            focus_address: false,
         }
     }
 
@@ -179,20 +181,37 @@ pub fn show(
                 ui.set_min_height(ui.available_height());
                 ui.add_space(4.0);
                 ui.monospace(&panel.path);
+                let address_id = ui.scope_id().with(egui::IdSalt::new(index));
+                let focus_address = panel.focus_address;
+                panel.focus_address = false;
+                if focus_address {
+                    ui.memory_mut(|memory| memory.request_focus(address_id));
+                }
                 ui.horizontal(|ui| {
                     let response = ui.add(
                         egui::TextEdit::singleline(&mut panel.address_input)
+                            .id(address_id)
                             .hint_text(Str::PathHint.text(locale))
                             .desired_width(200.0),
                     );
-                    let enter_pressed =
-                        response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let enter_pressed = (response.has_focus() || response.lost_focus())
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if ui.button(Str::Go.text(locale)).clicked() || enter_pressed {
                         commands.push(Command::NavigatePanel {
                             panel: index,
                             path: panel.address_input.clone(),
                         });
                     }
+                    egui::menu::MenuButton::new(Str::AddressAncestors.text(locale)).ui(ui, |ui| {
+                        for ancestor in ancestor_paths(&panel.path) {
+                            if ui.button(&ancestor).clicked() {
+                                commands.push(Command::NavigatePanel {
+                                    panel: index,
+                                    path: ancestor,
+                                });
+                            }
+                        }
+                    });
                 });
                 if panel.list_rx.is_some() {
                     let pending = panel.pending_path.as_deref().unwrap_or(&panel.path);

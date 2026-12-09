@@ -469,7 +469,7 @@ DoD: release tag published with verified Linux asset and accurate notes, docs tr
 
 ## Post-pause parity tasks (DO NOT START until the owner resumes)
 
-Queued from the parity catalog after T12; T23–T31, T35 and T36 have landed, T32–T34, T37 and T38 stay parked until the owner schedules them. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
+Queued from the parity catalog after T12; T23–T32, T35 and T36 have landed, T33, T34, T37 and T38 stay parked until the owner schedules them. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
 
 ### T23: View modes, toolbar toggles and column visibility (P1)
 
@@ -569,11 +569,13 @@ Landing note: the review enumerated all 22 static File-menu items (`resource.rc:
 
 ### T32: Navigation-port review (P2, after T28)
 
-Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+Status: done (seven rows wired with tagged kittest pins, two effect-pinned, one cited intentional difference; ten `NAV-*` rows added; see roadmap Done). Blocks: none. Landed after T31.
 
 Scope: cross-check the generated parity checklist against upstream `PanelFolderChange.cpp`, `PanelKey.cpp` and `App.cpp` for address bar, history, root/parent, flat view, virtual folders, nested archives and favorites; implement missing statically expressible navigation and record the rest as cited decisions.
 
 DoD: each navigation row has a decision and a pin (kittest dispatch/render, real-7zz effect at the core layer where applicable); no duplicate pin; docs updated; `just check` green; one commit.
+
+Landing note: the review read `CPP/7zip/UI/FileManager/PanelFolderChange.cpp` (`BindToPath:76-128`, the address combo at `:522-560` and `:627-821`, `FoldersHistory:866-890`, `OpenParentFolder:917-996`, `CloseOneLevel:999-1014`, `OpenRootFolder:1025-1041`, `SetBookmark`/`OpenBookmark:335-343`), `PanelKey.cpp:41-76,53-68`, `App.cpp:42-57,858-911`, `MyLoadMenu.cpp:508-546` and `PanelMenu.cpp:1083-1160`. Seven rows moved `gap → wired`: address-bar Enter, the ancestor-folder dropdown, bookmark set and open (ten session slots), Tab focus, Alt+F1/F2 address focus and Folders History entry deletion. Each has a kittest dispatch/render test named for the behavior and tagged `parity_<row id>`. Two rows are `effect-pinned` by the existing real-7zz 26.06 core list tests with added row tags (`NAV-VIRTUAL-FOLDER`, `NAV-NESTED-ARCHIVE`); no 7zz effect was re-pinned at the UI layer. Windows drive/computer/network address entries are a cited intentional difference; Open Outside, the commented drive keys, Auto Refresh and session-only favorites keep their earlier citations in docs/gaps.md#t32-navigation-review. All new captions are keyed in the seven locale tables. Counts 254→264 applicable, 139→146 wired, 67→69 effect-pinned, 16→17 intentional-diff, 32 gaps unchanged.
 
 ### T33: Menu dismissal behavior (P2, after T28)
 
@@ -676,3 +678,4 @@ T30–T38 are recorded; T35, T36 and T30 have landed. T37 and T38 are P2. T29, T
 - T35: Test-operation parity (panel selection/multi/focused/mounted-entry targets, upstream `IDS_SELECT_FILES` error and `IDS_PROGRESS_TESTING` title, no context-menu entry; `S-SELECT-FILES` wired, 236→237 applicable denominator; see roadmap Done)
 - T36: Progress dialog parity (derived file/error counts and status line, upstream-exact cancel confirmation in all seven locales, cited non-derivable fields and Pause/Background decision; `S-PROGRESS-ASK-CANCEL` wired, 237→238 applicable denominator; see roadmap Done)
 - T30: dialog resizability parity (22 egui windows matched to upstream `.rc` styles, corner-drag kittest pin per window, no catalog rows moved; see roadmap Done)
+- T32: navigation-port review (address bar, bookmarks, Tab/Alt focus and history deletion wired with tagged kittest pins; virtual folders and nested archives effect-pinned at the core layer; ten `NAV-*` rows added; see roadmap Done)

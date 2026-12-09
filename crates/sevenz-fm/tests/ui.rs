@@ -7124,3 +7124,183 @@ fn extract_dialog_cannot_be_resized_by_dragging_its_corner() {
     harness.run();
     assert_window_resizable(&mut harness, "Extract : sample.7z", false);
 }
+
+#[test]
+fn address_bar_enter_navigates_to_the_typed_path_parity_nav_address_enter() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    let typed = fake_path(&["root", "sub"]);
+    harness.state_mut().panels[0].address_input = typed.clone();
+    harness.run();
+    harness
+        .root()
+        .get_by(|node| {
+            node.role() == Role::TextInput && node.value().as_deref() == Some(typed.as_str())
+        })
+        .click();
+    harness.run();
+    harness.key_down(egui::Key::Enter);
+    harness.key_up(egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: fake_path(&["root", "sub"])
+        })
+    );
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root", "sub"]) && !app.panels[0].entries.is_empty()
+    });
+    harness.root().get_by_label("inner.txt");
+}
+
+#[test]
+fn address_bar_ancestor_menu_navigates_to_the_selected_ancestor_parity_nav_address_ancestors() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "sub");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
+    });
+    harness.root().get_by_label("Ancestor folders").click();
+    harness.run();
+    harness.root().get_by_label("/fake").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: "/fake".to_owned()
+        })
+    );
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == "/fake" && !app.panels[0].entries.is_empty()
+    });
+    harness.root().get_by_label("root");
+}
+
+#[test]
+fn alt_shift_digit_stores_the_focused_panel_in_a_bookmark_parity_nav_bookmark_set() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.key_down_modifiers(
+        egui::Modifiers {
+            alt: true,
+            shift: true,
+            ..Default::default()
+        },
+        egui::Key::Num3,
+    );
+    harness.key_up(egui::Key::Num3);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetBookmark { panel: 0, index: 3 })
+    );
+    assert_eq!(
+        harness.state().bookmarks[3].as_deref(),
+        Some(fake_path(&["root"]).as_str())
+    );
+}
+
+#[test]
+fn favorites_bookmark_slot_opens_the_saved_folder_parity_nav_bookmark_open() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness
+        .state_mut()
+        .dispatch(Command::SetBookmark { panel: 0, index: 4 });
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: fake_path(&["other"]),
+    });
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["other"]) && app.panels[0].list_rx.is_none()
+    });
+    harness.root().get_by_label("Favorites").click();
+    harness.run();
+    let slot = format!("Bookmark 4: {}", fake_path(&["root"]));
+    harness.root().get_by_label(&slot).click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenBookmark { panel: 0, index: 4 })
+    );
+    assert_eq!(harness.state().panels[0].path, fake_path(&["root"]));
+}
+
+#[test]
+fn tab_moves_focus_to_the_other_panel_parity_nav_tab_focus() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| {
+        !app.panels[0].entries.is_empty() && !app.panels[1].entries.is_empty()
+    });
+    press_key(&mut harness, egui::Key::Tab);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::FocusPanel { panel: 1 })
+    );
+    assert_eq!(harness.state().focused_panel, 1);
+}
+
+#[test]
+fn alt_f1_and_f2_request_address_bar_focus_parity_nav_address_focus() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.key_press_modifiers(
+        egui::Modifiers {
+            alt: true,
+            ..Default::default()
+        },
+        egui::Key::F1,
+    );
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::FocusAddressBar { panel: 0 })
+    );
+    assert_eq!(harness.state().address_focus, Some(0));
+    harness.key_press_modifiers(
+        egui::Modifiers {
+            alt: true,
+            ..Default::default()
+        },
+        egui::Key::F2,
+    );
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::FocusAddressBar { panel: 1 })
+    );
+    assert_eq!(harness.state().address_focus, Some(1));
+}
+
+#[test]
+fn folders_history_removes_a_selected_entry_parity_nav_history_delete() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().folder_history = vec![fake_path(&["root"]), fake_path(&["other"])];
+    harness.state_mut().dispatch(Command::OpenFoldersHistory);
+    harness.run();
+    let label = format!("Delete {}", fake_path(&["other"]));
+    harness.root().get_by_label(&label).click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RemoveFolderHistory {
+            path: fake_path(&["other"])
+        })
+    );
+    assert_eq!(harness.state().folder_history, vec![fake_path(&["root"])]);
+}

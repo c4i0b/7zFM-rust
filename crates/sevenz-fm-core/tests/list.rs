@@ -4,7 +4,7 @@ use sevenz_fm_core::{Entry, ExtractOptions};
 use std::path::Path;
 
 #[test]
-fn lists_fixture_archive_with_real_7zz_parity_cli_l_parity_m_open() {
+fn lists_fixture_archive_with_real_7zz_parity_cli_l_parity_m_open_parity_nav_virtual_folder() {
     let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
     let entries: Vec<Entry> = sevenz_fm_core::list_entries(&archive).expect("7zz list");
     let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
@@ -62,7 +62,7 @@ fn real_7zz_lists_explicit_directory_entries_parity_cli_sw_slt() {
 }
 
 #[test]
-fn nested_archives_mount_through_extraction_with_real_7zz() {
+fn nested_archives_mount_through_extraction_with_real_7zz_parity_nav_nested_archive() {
     let root = common::TempDir::new("nested");
     std::fs::write(root.join("inner.txt"), "nested content").expect("inner file");
     let inner = root.join("inner.7z");
