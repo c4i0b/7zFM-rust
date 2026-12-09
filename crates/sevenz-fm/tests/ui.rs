@@ -1,6 +1,7 @@
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use sevenz_fm::theme::{self, AppTheme};
 use sevenz_fm::{
     App, Column, Command, DialogKind, ExternalTool, FileOverwrite, FsEntry, FsOp, HELP_URL,
     HashAlgorithm, Locale, Op, OpOutcome, OptionsPage, SortKey, Str, TestTarget, TimeDisplay,
@@ -8933,5 +8934,97 @@ fn messages_dialog_rows_reflow_within_the_window_when_resized() {
         "message rows must reflow inside the window: message ends at {:.1}, window ends at {:.1}",
         message.max.x,
         window.max.x
+    );
+}
+
+#[test]
+fn light_theme_renders_the_win32_classic_palette() {
+    let mut app = app();
+    let mut harness = harness(&mut app);
+    harness.run();
+    assert_eq!(harness.ctx.theme(), egui::Theme::Light);
+    let style = harness.ctx.style_of(egui::Theme::Light);
+    assert_eq!(style.visuals.panel_fill, theme::FACE);
+    assert_eq!(style.visuals.window_fill, theme::FACE);
+    assert_eq!(style.visuals.faint_bg_color, theme::FACE);
+    assert_eq!(style.visuals.extreme_bg_color, theme::WHITE);
+    assert_eq!(style.visuals.selection.bg_fill, theme::NAVY);
+    assert_eq!(style.visuals.selection.stroke.color, theme::WHITE);
+    assert_eq!(style.visuals.override_text_color, Some(theme::DARK));
+    assert_eq!(style.visuals.window_corner_radius, egui::CornerRadius::ZERO);
+    assert_eq!(style.visuals.widgets.inactive.weak_bg_fill, theme::FACE);
+}
+
+#[test]
+fn dark_theme_keeps_the_default_visuals() {
+    let mut light_app = app();
+    let mut light_harness = harness(&mut light_app);
+    light_harness.run();
+    let mut dark_app = app();
+    dark_app.theme = AppTheme::Dark;
+    let mut dark_harness = harness(&mut dark_app);
+    dark_harness.run();
+    assert_eq!(dark_harness.ctx.theme(), egui::Theme::Dark);
+    let dark = format!("{:?}", *dark_harness.ctx.style_of(egui::Theme::Dark));
+    let untouched = format!("{:?}", *light_harness.ctx.style_of(egui::Theme::Dark));
+    assert_eq!(dark, untouched);
+    let visuals = dark_harness.ctx.style_of(egui::Theme::Dark).visuals.clone();
+    assert!(visuals.dark_mode);
+    assert_eq!(visuals.window_fill, egui::Visuals::dark().window_fill);
+    assert_eq!(visuals.panel_fill, egui::Visuals::dark().panel_fill);
+    assert_eq!(
+        visuals.selection.bg_fill,
+        egui::Visuals::dark().selection.bg_fill
+    );
+    assert_eq!(
+        visuals.widgets.inactive,
+        egui::Visuals::dark().widgets.inactive
+    );
+}
+
+#[test]
+fn menubar_and_toolbar_paint_classic_bevel_seams() {
+    let ctx = egui::Context::default();
+    let mut app = app();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(500.0, 400.0),
+        )),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| app.render(ui));
+    output.textures_delta.clear();
+    let horizontal_seam = |color: egui::Color32| {
+        output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke } => {
+                stroke.color == color && points[0].y == points[1].y && points[0].y < 60.0
+            }
+            _ => false,
+        })
+    };
+    let vertical_seam = |color: egui::Color32| {
+        output.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke } => {
+                stroke.color == color
+                    && ((points[0].x == points[1].x && points[0].y > 20.0 && points[0].y < 140.0)
+                        || (points[0].y == points[1].y
+                            && points[0].y > 20.0
+                            && points[0].y < 140.0))
+            }
+            _ => false,
+        })
+    };
+    assert!(
+        horizontal_seam(theme::WHITE),
+        "menubar raised bevel must paint a white horizontal seam"
+    );
+    assert!(
+        horizontal_seam(theme::SHADOW),
+        "menubar raised bevel must paint a shadow horizontal seam"
+    );
+    assert!(
+        vertical_seam(theme::SHADOW),
+        "toolbar buttons must paint a shadow bevel seam"
     );
 }

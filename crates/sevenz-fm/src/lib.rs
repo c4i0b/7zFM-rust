@@ -14,6 +14,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod command;
 mod panel;
+pub mod theme;
+
+pub use theme::AppTheme;
 
 pub use command::{
     Command, DialogKind, ExternalTool, OptionsPage, ViewMode, ViewOption, WorkFolderMode,
@@ -121,6 +124,11 @@ fn toolbar_button(
     }
     .min_size(egui::vec2(size + 6.0, size + 6.0));
     let response = ui.add(button);
+    theme::bevel_frame(
+        ui.painter(),
+        response.rect,
+        response.is_pointer_button_down_on(),
+    );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response
 }
@@ -1495,6 +1503,8 @@ pub struct App {
     pub focused_panel: usize,
     pub icons: Icons,
     pub icons_rendered: Vec<&'static str>,
+    pub theme: theme::AppTheme,
+    theme_rendered: Option<theme::AppTheme>,
     locale: Locale,
     cjk_font_ready: bool,
     last_render_locale: Locale,
@@ -1572,6 +1582,8 @@ impl App {
             icons_rendered: Vec::new(),
             locale: Locale::En,
             cjk_font_ready: false,
+            theme: theme::AppTheme::default(),
+            theme_rendered: None,
             last_render_locale: Locale::En,
         }
     }
@@ -4726,6 +4738,7 @@ impl App {
                     }
                     ui.hyperlink_to(Str::AboutHomepage.text(locale), "https://www.7-zip.org/");
                 });
+                theme::bevel_frame(ui.painter(), ui.min_rect(), true);
             });
         if !open || close {
             self.about_open = false;
@@ -5475,6 +5488,10 @@ impl App {
     }
 
     pub fn render(&mut self, ui: &mut egui::Ui) {
+        if self.theme_rendered != Some(self.theme) {
+            theme::apply(ui.ctx(), self.theme);
+            self.theme_rendered = Some(self.theme);
+        }
         let requested = self.locale;
         let locale = if requested.is_cjk() && !self.cjk_font_ready {
             install_cjk_font(ui.ctx());
@@ -5553,7 +5570,7 @@ impl App {
         self.render_password_prompt(ui.ctx(), locale);
         self.render_overwrite_prompt(ui.ctx(), locale);
         self.icons_rendered.clear();
-        egui::Panel::top("menubar").show(ui, |ui| {
+        let menubar = egui::Panel::top("menubar").show(ui, |ui| {
             let mut command: Option<Command> = None;
             egui::menu::MenuBar::new().ui(ui, |ui| {
                 egui::menu::MenuButton::new(Str::MenuFile.text(locale)).ui(ui, |ui| {
@@ -5879,6 +5896,7 @@ impl App {
                 self.dispatch(command);
             }
         });
+        theme::bevel_frame(ui.painter(), menubar.response.rect, false);
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let mut command: Option<Command> = None;
