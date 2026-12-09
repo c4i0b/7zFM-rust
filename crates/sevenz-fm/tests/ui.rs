@@ -2381,6 +2381,12 @@ fn list_navigation_moves_the_tree_marker() {
     wait_for(&mut harness, |app| {
         app.panels[0].path == fake_path(&["root", "sub"]) && !app.panels[0].entries.is_empty()
     });
+    wait_for(&mut harness, |app| {
+        app.panels[0]
+            .tree
+            .loaded
+            .contains_key(&fake_path(&["root"]))
+    });
     assert!(tree_marked(&harness, &fake_path(&["root", "sub"])));
     assert!(!tree_marked(&harness, &fake_path(&["root"])));
     harness.key_down(egui::Key::Backspace);
@@ -6985,7 +6991,9 @@ fn delete_confirmation_cannot_be_resized_by_dragging_its_corner() {
 #[test]
 fn create_folder_dialog_resizes_when_dragged() {
     let mut harness = resizable_harness(default_panel_app());
-    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none() && !app.panels[0].entries.is_empty()
+    });
     harness
         .state_mut()
         .dispatch(Command::OpenNewFolder { panel: 0 });
@@ -6996,7 +7004,9 @@ fn create_folder_dialog_resizes_when_dragged() {
 #[test]
 fn create_file_dialog_resizes_when_dragged() {
     let mut harness = resizable_harness(default_panel_app());
-    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none() && !app.panels[0].entries.is_empty()
+    });
     harness
         .state_mut()
         .dispatch(Command::OpenCreateFile { panel: 0 });
