@@ -90,7 +90,7 @@ pub fn add_command(options: &AddOptions) -> Vec<String> {
 }
 
 pub fn list_command(archive: &Path, password: Option<&str>) -> Vec<String> {
-    let mut args = vec!["l".to_owned(), "-slt".to_owned()];
+    let mut args = vec!["l".to_owned(), "-slt".to_owned(), "-sccUTF-8".to_owned()];
     push_password(&mut args, password);
     args.push("--".to_owned());
     args.push(archive.display().to_string());
@@ -370,6 +370,7 @@ mod tests {
             vec![
                 "l".to_owned(),
                 "-slt".to_owned(),
+                "-sccUTF-8".to_owned(),
                 "--".to_owned(),
                 archive.to_owned()
             ]
