@@ -732,7 +732,7 @@ DoD: folder argument shows the real folder listing in the focused panel; archive
 ### T48: File-list visual parity deltas (measured, P1 after T45/T23)
 
 Status: open. Priority P1. Evidence: golden2 measured values (`~/Desktop/screenshots/golden2/report-list-nav.md`): list background gray vs white (fixed by T45); row pitch 30px vs 17px; 9 reference columns vs our 7 (missing Attributes, CRC, Encrypted, Method, Block — derivable from `-slt` where present); date format nanoseconds vs minute precision; sizes raw vs grouped with folder aggregation; status bar flat vs three sunken 3D cells; font metrics.
-Scope: after T45 (theme) and building on G5 columns, fix row pitch/spacing, date format (minute precision), thousands-grouped sizes with folder aggregation, the remaining 2-4 derivable columns (Attributes/CRC/Encrypted/Method/Block from `-slt`), and the sunken 3-cell status bar styling. Pin each with kittest at two viewport sizes. Document non-derivable fields with citations.
+Scope: after T45 (theme) and building on G5 columns, fix row pitch/spacing, date format (minute precision), thousands-grouped sizes with folder aggregation, the remaining 2-4 derivable columns (Attributes/CRC/Encrypted/Method/Block from `-slt`), and the sunken 3-cell status bar styling. Also from the owner side-by-side (2026-12-09): file names are **left-aligned** upstream, not centered; column headers are a **flat row with 1px separators and a sort indicator**, left-aligned, not rounded centered pills; the header row is short and the list shows a **visible vertical scrollbar**; all seven columns must fit without horizontal clipping at 1280px. Pin each with kittest at two viewport sizes. Document non-derivable fields with citations.
 DoD: measured row pitch within ~±2px of reference, date/size formats match, columns complete or decided, kittest pins, `just check` green, one commit, docs updated, pushed.
 
 ### T49: Simplify the bottom area (remove the inline extract strip)
@@ -777,6 +777,38 @@ NOW FEASIBLE (implement):
 STAY DECIDED GAPS (cite, do not invent): `Comment...` (archive property, no 7zz switch), `Link...` (NTFS reparse points), `Alternate streams` (NTFS ADS), `Open Inside *` / `Open Inside #` (wildcard mount semantics we do not have), dynamic Shell/7-Zip verbs.
 
 DoD: every implemented entry has a kittest dispatch pin and, where it touches the filesystem/7zz, a real effect test; labels use upstream captions plus accelerators through the seven i18n tables; the decided gaps are cited in docs/gaps.md; `just check` green (incl `just parity`); one commit; docs updated; pushed.
+
+### T53: Address row parity (single combo, no duplicate path line)
+
+Status: open. Priority P1 after T51. Owner side-by-side (2026-12-09): upstream shows ONE row — up-arrow button, drive/folder icon, and an editable path combo with a dropdown arrow (`CPP/7zip/UI/FileManager/Panel.cpp:92,570-590`, `PanelFolderChange.cpp:522-530`). Ours renders the path twice (a label line above and an editable field) plus `Go` and `Ancestor folders` buttons, costing ~48px of vertical space.
+
+Scope: collapse to a single upstream-shaped row: back/up affordance, path icon, editable path field that navigates on Enter, dropdown listing history/ancestors (fold T32's ancestors into that dropdown instead of a separate button), remove the duplicated label and the `Go` button. Keep keyboard focus/Tab behavior (T24/T32) and the Ctrl+B tree toggle unaffected. Kittest pins for the single-row layout, Enter navigation, dropdown contents and no duplicated path text; no behavior removal for history/ancestors.
+
+DoD: one row; both navigation paths still work; `just check` green (incl `just parity`); one commit; docs updated; pushed.
+
+### T54: Toolbar geometry parity (compact, no per-button frames)
+
+Status: open. Priority P1 after T51. Owner side-by-side: upstream's toolbar is one compact row (~40px) of the seven buttons with 24px icons and the label below, uniform spacing across the whole set (`App.cpp:144-197`, `resource.rc:170-183`); ours draws each button inside a padded bevel frame with visible gaps between groups, which both enlarges the bar (~71px measured in golden2) and breaks the upstream grouping.
+
+Scope: with the classic theme reverted (T45), render the toolbar as upstream: no per-button bevel/padding box, icon-over-label, uniform item spacing across Add..Info, correct hover/pressed feedback only, height within a few px of upstream. Keep the embedded upstream bitmaps, the show-text/large-buttons toggles (T23) and the G4 order pin.
+
+DoD: numeric `Rect`/height assertions matching upstream within ~4px; order/labels/toggles still pinned; `just check` green; one commit; docs updated; pushed.
+
+### T55: Window title follows the focused panel path
+
+Status: open. Priority P2. Upstream sets the window title to the focused panel's current folder (`CApp::RefreshTitle`, `CPP/7zip/UI/FileManager/App.cpp:963-971`, fallback `7-Zip`); ours stays `7zFM-rust`.
+
+Scope: set the viewport title from the focused panel path, update on navigation/focus/panel toggle, fall back to the app name when no path is open. Kittest pin on the title string after navigation and focus change.
+
+DoD: title tracks the focused panel; pinned; `just check` green; one commit; docs updated; pushed.
+
+### T56: Show ".." item defaults off
+
+Status: open. Priority P2. Upstream defaults `ShowDots = false` (`CPP/7zip/UI/FileManager/RegistryUtils.cpp:136`), and the owner's original screenshot shows no `..` row; ours shows it by default.
+
+Scope: default the T17 Settings checkbox to off, keep the toggle (and the existing settings-page test), and make the list behave like upstream: no `..` row unless enabled; backspace/parent navigation unchanged. Verify against the running original that the row is absent with the default settings and cite the registry source.
+
+DoD: default off with a kittest pin (row absent by default, appears when toggled); `just check` green; one commit; docs updated; pushed.
 
 ### T40: Verify the two-asset release remotely (P1, after T39)
 
