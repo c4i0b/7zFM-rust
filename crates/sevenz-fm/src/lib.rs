@@ -17,8 +17,8 @@ mod panel;
 pub use command::{Command, DialogKind, OptionsPage, ViewMode, ViewOption, WorkFolderMode};
 pub use panel::{FlatListerProvider, FsListerProvider, Panel};
 pub use sevenz_fm_core::{
-    Column, ColumnVisibility, ConflictInfo, FileInfo, FileOverwrite, FsEntry, Locale, SortKey,
-    SortState, Str, TimeDisplay, format_time,
+    BenchmarkOptions, Column, ColumnVisibility, ConflictInfo, FileInfo, FileOverwrite, FsEntry,
+    HashAlgorithm, HashOptions, Locale, SortKey, SortState, Str, TimeDisplay, format_time,
 };
 
 pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
@@ -131,6 +131,17 @@ pub enum Op {
         targets: Vec<TestTarget>,
         password: Option<String>,
     },
+    Benchmark(BenchmarkOptions),
+    Hash(HashOptions),
+    FormatInfo,
+    DeleteFromArchive {
+        archive: String,
+        paths: Vec<String>,
+    },
+    RenameInArchive {
+        archive: String,
+        pairs: Vec<(String, String)>,
+    },
 }
 
 impl fmt::Debug for Op {
@@ -155,6 +166,23 @@ impl fmt::Debug for Op {
                 .debug_struct("Test")
                 .field("targets", targets)
                 .field("password", &password.as_ref().map(|_| "<redacted>"))
+                .finish(),
+            Op::Benchmark(_) => f.write_str("Benchmark"),
+            Op::Hash(options) => f
+                .debug_struct("Hash")
+                .field("algorithm", &options.algorithm)
+                .field("paths", &options.paths)
+                .finish(),
+            Op::FormatInfo => f.write_str("FormatInfo"),
+            Op::DeleteFromArchive { archive, paths } => f
+                .debug_struct("DeleteFromArchive")
+                .field("archive", archive)
+                .field("paths", paths)
+                .finish(),
+            Op::RenameInArchive { archive, pairs } => f
+                .debug_struct("RenameInArchive")
+                .field("archive", archive)
+                .field("pairs", pairs)
                 .finish(),
         }
     }
@@ -400,6 +428,7 @@ pub enum OpOutcome {
 #[derive(Debug)]
 pub enum OpEvent {
     Line(String),
+    Result(Vec<String>),
     Finished(io::Result<OpOutcome>),
 }
 
@@ -417,6 +446,13 @@ impl OpControl {
 
     pub fn emit_line(&self, line: String) {
         let _ = self.events.send(OpEvent::Line(line));
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
+    }
+
+    pub fn emit_result(&self, lines: Vec<String>) {
+        let _ = self.events.send(OpEvent::Result(lines));
         if let Some(ctx) = &self.ctx {
             ctx.request_repaint();
         }
@@ -545,6 +581,53 @@ fn real_op_runner() -> OpRunnerProvider {
                     )
                 })
                 .collect(),
+            Op::Benchmark(options) => {
+                if control.cancel_requested() {
+                    return Ok(OpOutcome::Cancelled);
+                }
+                let output = sevenz_fm_core::benchmark(options)?;
+                if control.cancel_requested() {
+                    return Ok(OpOutcome::Cancelled);
+                }
+                control.emit_result(output.lines().map(ToOwned::to_owned).collect());
+                return Ok(OpOutcome::Completed);
+            }
+            Op::Hash(options) => {
+                if control.cancel_requested() {
+                    return Ok(OpOutcome::Cancelled);
+                }
+                let output = sevenz_fm_core::hash(options)?;
+                if control.cancel_requested() {
+                    return Ok(OpOutcome::Cancelled);
+                }
+                control.emit_result(output.lines().map(ToOwned::to_owned).collect());
+                return Ok(OpOutcome::Completed);
+            }
+            Op::FormatInfo => {
+                if control.cancel_requested() {
+                    return Ok(OpOutcome::Cancelled);
+                }
+                let output = sevenz_fm_core::format_info()?;
+                if control.cancel_requested() {
+                    return Ok(OpOutcome::Cancelled);
+                }
+                control.emit_result(output.lines().map(ToOwned::to_owned).collect());
+                return Ok(OpOutcome::Completed);
+            }
+            Op::DeleteFromArchive { archive, paths } => {
+                if control.cancel_requested() {
+                    return Ok(OpOutcome::Cancelled);
+                }
+                sevenz_fm_core::delete_from_archive(Path::new(archive), paths)?;
+                return Ok(OpOutcome::Completed);
+            }
+            Op::RenameInArchive { archive, pairs } => {
+                if control.cancel_requested() {
+                    return Ok(OpOutcome::Cancelled);
+                }
+                sevenz_fm_core::rename_in_archive(Path::new(archive), pairs)?;
+                return Ok(OpOutcome::Completed);
+            }
         };
         for args in &arg_sets {
             if control.cancel_requested() {
@@ -757,6 +840,11 @@ enum OpKind {
     Extract,
     Add,
     Test,
+    Benchmark,
+    Hash,
+    FormatInfo,
+    DeleteFromArchive,
+    RenameInArchive,
 }
 
 impl OpKind {
@@ -765,6 +853,11 @@ impl OpKind {
             Self::Extract => (Str::Extracted, Str::ExtractAlready),
             Self::Add => (Str::Added, Str::AddAlready),
             Self::Test => (Str::TestedOk, Str::TestAlready),
+            Self::Benchmark
+            | Self::Hash
+            | Self::FormatInfo
+            | Self::DeleteFromArchive
+            | Self::RenameInArchive => (Str::EngineDone, Str::EngineAlready),
         }
     }
 
@@ -903,6 +996,7 @@ struct RunningOp {
     kind: OpKind,
     description: String,
     lines: Vec<String>,
+    result: Vec<String>,
     counts: ProgressCounts,
     worker: &'static str,
     rx: mpsc::Receiver<OpEvent>,
@@ -925,6 +1019,7 @@ impl RunningOp {
                     let excess = self.lines.len().saturating_sub(PROGRESS_LINES);
                     self.lines.drain(..excess);
                 }
+                Ok(OpEvent::Result(lines)) => self.result.extend(lines),
                 Ok(OpEvent::Finished(result)) => return Some(result),
                 Err(mpsc::TryRecvError::Empty) => return None,
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -1080,6 +1175,80 @@ impl Default for ExtractDialog {
     }
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct BenchmarkDialog {
+    pub open: bool,
+    pub iterations: String,
+    pub threads: String,
+    pub dict_mb: String,
+    pub time_ms: String,
+}
+
+impl fmt::Debug for BenchmarkDialog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BenchmarkDialog")
+            .field("open", &self.open)
+            .field("iterations", &self.iterations)
+            .field("threads", &self.threads)
+            .field("dict_mb", &self.dict_mb)
+            .field("time_ms", &self.time_ms)
+            .finish()
+    }
+}
+
+impl BenchmarkDialog {
+    fn options(&self) -> BenchmarkOptions {
+        BenchmarkOptions {
+            iterations: self.iterations.parse().ok(),
+            threads: self.threads.parse().ok(),
+            dict_mb: self.dict_mb.parse().ok(),
+            time_ms: self.time_ms.parse().ok(),
+        }
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct ArchiveEditDialog {
+    pub open: bool,
+    pub rename: bool,
+    pub archive: String,
+    pub paths: Vec<String>,
+    pub entry: String,
+    pub new_name: String,
+}
+
+impl fmt::Debug for ArchiveEditDialog {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ArchiveEditDialog")
+            .field("open", &self.open)
+            .field("rename", &self.rename)
+            .field("archive", &self.archive)
+            .field("paths", &self.paths)
+            .field("entry", &self.entry)
+            .field("new_name", &self.new_name)
+            .finish()
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct EngineOutput {
+    pub open: bool,
+    pub title: String,
+    pub lines: Vec<String>,
+    pub checksum: bool,
+}
+
+impl fmt::Debug for EngineOutput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EngineOutput")
+            .field("open", &self.open)
+            .field("title", &self.title)
+            .field("lines", &self.lines)
+            .field("checksum", &self.checksum)
+            .finish()
+    }
+}
+
 impl AddDialog {
     fn options(&self) -> AddOptions {
         AddOptions {
@@ -1205,6 +1374,9 @@ pub struct App {
     pub view_options: ViewOptions,
     pub messages: Vec<String>,
     pub messages_open: bool,
+    pub benchmark: BenchmarkDialog,
+    pub archive_edit: ArchiveEditDialog,
+    pub engine_output: EngineOutput,
     pub dialog_pending: Option<DialogKind>,
     pub dialogs: DialogsProvider,
     pub lister: ListerProvider,
@@ -1274,6 +1446,9 @@ impl App {
             view_options: ViewOptions::default(),
             messages: Vec::new(),
             messages_open: false,
+            benchmark: BenchmarkDialog::default(),
+            archive_edit: ArchiveEditDialog::default(),
+            engine_output: EngineOutput::default(),
             dialog_pending: None,
             dialogs: real_dialogs(),
             lister: real_lister(),
@@ -1567,6 +1742,30 @@ impl App {
             Command::NavigateOtherPanel { panel, path } => {
                 self.navigate_panel(panel, &path);
             }
+            Command::OpenBenchmark => {
+                self.error = None;
+                self.benchmark.open = true;
+            }
+            Command::SubmitBenchmark => self.submit_benchmark(),
+            Command::CancelBenchmark => {
+                self.benchmark.open = false;
+                self.error = None;
+            }
+            Command::RequestHash { algorithm } => self.request_hash(algorithm),
+            Command::RequestFormatInfo => self.request_format_info(),
+            Command::RequestDeleteFromArchive { panel } => self.request_archive_edit(panel, false),
+            Command::RequestRenameInArchive { panel } => self.request_archive_edit(panel, true),
+            Command::SetArchiveEditEntry { value } => self.archive_edit.entry = value,
+            Command::SetArchiveEditNewName { value } => self.archive_edit.new_name = value,
+            Command::SubmitArchiveEdit => self.submit_archive_edit(),
+            Command::CancelArchiveEdit => {
+                self.archive_edit = ArchiveEditDialog::default();
+                self.error = None;
+            }
+            Command::CloseEngineOutput => {
+                self.engine_output.open = false;
+                self.engine_output.lines.clear();
+            }
         }
     }
 
@@ -1858,6 +2057,7 @@ impl App {
             kind,
             description,
             lines: Vec::new(),
+            result: Vec::new(),
             counts: ProgressCounts::default(),
             worker,
             rx: event_rx,
@@ -2216,6 +2416,206 @@ impl App {
 
     fn operated_names(&self, panel: usize) -> Vec<String> {
         self.panels[panel].selection.operated_names()
+    }
+
+    fn submit_benchmark(&mut self) {
+        if self.reject_running(OpKind::Benchmark) {
+            return;
+        }
+        let options = self.benchmark.options();
+        let status = Str::Benchmarking.text(self.locale).to_owned();
+        self.status = Some(status.clone());
+        self.error = None;
+        self.benchmark.open = false;
+        let running = self.spawn_op(
+            OpKind::Benchmark,
+            Op::Benchmark(options),
+            status,
+            Str::EngineWorkerDied.text(self.locale),
+            OpExtras {
+                retry: None,
+                remember: None,
+                path_mode: PathMode::Full,
+            },
+        );
+        self.put_op(running);
+    }
+
+    fn request_hash(&mut self, algorithm: HashAlgorithm) {
+        if self.reject_running(OpKind::Hash) {
+            return;
+        }
+        let Some(paths) = self.hash_paths(self.focused_panel) else {
+            return;
+        };
+        let count = paths.len();
+        let status = Str::Hashing.fmt(self.locale, &[("{n}", &count.to_string())]);
+        self.status = Some(status.clone());
+        self.error = None;
+        let op = Op::Hash(HashOptions { algorithm, paths });
+        let running = self.spawn_op(
+            OpKind::Hash,
+            op,
+            status.clone(),
+            Str::EngineWorkerDied.text(self.locale),
+            OpExtras {
+                retry: None,
+                remember: None,
+                path_mode: PathMode::Full,
+            },
+        );
+        self.put_op(running);
+    }
+
+    fn hash_paths(&mut self, panel: usize) -> Option<Vec<String>> {
+        if !self.panels[panel].archives.is_empty() {
+            self.error = Some(Str::HashInsideArchive.text(self.locale).to_owned());
+            self.idle_status();
+            return None;
+        }
+        let names = self.operated_names(panel);
+        if !names.is_empty() {
+            let base = self.panels[panel].path.clone();
+            return Some(names.iter().map(|name| child_path(&base, name)).collect());
+        }
+        if let Some(archive) = self.archive.clone() {
+            return Some(vec![archive]);
+        }
+        self.error = Some(Str::SelectFiles.text(self.locale).to_owned());
+        self.idle_status();
+        None
+    }
+
+    fn request_format_info(&mut self) {
+        if self.reject_running(OpKind::FormatInfo) {
+            return;
+        }
+        let status = Str::ReadingFormats.text(self.locale).to_owned();
+        self.status = Some(status.clone());
+        self.error = None;
+        let running = self.spawn_op(
+            OpKind::FormatInfo,
+            Op::FormatInfo,
+            status,
+            Str::EngineWorkerDied.text(self.locale),
+            OpExtras {
+                retry: None,
+                remember: None,
+                path_mode: PathMode::Full,
+            },
+        );
+        self.put_op(running);
+    }
+
+    fn request_archive_edit(&mut self, panel: usize, rename: bool) {
+        self.focused_panel = panel;
+        let kind = if rename {
+            OpKind::RenameInArchive
+        } else {
+            OpKind::DeleteFromArchive
+        };
+        if self.reject_running(kind) {
+            return;
+        }
+        let target = if let Some(frame) = self.panels[panel].archives.last() {
+            let inner = frame.inner.clone();
+            let paths = self
+                .operated_names(panel)
+                .into_iter()
+                .map(|name| mount_join(Path::new(&inner), &name).display().to_string())
+                .collect();
+            (frame.source.clone(), paths)
+        } else if let Some(archive) = self.archive.clone() {
+            (archive, self.selected.iter().cloned().collect())
+        } else {
+            let names = self.operated_names(panel);
+            if names.len() != 1 {
+                self.error = Some(if names.is_empty() {
+                    Str::SelectFiles.text(self.locale).to_owned()
+                } else {
+                    Str::SelectOneArchive.text(self.locale).to_owned()
+                });
+                return;
+            }
+            (child_path(&self.panels[panel].path, &names[0]), Vec::new())
+        };
+        if target.1.is_empty() && !self.panels[panel].archives.is_empty() {
+            self.error = Some(Str::SelectFiles.text(self.locale).to_owned());
+            return;
+        }
+        self.error = None;
+        self.archive_edit = ArchiveEditDialog {
+            open: true,
+            rename,
+            archive: target.0,
+            paths: target.1,
+            entry: self.archive_edit.entry.clone(),
+            new_name: String::new(),
+        };
+        self.archive_edit.entry = self.archive_edit.paths.join(", ");
+    }
+
+    fn submit_archive_edit(&mut self) {
+        let dialog = self.archive_edit.clone();
+        if dialog.archive.is_empty() {
+            self.error = Some(Str::NoArchiveSelected.text(self.locale).to_owned());
+            return;
+        }
+        let paths: Vec<String> = dialog
+            .entry
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if paths.is_empty() {
+            self.error = Some(Str::EnterEntryName.text(self.locale).to_owned());
+            return;
+        }
+        let kind = if dialog.rename {
+            OpKind::RenameInArchive
+        } else {
+            OpKind::DeleteFromArchive
+        };
+        if self.reject_running(kind) {
+            return;
+        }
+        let op = if dialog.rename {
+            if paths.len() != 1 || dialog.new_name.trim().is_empty() {
+                self.error = Some(Str::RenameEmptyName.text(self.locale).to_owned());
+                return;
+            }
+            Op::RenameInArchive {
+                archive: dialog.archive,
+                pairs: vec![(paths[0].clone(), dialog.new_name.trim().to_owned())],
+            }
+        } else {
+            Op::DeleteFromArchive {
+                archive: dialog.archive,
+                paths,
+            }
+        };
+        let count = dialog.paths.len().max(1);
+        let status = if dialog.rename {
+            Str::RenamingInArchive.fmt(self.locale, &[("{n}", &count.to_string())])
+        } else {
+            Str::DeletingFromArchive.fmt(self.locale, &[("{n}", &count.to_string())])
+        };
+        self.status = Some(status.clone());
+        self.error = None;
+        self.archive_edit.open = false;
+        let running = self.spawn_op(
+            kind,
+            op,
+            status,
+            Str::EngineWorkerDied.text(self.locale),
+            OpExtras {
+                retry: None,
+                remember: None,
+                path_mode: PathMode::Full,
+            },
+        );
+        self.put_op(running);
     }
 
     fn request_copy(&mut self, panel: usize, move_mode: bool) {
@@ -3463,11 +3863,26 @@ impl App {
         result: io::Result<OpOutcome>,
         retry: Option<Retry>,
         remember: Option<(String, String)>,
+        lines: Vec<String>,
     ) {
         match result {
             Ok(OpOutcome::Completed) => {
                 self.remember_password(remember);
                 self.status = Some(kind.done_status().text(self.locale).to_owned());
+                if matches!(kind, OpKind::Hash | OpKind::Benchmark | OpKind::FormatInfo) {
+                    self.engine_output = EngineOutput {
+                        open: true,
+                        title: if kind == OpKind::Hash {
+                            Str::ChecksumInformation.text(self.locale).to_owned()
+                        } else if kind == OpKind::Benchmark {
+                            Str::MenuBenchmark.text(self.locale).to_owned()
+                        } else {
+                            Str::MenuFormatInfo.text(self.locale).to_owned()
+                        },
+                        lines,
+                        checksum: kind == OpKind::Hash,
+                    };
+                }
             }
             Ok(OpOutcome::Cancelled) => {
                 self.status = Some(Str::Cancelled.text(self.locale).to_owned());
@@ -3500,14 +3915,20 @@ impl App {
         let mut finished = Vec::new();
         for (kind, op) in ops.iter_mut() {
             if let Some(result) = op.pump() {
-                finished.push((*kind, result, op.retry.take(), op.remember.take()));
+                finished.push((
+                    *kind,
+                    result,
+                    op.retry.take(),
+                    op.remember.take(),
+                    std::mem::take(&mut op.result),
+                ));
             }
         }
-        for (kind, result, retry, remember) in finished {
+        for (kind, result, retry, remember, lines) in finished {
             if let Some(ops) = &mut self.ops {
                 ops.remove(&kind);
             }
-            self.finish_op(kind, result, retry, remember);
+            self.finish_op(kind, result, retry, remember, lines);
         }
     }
 
@@ -3516,10 +3937,10 @@ impl App {
         if let Some(ops) = &self.ops {
             for (kind, op) in ops {
                 let id = format!("progress-{kind:?}");
-                let title = if *kind == OpKind::Test {
-                    Str::ProgressTesting.text(locale)
-                } else {
-                    Str::Progress.text(locale)
+                let title = match kind {
+                    OpKind::Test => Str::ProgressTesting.text(locale),
+                    OpKind::Hash => Str::ChecksumCalculating.text(locale),
+                    _ => Str::Progress.text(locale),
                 };
                 let description = op.description.clone();
                 let lines = op.lines.clone();
@@ -4189,6 +4610,123 @@ impl App {
         }
     }
 
+    fn render_benchmark_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.benchmark.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        egui::Window::new(Str::MenuBenchmark.text(locale))
+            .collapsible(false)
+            .show(ctx, |ui| {
+                for (label, value) in [
+                    (Str::IterationsLabel, &mut self.benchmark.iterations),
+                    (Str::Threads, &mut self.benchmark.threads),
+                    (Str::Dictionary, &mut self.benchmark.dict_mb),
+                    (Str::TimeMsLabel, &mut self.benchmark.time_ms),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.label(label.text(locale));
+                        ui.add(
+                            egui::TextEdit::singleline(value)
+                                .hint_text(Str::DefaultHint.text(locale))
+                                .desired_width(90.0),
+                        );
+                    });
+                }
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Ok.text(locale)).clicked() {
+                        submit = true;
+                    }
+                    if ui.button(Str::Cancel.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if submit {
+            self.dispatch(Command::SubmitBenchmark);
+        } else if cancel {
+            self.dispatch(Command::CancelBenchmark);
+        }
+    }
+
+    fn render_archive_edit_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.archive_edit.open {
+            return;
+        }
+        let mut submit = false;
+        let mut cancel = false;
+        let rename = self.archive_edit.rename;
+        let title = if rename {
+            Str::MenuRenameInArchive.text(locale)
+        } else {
+            Str::MenuDeleteFromArchive.text(locale)
+        };
+        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
+            ui.monospace(&self.archive_edit.archive);
+            ui.horizontal(|ui| {
+                ui.label(Str::EntryName.text(locale));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.archive_edit.entry)
+                        .hint_text(Str::PathHint.text(locale))
+                        .desired_width(220.0),
+                );
+            });
+            if rename {
+                ui.horizontal(|ui| {
+                    ui.label(Str::RenameLabel.text(locale));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.archive_edit.new_name)
+                            .hint_text(Str::FileNameHint.text(locale))
+                            .desired_width(220.0),
+                    );
+                });
+            }
+            ui.horizontal(|ui| {
+                if ui.button(Str::Ok.text(locale)).clicked() {
+                    submit = true;
+                }
+                if ui.button(Str::Cancel.text(locale)).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if submit {
+            self.dispatch(Command::SubmitArchiveEdit);
+        } else if cancel {
+            self.dispatch(Command::CancelArchiveEdit);
+        }
+    }
+
+    fn render_engine_output(&mut self, ctx: &egui::Context, locale: Locale) {
+        if !self.engine_output.open {
+            return;
+        }
+        let mut close = false;
+        let title = self.engine_output.title.clone();
+        let lines = self.engine_output.lines.clone();
+        let checksum = self.engine_output.checksum;
+        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
+            if checksum {
+                ui.label(Str::ChecksumCrcData.text(locale));
+            }
+            egui::ScrollArea::vertical()
+                .max_height(200.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for line in &lines {
+                        ui.monospace(line);
+                    }
+                });
+            if ui.button(Str::Close.text(locale)).clicked() {
+                close = true;
+            }
+        });
+        if close {
+            self.dispatch(Command::CloseEngineOutput);
+        }
+    }
+
     fn render_info_dialog(&mut self, ctx: &egui::Context, locale: Locale) {
         if !self.info_dialog.open {
             return;
@@ -4514,6 +5052,9 @@ impl App {
         self.render_about(ui.ctx(), locale);
         self.render_options(ui.ctx(), locale);
         self.render_messages(ui.ctx(), locale);
+        self.render_benchmark_dialog(ui.ctx(), locale);
+        self.render_archive_edit_dialog(ui.ctx(), locale);
+        self.render_engine_output(ui.ctx(), locale);
         self.render_progress(ui.ctx(), locale);
         self.render_password_prompt(ui.ctx(), locale);
         self.render_overwrite_prompt(ui.ctx(), locale);
@@ -4562,6 +5103,35 @@ impl App {
                     }
                     if ui.button(Str::MenuProperties.text(locale)).clicked() {
                         command = Some(Command::ShowInfo {
+                            panel: self.focused_panel,
+                        });
+                    }
+                    egui::menu::SubMenuButton::new(Str::MenuCrc.text(locale)).ui(ui, |ui| {
+                        for (label, algorithm) in [
+                            (Str::MenuHashCrc32, HashAlgorithm::Crc32),
+                            (Str::MenuHashCrc64, HashAlgorithm::Crc64),
+                            (Str::MenuHashXxh64, HashAlgorithm::Xxh64),
+                            (Str::MenuHashMd5, HashAlgorithm::Md5),
+                            (Str::MenuHashSha1, HashAlgorithm::Sha1),
+                            (Str::MenuHashSha256, HashAlgorithm::Sha256),
+                            (Str::MenuHashSha384, HashAlgorithm::Sha384),
+                            (Str::MenuHashSha512, HashAlgorithm::Sha512),
+                            (Str::MenuHashSha3_256, HashAlgorithm::Sha3_256),
+                            (Str::MenuHashBlake2Sp, HashAlgorithm::Blake2Sp),
+                            (Str::MenuHashAll, HashAlgorithm::All),
+                        ] {
+                            if ui.button(label.text(locale)).clicked() {
+                                command = Some(Command::RequestHash { algorithm });
+                            }
+                        }
+                    });
+                    if ui.button(Str::MenuDeleteFromArchive.text(locale)).clicked() {
+                        command = Some(Command::RequestDeleteFromArchive {
+                            panel: self.focused_panel,
+                        });
+                    }
+                    if ui.button(Str::MenuRenameInArchive.text(locale)).clicked() {
+                        command = Some(Command::RequestRenameInArchive {
                             panel: self.focused_panel,
                         });
                     }
@@ -4756,6 +5326,12 @@ impl App {
                     }
                     if ui.button(Str::MessagesButton.text(locale)).clicked() {
                         command = Some(Command::ShowMessages);
+                    }
+                    if ui.button(Str::MenuBenchmark.text(locale)).clicked() {
+                        command = Some(Command::OpenBenchmark);
+                    }
+                    if ui.button(Str::MenuFormatInfo.text(locale)).clicked() {
+                        command = Some(Command::RequestFormatInfo);
                     }
                     ui.separator();
                     ui.label(Str::LanguageLabel.text(locale));

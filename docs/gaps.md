@@ -1,6 +1,6 @@
 # Parity gaps (live)
 
-Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **238 items, 25 gaps (10.5%)** plus 13 cited intentional differences (5.5%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test. T16 wired eight of the sixteen rows in cluster 3 and recorded citations for the other eight; T17 wired six of the eight rows in cluster 4 and recorded citations for the other two; T23 wired nine View rows and the columns row from clusters 1 and 2; T24 wired seven keyboard/menu rows and the four Create File strings from cluster 2; T25 wired six stranded strings/menu/keyboard rows from clusters 2 and 4.
+Ranked work list derived from `parity/catalog.toml`; every applicable row whose status is `gap` carries a decision pointer to one task below. Counts use the same applicable denominator as `docs/parity.md`: **240 items, 25 gaps (10.4%)** plus 12 cited intentional differences (5.0%). This file is an assessment, not a promise to implement: no gap is closed by resemblance, only by an upstream-cited change with a test. T16 wired eight of the sixteen rows in cluster 3 and recorded citations for the other eight; T17 wired six of the eight rows in cluster 4 and recorded citations for the other two; T23 wired nine View rows and the columns row from clusters 1 and 2; T24 wired seven keyboard/menu rows and the four Create File strings from cluster 2; T25 wired six stranded strings/menu/keyboard rows from clusters 2 and 4; T26 wired the GUI call sites and three checksum caption rows for the effect-tested engine commands without closing a Windows-only gap.
 
 ## Ranked work
 
@@ -30,7 +30,7 @@ Estimates are rough engineering hours including tests and docs, not commitments.
 
 ### Unbound menu entries
 
-`M-CLOSE` (`resource.rc:78`, `IDCLOSE`) is a window-manager close with no GUI command seam; `M-CREATE-FILE` is wired by T24 through the fsops CreateFile worker (`resource.rc:73`, `PanelKey.cpp:304-310`, `FSFolder.cpp:1053`); `M-HELP-CONTENTS` and the F1 accelerator are wired by T24 to a host-browser help provider because `ShowHelpWindow(kFMHelpTopic)` opens `7-zip.chm::/FM/index.htm` (`MyLoadMenu.cpp:921`, `HelpUtils.cpp:40-43`) and no CHM ships here — F1 in the panel key handler stays commented out upstream (`PanelKey.cpp:99,257`); `M-OPEN-INSIDE-ONE`/`M-OPEN-INSIDE-PARSER` call `OpenItemInside(L"*"/L"#")` (`MyLoadMenu.cpp:757-758`) with no wildcard mount command; `M-OPEN-OUTSIDE` calls the Windows shell (`MyLoadMenu.cpp:755`, `App.cpp::OpenItemOutside`). Comment stays T18b work, Diff is decided below, and Link is a decided Windows-only gap below. None is rendered as a dead item.
+`M-CLOSE` (`resource.rc:78`, `IDCLOSE`) is a window-manager close with no GUI command seam; `M-CREATE-FILE` is wired by T24 through the fsops CreateFile worker (`resource.rc:73`, `PanelKey.cpp:304-310`, `FSFolder.cpp:1053`); `M-HELP-CONTENTS` and the F1 accelerator are wired by T24 to a host-browser help provider because `ShowHelpWindow(kFMHelpTopic)` opens `7-zip.chm::/FM/index.htm` (`MyLoadMenu.cpp:921`, `HelpUtils.cpp:40-43`) and no CHM ships here — F1 in the panel key handler stays commented out upstream (`PanelKey.cpp:99,257`); `M-OPEN-INSIDE-ONE`/`M-OPEN-INSIDE-PARSER` call `OpenItemInside(L"*"/L"#")` (`MyLoadMenu.cpp:757-758`) with no wildcard mount command; `M-OPEN-OUTSIDE` calls the Windows shell (`MyLoadMenu.cpp:755`, `App.cpp::OpenItemOutside`). Comment remains a decided no-7zz-verb difference below, Diff is decided below, and Link is a decided Windows-only gap below. None is rendered as a dead item.
 
 ### View options without a command
 
@@ -70,9 +70,9 @@ These rows are `intentional-diff`: the difference is understood and cited, so no
 
 `K-F3`, `K-F4` and `S-CANNOT-START-EDITOR` come from upstream `CPP/7zip/UI/FileManager/PanelKey.cpp:114,123`, which call `CPanel::EditItem` (`PanelItems.cpp:1043`) to launch an external viewer/editor, with the failure string at `resource.rc:197`. 7zz 26.06 has no viewer or editor command, so these cannot be driven through `core::command`. The keys stay unbound rather than dead, and the string stays a GUI-only upstream caption.
 
-### Checksum information belongs to the upstream dialog
+### Checksum information (T26 resolution)
 
-`S-CHECKSUM-INFORMATION` is the title of upstream's checksum progress message box (`CPP/7zip/UI/FileManager/resourceGui.rc:12`, used at `PanelCrc.cpp:332`). 7zz 26.06 `h` computes the digests (pinned by the core hash tests) but prints digest lines, not the GUI dialog title; this build has no checksum dialog, so the string is `intentional-diff`. Adding a dialog is GUI work outside T18 and is covered by the T18b follow-up.
+`S-CHECKSUM-INFORMATION` is the title of upstream's checksum progress message box (`CPP/7zip/UI/FileManager/resourceGui.rc:12`, used at `PanelCrc.cpp:332`). T26 now shows that exact title on a checksum result window, with `IDS_CHECKSUM_CALCULATING` (`resourceGui.rc:11`, used at `PanelCrc.cpp:397`) as the progress caption and `IDS_CHECKSUM_CRC_DATA` (`resourceGui.rc:13`) above the digest lines, so all three rows are `wired`. 7zz 26.06 `h` prints data digests only: the `IDS_CHECKSUM_CRC_DATA_NAMES` and `IDS_CHECKSUM_CRC_STREAMS_NAMES` variants from in-process hashing stay non-applicable. Upstream's message box accumulates Files/Errors in a native progress dialog (`PanelCrc.cpp:332`); this build reuses the existing 7zz-text progress window and result window instead, which is an adaptation, not a pixel copy.
 
 ### Windows-only
 
@@ -85,7 +85,7 @@ These rows are `intentional-diff`: the difference is understood and cited, so no
 
 ### Other cited differences
 
-- The 18 T18 rows are core-only: `b`, `d`, `h`, `i`, `rn`, benchmark and every `-scrc` algorithm have builders/runners and real-7zz effect tests, but no GUI command or menu yet; T18b tracks the call sites. 7zz 26.06 `h` also accepts `-scrcMD5`, `-scrcSHA3-256`, `-scrcSHA384` and `-scrcSHA512` even though `-h` lists only CRC32/CRC64/SHA256/SHA1/XXH64/BLAKE2SP/`*`.
+- The T18 engine rows keep their 7zz 26.06 effect pins in `engine_surface.rs`; T26 added GUI call sites for `b`, `d`, `h`, `i`, `rn` and every `-scrc` algorithm through the registry and the existing progress dialog, with kittest pins only for dispatch, targets, dialogs and cancel reuse. In-archive hashing stays refused because `h -scrc` hashes files on disk, while upstream hashes archive members in-process (`PanelCrc.cpp:338-425`). 7zz 26.06 `h` also accepts `-scrcMD5`, `-scrcSHA3-256`, `-scrcSHA384` and `-scrcSHA512` even though `-h` lists only CRC32/CRC64/SHA256/SHA1/XXH64/BLAKE2SP/`*`.
 - `CLI-U`: the four upstream update modes are expressed as `a -up…` and are effect-pinned in the core suite; there is no separate `7zz u` command in this build.
 - `K-F7`: upstream `PanelKey.cpp:27` maps panel F7 to unsorted sort while the File menu maps F7 to Create Folder; this build follows the File menu binding.
 - `CTX-7Z`: 7-Zip context verbs are built at runtime by `CZipContextMenu::QueryContextMenu` (`PanelMenu.cpp:792-850`, called at 824) from the selected names; there is no static caption list to replicate and no equivalent command here, so no entries are invented.
@@ -112,6 +112,10 @@ Pause/Background are decided absences: upstream toggles a shared `_paused` flag 
 
 - **Context menu**: upstream's panel popup is built from the File menu (`PanelMenu.cpp:1083-1160`, `MyLoadMenu.cpp:588-739`) and has no `IDM_TEST`; Test stays absent there and is offered only through the upstream toolbar button (`App.cpp:197`, `FM.cpp:891`) and File menu. The populated rows are the toolbar/button caption `IDS_TEST` (`resource.rc:252`), the progress title `IDS_PROGRESS_TESTING` (`resourceGui.rc:7`) and the no-target error `IDS_SELECT_FILES` (`Panel.cpp:1171-1174`, `resource.rc:201`, defined at `CPP/7zip/UI/Explorer/resource2.rc:16`). `S-SELECT-FILES` is no longer an untriaged non-applicable row: it is wired in all seven locale tables with a kittest pin.
 - **Legacy archive view**: upstream has one browsing surface per panel (`Panel.cpp`, `PanelItemOpen.cpp`). This build keeps the legacy archive view beside the panels; T35 resolves Test targets from the focused panel and retains the legacy open archive only as a fallback when that panel has no target. The two-view deviation and its deferred unification stay recorded in `docs/decisions.md` and `docs/parity.md`.
+
+### T26 decisions for the engine call sites
+
+The GUI actions added in T26 cite upstream where a caller exists: the CRC submenu follows `CPP/7zip/UI/FileManager/resource.rc:56-68` and `MyLoadMenu.cpp:763-773`, Tools > Benchmark follows `resource.rc:146`, `MyLoadMenu.cpp:798-802,917` and `CompressCall.cpp:332-341`, and the checksum captions follow `resourceGui.rc:11-13` with their call sites in `PanelCrc.cpp:332,397`. File > Delete/Rename files in archive and Tools > Show information about supported formats have no upstream FileManager menu item: their captions come from the 7zz 26.06 command list at `CPP/7zip/UI/Console/Main.cpp:137,142,144`, and they are documented extensions using the existing core runners, not invented 7zz switches. Hashing entries inside a mounted archive is refused because upstream hashes them through in-process extraction (`PanelCrc.cpp:338-425`) while `h -scrc` needs paths on disk; no fake digest is shown. Windows-only callers (raw split/combine, external viewer/editor, links and shell verbs) stay decided gaps.
 
 ### T25 decisions for the stranded rows
 

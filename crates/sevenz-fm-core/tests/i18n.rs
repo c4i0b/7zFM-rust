@@ -42,19 +42,44 @@ fn is_intentionally_identical(locale: Locale, key: Str) -> bool {
             | Str::AboutCopyright
             | Str::AboutHomepage
             | Str::BrowseEllipsis
+            | Str::MenuCrc
+            | Str::MenuHashCrc32
+            | Str::MenuHashCrc64
+            | Str::MenuHashXxh64
+            | Str::MenuHashMd5
+            | Str::MenuHashSha1
+            | Str::MenuHashSha256
+            | Str::MenuHashSha384
+            | Str::MenuHashSha512
+            | Str::MenuHashSha3_256
+            | Str::MenuHashBlake2Sp
+            | Str::MenuHashAll
     ) {
         return true;
     }
     match locale {
-        Locale::PtBr => key == Str::Bytes,
-        Locale::Es => matches!(key, Str::Bytes | Str::ErrorPrefix | Str::No),
+        Locale::PtBr => matches!(key, Str::Bytes | Str::MenuBenchmark),
+        Locale::Es => matches!(
+            key,
+            Str::Bytes | Str::ErrorPrefix | Str::No | Str::MenuBenchmark
+        ),
         Locale::De => matches!(
             key,
-            Str::ColumnName | Str::RowName | Str::FormatLabel | Str::LevelLabel | Str::Threads
+            Str::ColumnName
+                | Str::RowName
+                | Str::FormatLabel
+                | Str::LevelLabel
+                | Str::Threads
+                | Str::MenuBenchmark
         ),
         Locale::Fr => matches!(
             key,
-            Str::LevelMaximum | Str::RowType | Str::Options | Str::MenuOptions | Str::MessageColumn
+            Str::LevelMaximum
+                | Str::RowType
+                | Str::Options
+                | Str::MenuOptions
+                | Str::MessageColumn
+                | Str::MenuBenchmark
         ),
         Locale::En | Locale::Ru | Locale::ZhCn => false,
     }
@@ -68,6 +93,44 @@ fn upstream_string_rows_use_exact_english_captions_parity_s_error_renaming_parit
         "Error Renaming File or Folder"
     );
     assert_eq!(Str::FoldersHistoryTitle.text(Locale::En), "Folders History");
+}
+
+#[test]
+fn upstream_engine_captions_use_exact_resource_and_help_strings_parity_m_crc32_parity_m_benchmark_parity_s_checksum_information()
+ {
+    assert_eq!(Str::MenuCrc.text(Locale::En), "CRC");
+    assert_eq!(Str::MenuHashCrc32.text(Locale::En), "CRC-32");
+    assert_eq!(Str::MenuHashCrc64.text(Locale::En), "CRC-64");
+    assert_eq!(Str::MenuHashXxh64.text(Locale::En), "XXH64");
+    assert_eq!(Str::MenuHashMd5.text(Locale::En), "MD5");
+    assert_eq!(Str::MenuHashSha1.text(Locale::En), "SHA-1");
+    assert_eq!(Str::MenuHashSha256.text(Locale::En), "SHA-256");
+    assert_eq!(Str::MenuHashSha384.text(Locale::En), "SHA-384");
+    assert_eq!(Str::MenuHashSha512.text(Locale::En), "SHA-512");
+    assert_eq!(Str::MenuHashSha3_256.text(Locale::En), "SHA3-256");
+    assert_eq!(Str::MenuHashBlake2Sp.text(Locale::En), "BLAKE2sp");
+    assert_eq!(Str::MenuHashAll.text(Locale::En), "*");
+    assert_eq!(Str::MenuBenchmark.text(Locale::En), "Benchmark");
+    assert_eq!(
+        Str::MenuDeleteFromArchive.text(Locale::En),
+        "Delete files from archive"
+    );
+    assert_eq!(
+        Str::MenuRenameInArchive.text(Locale::En),
+        "Rename files in archive"
+    );
+    assert_eq!(
+        Str::ChecksumCalculating.text(Locale::En),
+        "Checksum calculating..."
+    );
+    assert_eq!(
+        Str::ChecksumInformation.text(Locale::En),
+        "Checksum information"
+    );
+    assert_eq!(
+        Str::ChecksumCrcData.text(Locale::En),
+        "CRC checksum for data:"
+    );
 }
 
 #[test]

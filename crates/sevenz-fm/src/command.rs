@@ -1,4 +1,6 @@
-use sevenz_fm_core::{Column, FileOverwrite, Locale, OverwriteMode, SortKey, TimeDisplay};
+use sevenz_fm_core::{
+    Column, FileOverwrite, HashAlgorithm, Locale, OverwriteMode, SortKey, TimeDisplay,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
@@ -238,4 +240,26 @@ pub enum Command {
     },
     ShowMessages,
     CloseMessages,
+    OpenBenchmark,
+    SubmitBenchmark,
+    CancelBenchmark,
+    RequestHash {
+        algorithm: HashAlgorithm,
+    },
+    RequestFormatInfo,
+    RequestDeleteFromArchive {
+        panel: usize,
+    },
+    RequestRenameInArchive {
+        panel: usize,
+    },
+    SetArchiveEditEntry {
+        value: String,
+    },
+    SetArchiveEditNewName {
+        value: String,
+    },
+    SubmitArchiveEdit,
+    CancelArchiveEdit,
+    CloseEngineOutput,
 }

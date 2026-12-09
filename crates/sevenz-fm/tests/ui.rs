@@ -1,9 +1,9 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{
-    App, Column, Command, DialogKind, FileOverwrite, FsEntry, FsOp, HELP_URL, Locale, Op,
-    OpOutcome, OptionsPage, SortKey, Str, TestTarget, TimeDisplay, ViewMode, ViewOption,
-    WorkFolderMode, format_time,
+    App, Column, Command, DialogKind, FileOverwrite, FsEntry, FsOp, HELP_URL, HashAlgorithm,
+    Locale, Op, OpOutcome, OptionsPage, SortKey, Str, TestTarget, TimeDisplay, ViewMode,
+    ViewOption, WorkFolderMode, format_time,
 };
 use sevenz_fm_core::OverwriteMode;
 use std::io;
@@ -672,6 +672,7 @@ fn second_extract_while_one_runs_is_rejected_and_the_first_still_lands() {
         }
         Op::Add(_) => panic!("unexpected add"),
         Op::Test { .. } => panic!("unexpected test"),
+        _ => panic!("unexpected engine operation"),
     });
     let mut harness = state_harness(app);
     harness.run();
@@ -6124,4 +6125,436 @@ fn right_clicking_a_column_header_hides_and_restores_columns_parity_ctx_columns(
     assert!(harness.state().panels[0].columns.visible(Column::Size));
     harness.root().get_by_label("Size");
     harness.root().get_by_label("100");
+}
+
+fn engine_recorder() -> (App, Arc<Mutex<Vec<Op>>>, mpsc::Sender<()>) {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<Op>::new()));
+    let recorded = seen.clone();
+    let mut app = app();
+    app.op_runner = Arc::new(move |op, control| {
+        recorded.lock().unwrap().push(op.clone());
+        control.emit_line("working".to_owned());
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    (app, seen, release)
+}
+
+fn open_crc_submenu(harness: &mut Harness<'static, App>) {
+    open_top_menu(harness, "File");
+    harness.root().get_by_label("CRC").click();
+    harness.run();
+    harness.run();
+}
+
+#[test]
+fn tools_benchmark_opens_the_options_dialog_and_dispatches_the_core_runner_parity_m_benchmark_parity_cli_b()
+ {
+    let (app, seen, release) = engine_recorder();
+    let mut harness = cjk_harness(app);
+    harness.run();
+    open_top_menu(&mut harness, "Tools");
+    click_menu_entry(&harness, "Benchmark");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenBenchmark)
+    );
+    assert!(harness.state().benchmark.open);
+    harness.root().get_by_label("Iterations:");
+    harness.root().get_by_label("Threads:");
+    harness.root().get_by_label("Dictionary (MB):");
+    harness.root().get_by_label("Time (ms):");
+    harness.state_mut().benchmark.iterations = "1".to_owned();
+    harness.state_mut().benchmark.threads = "2".to_owned();
+    harness.state_mut().benchmark.dict_mb = "4".to_owned();
+    harness.state_mut().benchmark.time_ms = "3".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SubmitBenchmark)
+    );
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[Op::Benchmark(sevenz_fm_core::BenchmarkOptions {
+            iterations: Some(1),
+            threads: Some(2),
+            dict_mb: Some(4),
+            time_ms: Some(3),
+        })]
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("done"));
+}
+
+#[test]
+fn file_crc_submenu_offers_every_upstream_algorithm_parity_m_crc_parity_m_crc32_parity_m_crc64_parity_m_md5_parity_m_sha1_parity_m_sha256_parity_m_sha384_parity_m_sha512_parity_m_sha3_256_parity_m_xxh64_parity_m_blake2sp_parity_m_hash_all_parity_cli_h()
+ {
+    let (app, seen, release) = engine_recorder();
+    let mut harness = state_harness(app);
+    harness.run();
+    open_crc_submenu(&mut harness);
+    for label in [
+        "CRC-32", "CRC-64", "XXH64", "MD5", "SHA-1", "SHA-256", "SHA-384", "SHA-512", "SHA3-256",
+        "BLAKE2sp", "*",
+    ] {
+        harness.root().get_by_label(label);
+    }
+    click_menu_entry(&harness, "SHA3-256");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestHash {
+            algorithm: HashAlgorithm::Sha3_256
+        })
+    );
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[Op::Hash(sevenz_fm_core::HashOptions {
+            algorithm: HashAlgorithm::Sha3_256,
+            paths: vec!["sample.7z".to_owned()],
+        })]
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("done"));
+}
+
+#[test]
+fn crc_action_hashes_the_selected_archive_files_from_the_focused_panel_parity_cli_h() {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<Op>::new()));
+    let recorded = seen.clone();
+    let mut app = test_panel_app();
+    app.op_runner = Arc::new(move |op, control| {
+        recorded.lock().unwrap().push(op.clone());
+        control.emit_line("working".to_owned());
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "one.7z".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "two.7z".to_owned(),
+        ctrl: true,
+        shift: false,
+    });
+    harness.run();
+    harness.state_mut().dispatch(Command::RequestHash {
+        algorithm: HashAlgorithm::Crc32,
+    });
+    harness.run();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[Op::Hash(sevenz_fm_core::HashOptions {
+            algorithm: HashAlgorithm::Crc32,
+            paths: vec![
+                "/fake/root/one.7z".to_owned(),
+                "/fake/root/two.7z".to_owned()
+            ],
+        })]
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("done"));
+}
+
+#[test]
+fn crc_action_refuses_entries_inside_a_mounted_archive_parity_cli_h() {
+    let mut app = archive_panel_app();
+    app.op_runner = Arc::new(|_op, _control| panic!("no hash may start"));
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    harness.state_mut().dispatch(Command::RequestHash {
+        algorithm: HashAlgorithm::Crc32,
+    });
+    harness.run();
+    harness
+        .root()
+        .get_by_label_contains("hashing entries inside an archive is not supported");
+    assert!(harness.state().status.is_none());
+}
+
+#[test]
+fn checksum_window_shows_upstream_captions_and_the_digest_parity_s_checksum_calculating_parity_s_checksum_crc_data_parity_s_checksum_information()
+ {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let mut app = app();
+    app.op_runner = Arc::new(move |_op, control| {
+        control.emit_line("hashing sample.7z".to_owned());
+        let _ = gate.lock().unwrap().recv();
+        control.emit_result(vec!["1234ABCD for data: sample.7z".to_owned()]);
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    open_crc_submenu(&mut harness);
+    click_menu_entry(&harness, "CRC-32");
+    harness.run();
+    harness
+        .root()
+        .get_by_label("Checksum calculating...")
+        .get_by_label("Cancel");
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.engine_output.open);
+    let window = harness.root().get_by_label("Checksum information");
+    window.get_by_label("CRC checksum for data:");
+    window.get_by_label("1234ABCD for data: sample.7z");
+    window.get_by_label("Close").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::CloseEngineOutput)
+    );
+    assert!(!harness.state().engine_output.open);
+}
+
+#[test]
+fn hash_operation_reuses_the_progress_cancel_and_slot_parity_s_progress_ask_cancel() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut app = app();
+    app.op_runner = cancelable(vec!["working".to_owned()], cancelled.clone());
+    let mut harness = state_harness(app);
+    harness.run();
+    open_crc_submenu(&mut harness);
+    click_menu_entry(&harness, "CRC-32");
+    harness.run();
+    wait_for_rendered(&mut harness, "working");
+    harness
+        .root()
+        .get_by_label("Checksum calculating...")
+        .get_by_label("Cancel")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestCancel)
+    );
+    confirm_cancel(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("cancelled")
+    });
+    assert!(cancelled.load(Ordering::SeqCst));
+    open_crc_submenu(&mut harness);
+    click_menu_entry(&harness, "CRC-32");
+    harness.run();
+    assert_eq!(harness.state().status.as_deref(), Some("hashing 1 items"));
+}
+
+#[test]
+fn tools_format_info_dispatches_and_shows_the_formats_output_parity_cli_i() {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<Op>::new()));
+    let recorded = seen.clone();
+    let mut app = app();
+    app.op_runner = Arc::new(move |op, control| {
+        recorded.lock().unwrap().push(op.clone());
+        let _ = gate.lock().unwrap().recv();
+        control.emit_result(vec!["Formats:".to_owned(), "7z       7z".to_owned()]);
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = cjk_harness(app);
+    harness.run();
+    open_top_menu(&mut harness, "Tools");
+    click_menu_entry(&harness, "Show information about supported formats");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestFormatInfo)
+    );
+    assert_eq!(seen.lock().unwrap().as_slice(), &[Op::FormatInfo]);
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.engine_output.open);
+    let window = harness
+        .root()
+        .get_by_label("Show information about supported formats");
+    window.get_by_label("Formats:");
+    window.get_by_label("7z       7z");
+}
+
+#[test]
+fn file_delete_from_archive_uses_selected_entries_in_a_mounted_archive_parity_cli_d() {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<Op>::new()));
+    let recorded = seen.clone();
+    let mut app = archive_panel_app();
+    app.op_runner = Arc::new(move |op, control| {
+        recorded.lock().unwrap().push(op.clone());
+        control.emit_line("working".to_owned());
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "hello.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    open_top_menu(&mut harness, "File");
+    click_menu_entry(&harness, "Delete files from archive");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestDeleteFromArchive { panel: 0 })
+    );
+    assert!(!harness.state().archive_edit.rename);
+    assert_eq!(harness.state().archive_edit.archive, "/fake/root/arc.7z");
+    assert_eq!(
+        harness.state().archive_edit.paths,
+        vec!["hello.txt".to_owned()]
+    );
+    harness.root().get_by_label("Entry name:");
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[Op::DeleteFromArchive {
+            archive: "/fake/root/arc.7z".to_owned(),
+            paths: vec!["hello.txt".to_owned()],
+        }]
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("done"));
+}
+
+#[test]
+fn file_delete_from_archive_uses_a_selected_archive_file_parity_cli_d() {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<Op>::new()));
+    let recorded = seen.clone();
+    let mut app = test_panel_app();
+    app.op_runner = Arc::new(move |op, _control| {
+        recorded.lock().unwrap().push(op.clone());
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "one.7z".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    open_top_menu(&mut harness, "File");
+    click_menu_entry(&harness, "Delete files from archive");
+    harness.run();
+    assert_eq!(harness.state().archive_edit.archive, "/fake/root/one.7z");
+    assert!(harness.state().archive_edit.paths.is_empty());
+    harness.state_mut().dispatch(Command::SetArchiveEditEntry {
+        value: "-member.txt".to_owned(),
+    });
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[Op::DeleteFromArchive {
+            archive: "/fake/root/one.7z".to_owned(),
+            paths: vec!["-member.txt".to_owned()],
+        }]
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("done"));
+}
+
+#[test]
+fn file_rename_in_archive_collects_the_new_name_and_dispatches_parity_cli_rn() {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<Op>::new()));
+    let recorded = seen.clone();
+    let mut app = archive_panel_app();
+    app.op_runner = Arc::new(move |op, _control| {
+        recorded.lock().unwrap().push(op.clone());
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
+    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "hello.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    open_top_menu(&mut harness, "File");
+    click_menu_entry(&harness, "Rename files in archive");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestRenameInArchive { panel: 0 })
+    );
+    assert!(harness.state().archive_edit.rename);
+    harness.root().get_by_label("New name:");
+    harness
+        .state_mut()
+        .dispatch(Command::SetArchiveEditNewName {
+            value: "renamed.txt".to_owned(),
+        });
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        &[Op::RenameInArchive {
+            archive: "/fake/root/arc.7z".to_owned(),
+            pairs: vec![("hello.txt".to_owned(), "renamed.txt".to_owned())],
+        }]
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("done"));
+}
+
+#[test]
+fn archive_edit_operations_report_errors_without_a_password_prompt_parity_cli_d_parity_cli_rn() {
+    let mut app = app();
+    app.op_runner = Arc::new(|_op, _control| Err(io::Error::other("7zz exited with 2")));
+    let mut harness = state_harness(app);
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestDeleteFromArchive { panel: 0 });
+    harness.run();
+    harness.state_mut().dispatch(Command::SetArchiveEditEntry {
+        value: "hello.txt".to_owned(),
+    });
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    wait_for(&mut harness, |app| app.error.is_some());
+    harness.root().get_by_label_contains("7zz exited with 2");
+    assert!(!harness.state().password_prompt.open);
+    assert!(!harness.state().overwrite_prompt.open);
+    assert!(harness.state().status.is_none());
 }

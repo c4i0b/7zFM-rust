@@ -503,15 +503,17 @@ Landing note: all six rows moved `gap → wired`. `S-ERROR-RENAMING` prefixes re
 
 ### T26: GUI surface for effect-tested engine commands (P2, after T18b)
 
-Status: open. Blocks: T18b. Do not start before the owner resumes.
+Status: done (the T18 engine call sites are wired with tagged kittest pins; see roadmap Done). Blocks: none. Closes T18b.
 
 Scope: add menu/toolbar actions that call the existing core runners for `b`, `h`, `i`, `d`, `rn` and the hash algorithms through the command registry and the progress dialog. Cite `MyLoadMenu.cpp:763-773` and `MyLoadMenu.cpp:917`. No new builders, no argv construction in the GUI and no new real-7zz effect test: those effects stay pinned at the core integration layer.
 
 DoD: kittest dispatch pins cover each new action; no argv or switch literal appears in the GUI crate; `just parity`, docs and `just check` green; one commit; pushed.
 
+Landing note: File > CRC offers the eleven upstream `resource.rc:56-68` algorithm captions through `MyLoadMenu.cpp:763-773` and dispatches `RequestHash` into a checksum progress window and result window using `resourceGui.rc:11-13`; Tools > Benchmark opens an options dialog for the existing `core::benchmark` runner (`resource.rc:146`, `MyLoadMenu.cpp:798-802,917`, `CompressCall.cpp:332-341`); Tools > Show information about supported formats and File > Delete/Rename files in archive call the existing format-info, delete and rename runners (captions from `Main.cpp:137,142,144`, with no upstream FileManager menu item). Targets come from selected files in the focused panel, the open legacy archive, selected entries inside a mounted archive or one selected archive file whose member name is entered in the dialog; hashing in-archive entries is refused because `h -scrc` only hashes on-disk paths. Every operation reuses the one-op slot, progress dialog and cancel confirmation, with no new 7zz effect test. `S-CHECKSUM-CALCULATING`, `S-CHECKSUM-CRC-DATA` and `S-CHECKSUM-INFORMATION` move to `wired`, the last one revisiting its earlier decision; counts 162→165 wired, 238→240 applicable, 38 effect-pinned unchanged, 13→12 intentional differences, 25 gaps unchanged.
+
 ### T27: wired → effect-pinned conversion (P1, after the UI gaps)
 
-Status: open. Blocks: T23, T24, T25, T26. Do not start before the owner resumes.
+Status: open. Blocks: none (T23, T24, T25 and T26 landed). Do not start before the owner resumes.
 
 Scope: convert at least 15 high-use `wired` rows to `effect-pinned` with observable real-7zz or filesystem effects (open, list, extract, add, copy, move, delete, rename, info and panel navigation). One pin per behavior at its existing layer; argv-equality unit tests are never cited as effect verification. Update each row's history and `test` tag and regenerate the generated checklist. No behavior change.
 

@@ -130,6 +130,18 @@ class ParityTest(unittest.TestCase):
                                  self.commands, Path(tempfile.gettempdir()))
         self.assertEqual(errors, [], errors)
 
+    def test_a_revisited_intentional_difference_can_close_to_wired(self):
+        row = dict(self.catalog["rows"][0])
+        row["status"] = "wired"
+        row["history"] = ["catalogued", "intentional-diff", "wired"]
+        row["test"] = "open_parity_m_open"
+        row["decision"] = ""
+        catalog = {**self.catalog, "rows": [row]}
+        tests = parity.parse_test_list("open_parity_m_open: test\n")
+        errors = parity.validate(catalog, parity.render(catalog), tests,
+                                 self.commands, Path(tempfile.gettempdir()))
+        self.assertEqual(errors, [], errors)
+
     def test_ignored_effect_pinned_test_is_rejected(self):
         tests = parity.parse_test_list("open_effect_parity_m_open: ignored\n")
         errors = parity.validate(self.catalog, self.checklist, tests,

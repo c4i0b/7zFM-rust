@@ -19,6 +19,7 @@ TRANSITIONS = {
     "wired": {"effect-pinned"} | TERMINAL,
     "effect-pinned": TERMINAL,
     "gap": {"wired"},
+    "intentional-diff": {"wired"},
 }
 QUALIFIERS = {"effect", "dispatch", "render", "gap"}
 TAG_PREFIX = "parity_"
