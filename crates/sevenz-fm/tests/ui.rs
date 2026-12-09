@@ -1366,7 +1366,7 @@ fn test_uses_the_focused_item_when_nothing_is_selected_parity_tb_test() {
     harness.state_mut().panels[0].selection.focused_row = Some("two.7z".to_owned());
     harness.run();
     harness.root().get_by_label("Test").click();
-    harness.run();
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::Test {
@@ -1407,7 +1407,8 @@ fn test_tests_selected_entries_inside_a_mounted_archive_parity_cli_t() {
     wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "dir");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == fake_path(&["root", "arc.7z", "dir"])
+        app.panels[0].path
+            == sevenz_fm_core::virtual_display(&fake_path(&["root", "arc.7z"]), "dir")
     });
     harness.state_mut().dispatch(Command::SelectPanelRow {
         panel: 0,
@@ -2869,7 +2870,7 @@ fn entering_an_archive_subfolder_renders_locally_without_remounting() {
     );
     assert_eq!(
         harness.state().panels[0].path,
-        fake_path(&["root", "arc.7z", "dir"])
+        sevenz_fm_core::virtual_display(&fake_path(&["root", "arc.7z"]), "dir")
     );
     harness.root().get_by_label("nested.txt");
     assert_eq!(seen.lock().unwrap().len(), 1, "one mount, no re-listing");
@@ -2892,7 +2893,8 @@ fn backspace_from_a_subfolder_returns_to_the_archive_root_and_then_the_real_fold
     wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "dir");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == fake_path(&["root", "arc.7z", "dir"])
+        app.panels[0].path
+            == sevenz_fm_core::virtual_display(&fake_path(&["root", "arc.7z"]), "dir")
     });
     harness.key_down(egui::Key::Backspace);
     harness.key_up(egui::Key::Backspace);
@@ -2939,7 +2941,8 @@ fn the_parent_row_inside_an_archive_navigates_up_locally() {
     wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "dir");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == fake_path(&["root", "arc.7z", "dir"])
+        app.panels[0].path
+            == sevenz_fm_core::virtual_display(&fake_path(&["root", "arc.7z"]), "dir")
     });
     harness.root().get_by_label("..").click();
     harness.run();
@@ -3028,12 +3031,16 @@ fn the_status_bar_shows_the_virtual_path() {
     wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "dir");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == fake_path(&["root", "arc.7z", "dir"])
+        app.panels[0].path
+            == sevenz_fm_core::virtual_display(&fake_path(&["root", "arc.7z"]), "dir")
     });
     assert_eq!(
         harness
             .root()
-            .query_all_by_label(&fake_path(&["root", "arc.7z", "dir"]))
+            .query_all_by_label(&sevenz_fm_core::virtual_display(
+                &fake_path(&["root", "arc.7z"]),
+                "dir"
+            ))
             .count(),
         2,
         "the panel header and the status bar both show the virtual path"
