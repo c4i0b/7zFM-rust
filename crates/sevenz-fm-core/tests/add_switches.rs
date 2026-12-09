@@ -92,7 +92,11 @@ fn zip_with_encrypt_filenames_fails_with_invalid_arg_and_creates_no_archive() {
         ..AddOptions::default()
     });
     let error = result.expect_err("7zz 26.06 rejects -mhe with -tzip");
-    assert!(error.to_string().contains("E_INVALIDARG"), "{error}");
+    assert!(
+        error.to_string().contains("E_INVALIDARG")
+            || error.to_string().contains("The parameter is incorrect"),
+        "{error}"
+    );
     assert!(!root.join("mhe.zip").exists());
 }
 
@@ -109,7 +113,11 @@ fn zip_with_solid_fails_with_invalid_arg_and_creates_no_archive() {
         ..AddOptions::default()
     });
     let error = result.expect_err("7zz 26.06 rejects -ms=on with -tzip");
-    assert!(error.to_string().contains("E_INVALIDARG"), "{error}");
+    assert!(
+        error.to_string().contains("E_INVALIDARG")
+            || error.to_string().contains("The parameter is incorrect"),
+        "{error}"
+    );
     assert!(!root.join("solid.zip").exists());
 }
 
