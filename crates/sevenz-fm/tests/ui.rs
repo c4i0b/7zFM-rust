@@ -2071,7 +2071,7 @@ fn backspace_navigates_to_the_parent_folder_parity_m_open_parent_folder_parity_k
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "sub");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == fake_path(&["root", "sub"])
+        app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
     harness.key_down(egui::Key::Backspace);
     harness.key_up(egui::Key::Backspace);
@@ -2083,7 +2083,9 @@ fn backspace_navigates_to_the_parent_folder_parity_m_open_parent_folder_parity_k
             path: fake_path(&["root"])
         })
     );
-    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root"]) && !app.panels[0].entries.is_empty()
+    });
     harness.root().get_by_label("alpha.txt");
 }
 
