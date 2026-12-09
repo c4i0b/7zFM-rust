@@ -68,11 +68,7 @@ fn toolbar_button(
     }
     .min_size(egui::vec2(size + 6.0, size + 6.0));
     let response = ui.add(button);
-    crate::theme::bevel_frame(
-        ui.painter(),
-        response.rect,
-        response.is_pointer_button_down_on(),
-    );
+    crate::chrome::frame(ui, response.rect, response.is_pointer_button_down_on());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response
 }
@@ -230,17 +226,24 @@ pub fn dialog_field_row(
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut browse_clicked = false;
-            if let Some(browse) = browse
-                && ui.button(browse).clicked()
-            {
-                browse_clicked = true;
+            let mut browse_rect = None;
+            if let Some(browse) = browse {
+                let response = ui.button(browse);
+                if response.clicked() {
+                    browse_clicked = true;
+                }
+                browse_rect = Some(response.rect);
             }
             let reserve = label_reserve(ui, label);
-            ui.add(
+            let field = ui.add(
                 egui::TextEdit::singleline(value)
                     .hint_text(hint)
                     .desired_width(ui.available_width() - reserve),
             );
+            crate::chrome::frame(ui, field.rect, true);
+            if let Some(rect) = browse_rect {
+                crate::chrome::frame(ui, rect, false);
+            }
             ui.strong(label);
             browse_clicked
         })
@@ -270,11 +273,16 @@ pub fn status_bar(ui: &mut egui::Ui, path: &str, cells: &[String]) {
                 [path_width, 18.0],
                 egui::Label::new(egui::WidgetText::from(path).monospace()).truncate(),
             );
+            let mut cells_rects = Vec::new();
             for cell in cells {
                 ui.add_space(rhythm.x);
                 ui.separator();
                 ui.add_space(rhythm.x);
-                ui.label(cell);
+                let response = ui.label(cell);
+                cells_rects.push(response.rect);
+            }
+            for rect in cells_rects {
+                crate::chrome::frame(ui, rect.expand2(egui::vec2(6.0, 2.0)), true);
             }
             ui.spacing_mut().item_spacing.x = item_spacing.x;
         });
@@ -299,7 +307,9 @@ pub fn choice_row(ui: &mut egui::Ui, buttons: &[&str]) -> Option<usize> {
     let mut picked = None;
     ui.horizontal(|ui| {
         for (index, label) in buttons.iter().enumerate() {
-            if ui.button(*label).clicked() {
+            let response = ui.button(*label);
+            crate::chrome::frame(ui, response.rect, response.is_pointer_button_down_on());
+            if response.clicked() {
                 picked = Some(index);
             }
         }

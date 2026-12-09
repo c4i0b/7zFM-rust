@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod chrome;
 mod command;
 mod panel;
 pub mod theme;
@@ -6242,8 +6243,9 @@ impl App {
                 self.dispatch(command);
             }
         });
-        theme::bevel_frame(ui.painter(), menubar.response.rect, false);
-        egui::Panel::top("toolbar").show(ui, |ui| {
+        chrome::frame(ui, menubar.response.rect, false);
+        chrome::elevation(ui, menubar.response.rect);
+        let toolbar = egui::Panel::top("toolbar").show(ui, |ui| {
             let options = self.view_options;
             let clicked = ui_kit::toolbar(
                 ui,
@@ -6297,6 +6299,8 @@ impl App {
                 None => {}
             }
         });
+        chrome::frame(ui, toolbar.response.rect, false);
+        chrome::elevation(ui, toolbar.response.rect);
         let (status_entries, status_selected, status_focused) = if self.archive.is_some() {
             (
                 self.entries
@@ -6468,6 +6472,9 @@ impl App {
                                 locale,
                                 options: &self.view_options,
                                 tools,
+                                bookmarks: &self.bookmarks,
+                                favorites: &self.favorites,
+                                history: &self.folder_history,
                             },
                         );
                         panel::show(
@@ -6480,6 +6487,9 @@ impl App {
                                 locale,
                                 options: &self.view_options,
                                 tools,
+                                bookmarks: &self.bookmarks,
+                                favorites: &self.favorites,
+                                history: &self.folder_history,
                             },
                         );
                     });
@@ -6497,6 +6507,9 @@ impl App {
                                 locale,
                                 options: &self.view_options,
                                 tools,
+                                bookmarks: &self.bookmarks,
+                                favorites: &self.favorites,
+                                history: &self.folder_history,
                             },
                         );
                     });

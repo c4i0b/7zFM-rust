@@ -28,6 +28,9 @@ pub struct PanelView<'a> {
     pub locale: Locale,
     pub options: &'a ViewOptions,
     pub tools: ToolAvailability,
+    pub bookmarks: &'a [Option<String>],
+    pub favorites: &'a [String],
+    pub history: &'a [String],
 }
 
 pub enum PanelListing {
@@ -230,7 +233,7 @@ pub fn show(
 ) {
     let locale = view.locale;
     let options = view.options;
-    ui.scope_builder(
+    let panel_response = ui.scope_builder(
         egui::UiBuilder::new().scope_id(egui::Id::unique(format!("panel-{index}"))),
         |ui| {
             let frame = if focused {
@@ -241,7 +244,7 @@ pub fn show(
             frame.show(ui, |ui| {
                 ui.set_min_height(ui.available_height());
                 ui.add_space(4.0);
-                ui.monospace(&panel.path);
+                crate::chrome::breadcrumb(ui, &panel.path);
                 let address_id = ui.scope_id().with(egui::IdSalt::new(index));
                 let focus_address = panel.focus_address;
                 panel.focus_address = false;
@@ -263,13 +266,16 @@ pub fn show(
                                 }
                             },
                         );
-                        let go_clicked = ui.button(Str::Go.text(locale)).clicked();
+                        let go = ui.button(Str::Go.text(locale));
+                        crate::chrome::frame(ui, go.rect, false);
+                        let go_clicked = go.clicked();
                         let edit = ui.add(
                             egui::TextEdit::singleline(&mut panel.address_input)
                                 .id(address_id)
                                 .hint_text(Str::PathHint.text(locale))
                                 .desired_width(ui.available_width()),
                         );
+                        crate::chrome::frame(ui, edit.rect, true);
                         let enter_pressed = (edit.has_focus() || edit.lost_focus())
                             && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         if go_clicked || enter_pressed {
@@ -288,8 +294,16 @@ pub fn show(
                 ui.horizontal_top(|ui| {
                     if panel.archives.is_empty() {
                         let tree_width = (ui.available_width() * 0.35).max(80.0);
+                        let id = crate::theme::current(ui.ctx());
+                        let dark = ui.visuals().dark_mode;
                         ui.vertical(|ui| {
                             ui.set_width(tree_width);
+                            let area = ui.max_rect();
+                            ui.painter().rect_filled(
+                                area,
+                                0.0,
+                                crate::chrome::sidebar_fill(id, dark),
+                            );
                             show_tree(
                                 ui,
                                 panel,
@@ -298,8 +312,13 @@ pub fn show(
                                 TreeStyle {
                                     locale,
                                     show_hidden: options.show_hidden,
+                                    bookmarks: view.bookmarks,
+                                    favorites: view.favorites,
+                                    history: view.history,
                                 },
                             );
+                            crate::chrome::frame(ui, area, false);
+                            crate::chrome::sidebar_elevation(ui, area);
                         });
                         ui.separator();
                     }
@@ -374,10 +393,12 @@ pub fn show(
                                     - spacing * (columns.len() as f32 + 1.0))
                                     .max(ui.available_width() * 0.3)
                                     .max(60.0);
+                                let mut header_rects = Vec::new();
                                 if details {
                                     ui.horizontal(|ui| {
                                         let label = Str::ColumnName.text(locale);
                                         let response = ui_kit::column_header(ui, label, name_width);
+                                        header_rects.push(response.rect);
                                         if response.clicked() {
                                             commands.push(Command::FocusPanel { panel: index });
                                             if let Some(key) = Column::Name.sort_key() {
@@ -399,6 +420,7 @@ pub fn show(
                                         {
                                             let label = column.header().text(locale);
                                             let response = ui_kit::column_header(ui, label, *width);
+                                            header_rects.push(response.rect);
                                             if response.clicked() {
                                                 commands.push(Command::FocusPanel { panel: index });
                                                 if let Some(key) = column.sort_key() {
@@ -414,6 +436,9 @@ pub fn show(
                                             );
                                         }
                                     });
+                                    for rect in &header_rects {
+                                        crate::chrome::frame(ui, *rect, false);
+                                    }
                                     ui.separator();
                                 }
                                 for (row_index, entry) in rows.iter().enumerate() {
@@ -433,7 +458,7 @@ pub fn show(
                                     } else {
                                         ui.available_width()
                                     };
-                                    ui.horizontal(|ui| {
+                                    let row = ui.horizontal(|ui| {
                                         let response = show_row(
                                             ui,
                                             panel,
@@ -462,6 +487,37 @@ pub fn show(
                                         }
                                         response
                                     });
+                                    let row_rect = row.response.rect;
+                                    crate::chrome::row_separator(ui, row_rect);
+                                    if details {
+                                        for pair in header_rects.windows(2) {
+                                            crate::chrome::column_divider(
+                                                ui,
+                                                pair[0].max.x + 3.0,
+                                                row_rect.min.y,
+                                                row_rect.max.y,
+                                            );
+                                        }
+                                    }
+                                    if details
+                                        && panel.selection.selected.contains(&entry.name)
+                                        && !header_rects.is_empty()
+                                    {
+                                        let cells: Vec<String> = columns
+                                            .iter()
+                                            .map(|column| {
+                                                column_value(entry, *column, options.time_display)
+                                                    .to_string()
+                                            })
+                                            .collect();
+                                        crate::chrome::full_row_selection(
+                                            ui,
+                                            row_rect,
+                                            &header_rects,
+                                            &cells,
+                                            entry.is_dir,
+                                        );
+                                    }
                                 }
                             });
                         });
@@ -469,6 +525,7 @@ pub fn show(
             });
         },
     );
+    crate::chrome::frame(ui, panel_response.response.rect, false);
 }
 
 fn show_row(
@@ -767,9 +824,12 @@ fn show_context_menu(
 }
 
 #[derive(Clone, Copy)]
-struct TreeStyle {
+struct TreeStyle<'a> {
     locale: Locale,
     show_hidden: bool,
+    bookmarks: &'a [Option<String>],
+    favorites: &'a [String],
+    history: &'a [String],
 }
 
 fn show_tree(
@@ -777,7 +837,7 @@ fn show_tree(
     panel: &Panel,
     index: usize,
     commands: &mut Vec<Command>,
-    style: TreeStyle,
+    style: TreeStyle<'_>,
 ) {
     let Some(root) = ancestor_paths(&panel.path).into_iter().next() else {
         return;
@@ -786,7 +846,97 @@ fn show_tree(
         .id_salt(format!("panel-tree-{index}"))
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            let x0 = ui.max_rect().min.x;
+            let width = ui.max_rect().width().max(80.0);
+            crate::chrome::section(ui, Str::SidebarArchive.text(style.locale));
             show_tree_node(ui, panel, index, &root, 0, commands, style);
+            crate::chrome::section(ui, Str::SidebarBookmarks.text(style.locale));
+            let mut labels: Vec<&str> = style
+                .bookmarks
+                .iter()
+                .flatten()
+                .map(String::as_str)
+                .collect();
+            for favorite in style.favorites {
+                labels.push(favorite);
+            }
+            for label in labels.into_iter().take(4) {
+                crate::chrome::sidebar_row(
+                    ui,
+                    crate::chrome::SidebarRow {
+                        x0,
+                        width,
+                        depth: 0,
+                        label: label.to_owned(),
+                        icon: crate::chrome::Icon::Bookmark,
+                        expandable: false,
+                        expanded: false,
+                        selected: false,
+                    },
+                );
+            }
+            crate::chrome::section(ui, Str::SidebarFilesystem.text(style.locale));
+            for path in ancestor_paths(&panel.path).into_iter().rev().take(3) {
+                let kind = if path == "/" {
+                    crate::chrome::Icon::Drive
+                } else {
+                    crate::chrome::Icon::Folder
+                };
+                crate::chrome::sidebar_row(
+                    ui,
+                    crate::chrome::SidebarRow {
+                        x0,
+                        width,
+                        depth: 0,
+                        label: path,
+                        icon: kind,
+                        expandable: false,
+                        expanded: false,
+                        selected: false,
+                    },
+                );
+            }
+            crate::chrome::section(ui, Str::SidebarHistory.text(style.locale));
+            for path in style.history.iter().take(3) {
+                crate::chrome::sidebar_row(
+                    ui,
+                    crate::chrome::SidebarRow {
+                        x0,
+                        width,
+                        depth: 0,
+                        label: path.clone(),
+                        icon: crate::chrome::Icon::History,
+                        expandable: false,
+                        expanded: false,
+                        selected: false,
+                    },
+                );
+            }
+            crate::chrome::section(ui, Str::SidebarOpen.text(style.locale));
+            for (label, kind) in [
+                (
+                    Str::MenuOpenArchive.text(style.locale),
+                    crate::chrome::Icon::Open,
+                ),
+                (
+                    Str::MenuAddToArchive.text(style.locale),
+                    crate::chrome::Icon::Archive,
+                ),
+            ] {
+                crate::chrome::sidebar_row(
+                    ui,
+                    crate::chrome::SidebarRow {
+                        x0,
+                        width,
+                        depth: 0,
+                        label: label.to_owned(),
+                        icon: kind,
+                        expandable: false,
+                        expanded: false,
+                        selected: false,
+                    },
+                );
+            }
         });
 }
 
@@ -797,14 +947,22 @@ fn show_tree_node(
     path: &str,
     depth: usize,
     commands: &mut Vec<Command>,
-    style: TreeStyle,
+    style: TreeStyle<'_>,
 ) {
     let expanded = panel.tree.expanded.contains(path);
     let pending = panel.tree.pending.contains(path);
-    ui.horizontal(|ui| {
+    let mut toggle_rect = None;
+    let mut label_rect = None;
+    let row = ui.horizontal(|ui| {
         ui.add_space(depth as f32 * 10.0);
         if pending {
-            let response = ui.add_enabled(false, egui::Button::new("…").small().frame(false));
+            let response = ui.add_enabled(
+                false,
+                egui::Button::new("…")
+                    .small()
+                    .frame(false)
+                    .min_size(egui::vec2(11.0, 11.0)),
+            );
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::Role::Button,
@@ -814,10 +972,12 @@ fn show_tree_node(
             });
         } else {
             let response = ui.add(
-                egui::Button::new(if expanded { "-" } else { "+" })
+                egui::Button::new("")
                     .small()
-                    .frame(false),
+                    .frame(false)
+                    .min_size(egui::vec2(11.0, 11.0)),
             );
+            toggle_rect = Some(response.rect);
             let action = if expanded {
                 Str::Collapse.text(style.locale)
             } else {
@@ -836,6 +996,7 @@ fn show_tree_node(
         }
         let current = path == panel.path;
         let response = ui.selectable_label(current, tree_node_name(path));
+        label_rect = Some(response.rect);
         response.widget_info(|| {
             egui::WidgetInfo::selected(
                 egui::Role::Button,
@@ -854,6 +1015,20 @@ fn show_tree_node(
             }
         }
     });
+    if let Some(label_rect) = label_rect {
+        crate::chrome::tree_row(
+            ui,
+            crate::chrome::TreeRow {
+                row: row.response.rect,
+                label_rect,
+                toggle: toggle_rect,
+                label: tree_node_name(path),
+                current: path == panel.path,
+                depth,
+                expanded,
+            },
+        );
+    }
     if expanded && let Some(children) = panel.tree.loaded.get(path) {
         for child in children {
             if !style.show_hidden && is_hidden_name(&tree_node_name(child)) {

@@ -9756,3 +9756,181 @@ fn nonexistent_path_argument_keeps_the_error_banner() {
         app.entries.is_empty() && app.error.is_some()
     });
 }
+
+fn structural_shapes(app: &mut App, size: [f32; 2]) -> Vec<egui::epaint::ClippedShape> {
+    let ctx = egui::Context::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(size[0], size[1]),
+        )),
+        system_theme: Some(egui::Theme::Light),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| app.render(ui));
+    let shapes = std::mem::take(&mut output.shapes);
+    output.textures_delta.clear();
+    shapes
+}
+
+fn selected_panel_app() -> App {
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    app.panels[0].path = fake_path(&["root", "arc.7z", "bundle"]);
+    app.panels[0].address_input = app.panels[0].path.clone();
+    app.panels[0].entries = root_entries();
+    app.panels[0].listed_once = true;
+    app.panels[0]
+        .selection
+        .selected
+        .insert("alpha.txt".to_owned());
+    app
+}
+
+#[test]
+fn segoe_leads_the_theme_registry_and_the_view_theme_menu() {
+    assert_eq!(ThemeId::ALL[0], ThemeId::Segoe);
+    let mut harness = tall_harness(app());
+    harness.run();
+    open_theme_submenu(&mut harness);
+    let mut entries: Vec<(f32, String)> = ThemeId::ALL
+        .iter()
+        .map(|theme| {
+            let label = theme.label().text(Locale::En);
+            let rect = harness.root().get_by_label(label).rect();
+            (rect.min.y, label.to_owned())
+        })
+        .collect();
+    entries.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(
+        entries.first().map(|entry| entry.1.as_str()),
+        Some(ThemeId::Segoe.label().text(Locale::En))
+    );
+}
+
+#[test]
+fn only_the_approved_themes_raise_window_and_popup_shadows() {
+    for theme in ThemeId::ALL {
+        for variant in [egui::Theme::Light, egui::Theme::Dark] {
+            let visuals = theme::style(theme, variant).visuals;
+            let shadowless = matches!(
+                theme,
+                ThemeId::Classic | ThemeId::FlatMinimal | ThemeId::Compact | ThemeId::HighContrast
+            );
+            assert_eq!(
+                visuals.window_shadow,
+                if shadowless {
+                    egui::Shadow::NONE
+                } else {
+                    visuals.window_shadow
+                },
+                "{theme:?} {variant:?} window elevation"
+            );
+            assert_eq!(
+                visuals.popup_shadow,
+                if shadowless {
+                    egui::Shadow::NONE
+                } else {
+                    visuals.popup_shadow
+                },
+                "{theme:?} {variant:?} popup elevation"
+            );
+            if shadowless {
+                assert_eq!(visuals.window_shadow.blur, 0, "{theme:?}");
+                assert_eq!(visuals.popup_shadow.blur, 0, "{theme:?}");
+            } else {
+                assert!(visuals.window_shadow.blur > 0, "{theme:?}");
+                assert!(visuals.popup_shadow.blur > 0, "{theme:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn selected_rows_paint_full_width_bands_with_contrast_text() {
+    let shapes = structural_shapes(&mut selected_panel_app(), [900.0, 600.0]);
+    let fill = rgb(0x00, 0x5A, 0x9E);
+    let band = shapes.iter().any(|clipped| {
+        matches!(
+            &clipped.shape,
+            egui::Shape::Rect(shape)
+                if shape.fill == fill && shape.rect.width() > 300.0 && shape.rect.height() > 8.0
+        )
+    });
+    assert!(
+        band,
+        "the selected row must paint a band across every column"
+    );
+    let contrast = shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Text(shape) if shape.fallback_color == egui::Color32::WHITE)
+    });
+    assert!(
+        contrast,
+        "the band must re-render cell text in the contrast color"
+    );
+    let separator = shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == rgb(0xE6, 0xE6, 0xE6))
+    });
+    assert!(separator, "rows must carry per-theme separators");
+}
+
+#[test]
+fn structural_borders_wrap_the_menu_panel_and_status_cells() {
+    let mut app = selected_panel_app();
+    app.status = Some("done".to_owned());
+    let shapes = structural_shapes(&mut app, [900.0, 600.0]);
+    let line = rgb(0xCE, 0xCE, 0xCE);
+    let bordered = shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::LineSegment { stroke, .. } => stroke.color == line,
+        egui::Shape::Path(path) => path.stroke.color == egui::epaint::ColorMode::Solid(line),
+        egui::Shape::Rect(shape) => shape.stroke.color == line,
+        _ => false,
+    });
+    assert!(
+        bordered,
+        "non-bevel themes must paint their hairline borders"
+    );
+    let classic = structural_shapes(
+        &mut {
+            let mut app = selected_panel_app();
+            app.theme = ThemeId::Classic;
+            app
+        },
+        [900.0, 600.0],
+    );
+    assert!(
+        classic.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == theme::WHITE)
+        }),
+        "classic must keep its raised bevel seams"
+    );
+}
+
+#[test]
+fn the_navigation_sidebar_and_breadcrumb_render_in_the_panel() {
+    let mut harness = state_harness(selected_panel_app());
+    harness.run();
+    let root = harness.root();
+    for section in [
+        Str::SidebarArchive.text(Locale::En),
+        Str::SidebarBookmarks.text(Locale::En),
+        Str::SidebarFilesystem.text(Locale::En),
+        Str::SidebarHistory.text(Locale::En),
+        Str::SidebarOpen.text(Locale::En),
+    ] {
+        root.get_by_label(section);
+    }
+    let shapes = structural_shapes(&mut selected_panel_app(), [900.0, 600.0]);
+    let chip = shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Rect(shape) if shape.fill == rgb(0x00, 0x5A, 0x9E))
+    });
+    assert!(chip, "the in-archive segment must render as a filled chip");
+    let underline = shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::LineSegment { points, stroke }
+            if stroke.width >= 2.0 && stroke.color == rgb(0x00, 0x5A, 0x9E) && points[0].y == points[1].y)
+    });
+    assert!(
+        underline,
+        "the current breadcrumb segment must be underlined"
+    );
+}

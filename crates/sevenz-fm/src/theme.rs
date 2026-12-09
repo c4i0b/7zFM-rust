@@ -28,6 +28,7 @@ pub enum ThemeId {
 
 impl ThemeId {
     pub const ALL: [ThemeId; 10] = [
+        ThemeId::Segoe,
         ThemeId::Egui,
         ThemeId::Classic,
         ThemeId::Fluent,
@@ -35,7 +36,6 @@ impl ThemeId {
         ThemeId::Compact,
         ThemeId::Comfortable,
         ThemeId::AccentBlue,
-        ThemeId::Segoe,
         ThemeId::HighContrast,
         ThemeId::SoftNeutral,
     ];
@@ -295,6 +295,8 @@ fn compact_style(dark: bool) -> egui::Style {
     let mut style = base_style(dark);
     let v = &mut style.visuals;
     v.faint_bg_color = if dark { rgb(0x262626) } else { rgb(0xF7F7F7) };
+    v.window_shadow = egui::Shadow::NONE;
+    v.popup_shadow = egui::Shadow::NONE;
     v.selection.bg_fill = if dark { rgb(0x60A5FA) } else { rgb(0x2563EB) };
     v.selection.stroke = egui::Stroke::new(1.0, if dark { DARK } else { WHITE });
     for widget in [
@@ -596,6 +598,7 @@ pub fn apply(ctx: &egui::Context, id: ThemeId, mode: ThemeMode) {
         ctx.set_style_of(variant, style(id, variant));
     }
     ctx.set_theme(mode.preference());
+    set_current(ctx, id);
     set_bevels(ctx, id.bevels());
     if id.uses_segoe_font() {
         install_segoe_font(ctx);
@@ -604,6 +607,18 @@ pub fn apply(ctx: &egui::Context, id: ThemeId, mode: ThemeMode) {
 
 fn bevels_key() -> egui::Id {
     egui::Id::unique("sevenz-fm-classic-bevels")
+}
+
+fn current_key() -> egui::Id {
+    egui::Id::unique("sevenz-fm-current-theme")
+}
+
+pub fn set_current(ctx: &egui::Context, id: ThemeId) {
+    ctx.data_mut(|data| data.insert_temp(current_key(), id));
+}
+
+pub fn current(ctx: &egui::Context) -> ThemeId {
+    ctx.data(|data| data.get_temp(current_key()).unwrap_or_default())
 }
 
 pub fn set_bevels(ctx: &egui::Context, enabled: bool) {

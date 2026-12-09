@@ -476,6 +476,11 @@ define_strings! {
     ThemeSegoe => "Segoe typography",
     ThemeHighContrast => "High contrast",
     ThemeSoftNeutral => "Soft neutral",
+    SidebarArchive => "ARCHIVE",
+    SidebarBookmarks => "BOOKMARKS",
+    SidebarFilesystem => "FILESYSTEM",
+    SidebarHistory => "HISTORY",
+    SidebarOpen => "OPEN",
 }
 
 impl Str {
@@ -1044,6 +1049,11 @@ static PT_BR: [&str; Str::COUNT] = table(&[
     (Str::ThemeSegoe, "Tipografia Segoe"),
     (Str::ThemeHighContrast, "Alto contraste"),
     (Str::ThemeSoftNeutral, "Neutro suave"),
+    (Str::SidebarArchive, "ARQUIVO"),
+    (Str::SidebarBookmarks, "FAVORITOS"),
+    (Str::SidebarFilesystem, "SISTEMA DE ARQUIVOS"),
+    (Str::SidebarHistory, "HISTÓRICO"),
+    (Str::SidebarOpen, "ABRIR"),
 ]);
 
 static ES: [&str; Str::COUNT] = table(&[
@@ -1570,6 +1580,11 @@ static ES: [&str; Str::COUNT] = table(&[
     (Str::ThemeSegoe, "Tipografía Segoe"),
     (Str::ThemeHighContrast, "Alto contraste"),
     (Str::ThemeSoftNeutral, "Neutro suave"),
+    (Str::SidebarArchive, "ARCHIVO"),
+    (Str::SidebarBookmarks, "MARCADORES"),
+    (Str::SidebarFilesystem, "SISTEMA DE ARCHIVOS"),
+    (Str::SidebarHistory, "HISTORIAL"),
+    (Str::SidebarOpen, "ABRIR"),
 ]);
 
 static ZH_CN: [&str; Str::COUNT] = table(&[
@@ -1961,6 +1976,11 @@ static ZH_CN: [&str; Str::COUNT] = table(&[
     (Str::ThemeSegoe, "Segoe 字体"),
     (Str::ThemeHighContrast, "高对比度"),
     (Str::ThemeSoftNeutral, "柔和中性"),
+    (Str::SidebarArchive, "压缩包"),
+    (Str::SidebarBookmarks, "书签"),
+    (Str::SidebarFilesystem, "文件系统"),
+    (Str::SidebarHistory, "历史记录"),
+    (Str::SidebarOpen, "打开"),
 ]);
 
 static RU: [&str; Str::COUNT] = table(&[
@@ -2436,6 +2456,11 @@ static RU: [&str; Str::COUNT] = table(&[
     (Str::ThemeSegoe, "Шрифт Segoe"),
     (Str::ThemeHighContrast, "Высокий контраст"),
     (Str::ThemeSoftNeutral, "Мягкий нейтральный"),
+    (Str::SidebarArchive, "АРХИВ"),
+    (Str::SidebarBookmarks, "ЗАКЛАДКИ"),
+    (Str::SidebarFilesystem, "ФАЙЛОВАЯ СИСТЕМА"),
+    (Str::SidebarHistory, "ИСТОРИЯ"),
+    (Str::SidebarOpen, "ОТКРЫТЬ"),
 ]);
 
 static DE: [&str; Str::COUNT] = table(&[
@@ -2947,6 +2972,11 @@ static DE: [&str; Str::COUNT] = table(&[
     (Str::ThemeSegoe, "Segoe-Typografie"),
     (Str::ThemeHighContrast, "Hoher Kontrast"),
     (Str::ThemeSoftNeutral, "Sanft neutral"),
+    (Str::SidebarArchive, "ARCHIV"),
+    (Str::SidebarBookmarks, "LESZEICHEN"),
+    (Str::SidebarFilesystem, "DATEISYSTEM"),
+    (Str::SidebarHistory, "VERLAUF"),
+    (Str::SidebarOpen, "ÖFFNEN"),
 ]);
 
 static FR: [&str; Str::COUNT] = table(&[
@@ -3500,4 +3530,9 @@ static FR: [&str; Str::COUNT] = table(&[
     (Str::ThemeSegoe, "Typographie Segoe"),
     (Str::ThemeHighContrast, "Contraste élevé"),
     (Str::ThemeSoftNeutral, "Neutre doux"),
+    (Str::SidebarArchive, "ARCHIVES"),
+    (Str::SidebarBookmarks, "FAVORIS"),
+    (Str::SidebarFilesystem, "SYSTÈME DE FICHIERS"),
+    (Str::SidebarHistory, "HISTORIQUE"),
+    (Str::SidebarOpen, "OUVRIR"),
 ]);
