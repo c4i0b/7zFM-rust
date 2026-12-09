@@ -229,6 +229,7 @@ fn panel_extract_dialog_renders_upstream_options_and_dispatches_the_selection_pa
     wait_for(&mut harness, |app| {
         app.status.as_deref() == Some("extracting 1 items")
     });
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::Extract {
