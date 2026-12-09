@@ -1,8 +1,7 @@
 name: release
 
-# On-demand release, Linux first: build + gate + PUBLISHED release with
-# generated notes (tools/release-notes.sh) and verified assets
-# (tools/publish-release.sh).
+# On-demand release: build + gate + PUBLISHED release with generated notes
+# (tools/release-notes.sh) and verified assets (tools/publish-release.sh).
 #
 # MODULAR BY DESIGN: five jobs.
 #   build         — the expensive part on Linux: the full `just check` gate,
@@ -10,17 +9,16 @@ name: release
 #                   a run artifact. Never depends on GitHub release state.
 #   linux-smoke   — runs the downloaded Linux artifact with `--smoke` against
 #                   real 7zz, with a bounded timeout; gates the release.
-#   release       — cheap: turns the Linux artifact into a PUBLISHED release
-#                   and re-verifies the shipped bytes. `gh run rerun --failed`
-#                   then recovers in minutes WITHOUT rebuilding. Idempotent:
-#                   a rerun updates the single release in place.
 #   build-windows — the same binary on windows-latest with the Rust gate;
-#                   publishes the Windows binary as a second artifact. It is
-#                   a separate gate (T28) and does not gate the Linux release.
+#                   publishes the Windows binary as a second artifact.
 #   windows-smoke — runs the downloaded Windows artifact under wine in a
 #                   container with `--smoke` against the official 7z.exe.
-#                   It reports its own result; the Linux release does not
-#                   wait for it.
+#                   The headless smoke is the Windows acceptance floor; it
+#                   is not GUI-under-wine parity.
+#   release       — cheap: turns both verified artifacts into a PUBLISHED
+#                   release and re-verifies the shipped bytes. `gh run rerun
+#                   --failed` then recovers WITHOUT rebuilding. Idempotent:
+#                   a rerun updates the single release in place.
 
 on:
   workflow_dispatch:
@@ -262,8 +260,8 @@ jobs:
         run: bash tools/wine-smoke.sh "$RUNNER_TEMP/wine-smoke" "$RUNNER_TEMP/release-windows-smoke/$ASSET"
 
   release:
-    name: "publish release from the Linux artifacts"
-    needs: [build, linux-smoke]
+    name: "publish release from both verified artifacts"
+    needs: [build, linux-smoke, build-windows, windows-smoke]
     if: ${{ inputs.dry_run != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -273,6 +271,8 @@ jobs:
       TAG: ${{ needs.build.outputs.tag }}
       ASSET_LINUX: ${{ needs.build.outputs.asset }}
       ARTIFACT_LINUX: ${{ needs.build.outputs.artifact }}
+      ASSET_WINDOWS: ${{ needs.build-windows.outputs.asset }}
+      ARTIFACT_WINDOWS: release-windows-${{ needs.build-windows.outputs.tag }}
       RUSTC_VERSION: ${{ needs.build.outputs.rustc }}
     steps:
       - name: "checkout repo (publisher)"
@@ -291,17 +291,42 @@ jobs:
           name: ${{ env.ARTIFACT_LINUX }}
           path: ${{ runner.temp }}/release-linux
 
+      - name: "download the windows artifact"
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ env.ARTIFACT_WINDOWS }}
+          path: ${{ runner.temp }}/release-windows
+
+      - name: "require both assets and their digests"
+        env:
+          WINDOWS_TAG: ${{ needs.build-windows.outputs.tag }}
+        run: |
+          set -euo pipefail
+          LINUX="$RUNNER_TEMP/release-linux"
+          WINDOWS="$RUNNER_TEMP/release-windows"
+          [ "$TAG" = "$WINDOWS_TAG" ] \
+              || { echo "tag mismatch between build jobs" >&2; exit 1; }
+          [ -f "$LINUX/$ASSET_LINUX" ] \
+              || { echo "missing asset: $LINUX/$ASSET_LINUX" >&2; exit 1; }
+          [ -f "$WINDOWS/$ASSET_WINDOWS" ] \
+              || { echo "missing asset: $WINDOWS/$ASSET_WINDOWS" >&2; exit 1; }
+          SUM_L="$(awk -v name="$ASSET_LINUX" '$2 == name { print $1; exit }' "$LINUX/sha256.txt")"
+          SUM_W="$(awk -v name="$ASSET_WINDOWS" '$2 == name { print $1; exit }' "$WINDOWS/sha256.txt")"
+          [ -n "$SUM_L" ] || { echo "no digest for $ASSET_LINUX" >&2; exit 1; }
+          [ -n "$SUM_W" ] || { echo "no digest for $ASSET_WINDOWS" >&2; exit 1; }
+          echo "SUM_L=$SUM_L" >> "$GITHUB_ENV"
+          echo "SUM_W=$SUM_W" >> "$GITHUB_ENV"
+
       - name: "compose the release notes"
         env:
           IN_EXTRA_NOTES: ${{ inputs.extra_notes }}
         run: |
           set -euo pipefail
           LINUX="$RUNNER_TEMP/release-linux"
-          SUM_L="$(cut -d' ' -f1 "$LINUX/sha256.txt")"
           GITHUB_RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
           EXTRA_NOTES="$IN_EXTRA_NOTES" \
           bash tools/release-notes.sh \
-              "$TAG" "$SUM_L" "$ASSET_LINUX" \
+              "$TAG" "$SUM_L" "$ASSET_LINUX" "$SUM_W" "$ASSET_WINDOWS" \
               > "$LINUX/notes.md"
           cat "$LINUX/notes.md"
 
@@ -313,7 +338,9 @@ jobs:
         run: |
           set -euo pipefail
           LINUX="$RUNNER_TEMP/release-linux"
+          WINDOWS="$RUNNER_TEMP/release-windows"
           bash "$GITHUB_WORKSPACE/tools/publish-release.sh" \
               "$TAG" "7zFM-rust $TAG" \
               "$LINUX/notes.md" \
-              "$LINUX/$ASSET_LINUX"
+              "$LINUX/$ASSET_LINUX" \
+              "$WINDOWS/$ASSET_WINDOWS"

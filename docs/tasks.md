@@ -463,13 +463,13 @@ Status: done (Linux-first release published and verified; Windows second plan st
 
 Final pass: features.md verified against what actually ships (status labels honest), README feature list current and no screenshots committed, version bump, dispatch the on-demand release workflow, verify the published asset and notes.
 
-Landing note: the release job now waits only for `build` and `linux-smoke`; the Windows build and wine smoke jobs remain independent gates. The notes generator reads the 7zz version from the Containerfile ARG and the parity counts from docs/parity.md, and discloses the Windows gap while only one asset ships (commit 80c26ae). Version 0.2.0 gives a fresh tag because v0.1.0 is already published. Run 48173186739 published an asset built on the GitHub runner that required `GLIBC_2.43` and failed the in-box smoke on Debian trixie's `GLIBC_2.41`; commit 071e824 moved the Linux build into the pinned Containerfile image, and run 48175211747 (https://github.com/c4i0b/7zFM-rust/actions/runs/48175211747) republished it in place. The tag `v0.2.0` points at 071e824; https://github.com/c4i0b/7zFM-rust/releases/tag/v0.2.0 ships one asset, `7zfm-rust-v0.2.0-linux-x86-64`, SHA-256 `5265afbe67b3c534bc9d389caeb27a5b527f93ec4e5b202c85eb4134ddfb6eff`, verified by independent download and by the same digest in the installed distrobox binary. Both runs' Windows build jobs failed 31 UI tests and the wine smoke was skipped, so no Windows asset is claimed; T28 owns that second plan.
+Landing note: at T10 the release job waited only for `build` and `linux-smoke`; the Windows build and wine smoke jobs were independent gates. T38 changed that to gate publication on both smokes and publish both assets. The notes generator reads the 7zz version from the Containerfile ARG and the parity counts from docs/parity.md, and disclosed the Windows gap while only one asset shipped (commit 80c26ae). Version 0.2.0 gives a fresh tag because v0.1.0 is already published. Run 48173186739 published an asset built on the GitHub runner that required `GLIBC_2.43` and failed the in-box smoke on Debian trixie's `GLIBC_2.41`; commit 071e824 moved the Linux build into the pinned Containerfile image, and run 48175211747 (https://github.com/c4i0b/7zFM-rust/actions/runs/48175211747) republished it in place. The tag `v0.2.0` points at 071e824; https://github.com/c4i0b/7zFM-rust/releases/tag/v0.2.0 ships one asset, `7zfm-rust-v0.2.0-linux-x86-64`, SHA-256 `5265afbe67b3c534bc9d389caeb27a5b527f93ec4e5b202c85eb4134ddfb6eff`, verified by independent download and by the same digest in the installed distrobox binary. Both runs' Windows build jobs failed 31 UI tests and the wine smoke was skipped, so no Windows asset is claimed; T28 owns that second plan.
 
 DoD: release tag published with verified Linux asset and accurate notes, docs truthful, Windows gap documented instead of blocking; `just check` green, docs/version commit pushed.
 
 ## Post-pause parity tasks (DO NOT START until the owner resumes)
 
-Queued from the parity catalog after T12; T23–T32, T35 and T36 have landed, T33, T34, T37 and T38 stay parked until the owner schedules them. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
+Queued from the parity catalog after T12; T23–T38 have landed; T39 stays parked until the owner schedules it. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
 
 ### T23: View modes, toolbar toggles and column visibility (P1)
 
@@ -633,13 +633,15 @@ Landing note: docs-only, no code/CI/workflow change. `docs/development.md` gains
 
 ### T38: Publish the verified Windows asset (P2, after T30–T34/T37)
 
-Status: open. Blocks: none. Bookkeeping task recorded with T30; no implementation yet.
+Status: done (release job and pins landed; `just check` green; release dispatched and verified). Blocks: none. Follows T30–T34/T37.
 
 Evidence: T28 made `check (windows)` and `smoke-windows-wine` green on CI run 48297950150 (the T28 landing note records the same green pair at 48295143251, https://github.com/c4i0b/7zFM-rust/actions/runs/48295143251). `.github/workflows/release.yml:264-319` still passes only the Linux asset to the publisher, and `tools/test_release_workflow.py:18-25` pins that Linux-only call (`needs: [build, linux-smoke]`, no Windows artifact). A release dispatch now would clobber the verified v0.2.0 Linux asset without adding a Windows one.
 
 Scope: wire the verified Windows artifact into the release job so both assets, their SHA-256 digests and the release notes are published; keep Linux publishing idempotent (create-or-update with verification, never a blind overwrite); update the release-workflow pin to fail on a missing Windows asset or digest as it already does for Linux. Do not relax the wine smoke or claim GUI-under-wine parity (T9c decision).
 
 DoD: a release with both verified assets, the cited run URL, `just check` green, docs updated, one commit, pushed.
+
+Landing note: the workflow pin in `tools/test_release_workflow.py` was changed first (red on the Linux-only `needs`, notes call and publisher call), then `.github/workflows/release.yml` was wired green: the release job now needs `build`, `linux-smoke`, `build-windows` and `windows-smoke`, downloads both artifacts, requires both asset files and their named digest lines from each `sha256.txt`, rejects a tag mismatch between the build jobs, passes both assets and digests to `tools/release-notes.sh` and to the idempotent publisher. Actions stay SHA-pinned, permissions and concurrency unchanged, and the wine smoke is not relaxed. `tools/test_release_notes.py` and `tools/release-notes.sh` were also written red then green: two-asset notes say both assets ship with their headless smoke evidence, and neither the single- nor two-asset notes claim the stale T28 Windows-gate failure or that engine-command GUI call sites are absent. Documentation claims GUI-under-wine parity nowhere: the wine smoke remains the headless acceptance floor (T9c).
 
 ### T39: Directory-navigation parity and hidden-file toggle (P2, after T34–T38)
 
@@ -653,7 +655,7 @@ Scope: produce a per-item parity verdict for panel navigation and directory expa
 
 DoD: per-item parity verdict for navigation/expansion with upstream citations; hidden-toggle unit pin on the pure filter, Ctrl+H and View-menu dispatch pins, i18n strings in all seven tables, a default-hidden pin, and no change to visible entries; `just check` green (including `just parity`); one commit; docs/features.md, docs/gaps.md, docs/tasks.md and docs/roadmap.md updated; pushed.
 
-T30–T39 are recorded; T30, T34, T35 and T36 have landed. T37, T38 and T39 are P2 (T39 follows T34–T38). T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
+T30–T39 are recorded; T30, T34, T35, T36, T37 and T38 have landed. T39 is P2 and follows T34–T38. T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
 
 ## Done
 
@@ -691,6 +693,7 @@ T30–T39 are recorded; T30, T34, T35 and T36 have landed. T37, T38 and T39 are 
 - T20: tools-test invokes each shell test with its declared interpreter (bash for the wine smoke test, sh for the POSIX gate-freshness test; CI run 48151935143 evidence in its task block)
 - T21: panel archive flow tests assert platform-shaped paths derived from `PathBuf::join` (CI run 48151935143 Windows mismatch evidence in its task block)
 - T10: as-is release (Linux v0.2.0 asset published and smoke-verified in CI and in the 7zfm-rust distrobox; Windows asset deferred to T28)
+- T38: two-platform release (both assets and their digests published from the gated artifacts by the idempotent publisher; notes read live version/parity values and keep wine headless; see roadmap Done)
 - T23: view modes, toolbar toggles and column visibility (ten `gap → wired` rows with tagged kittest pins; see roadmap Done)
 - T24: keyboard navigation and selection bindings (seven rows wired/effect-pinned with tagged kittest and core pins; four unbindable keys stay decided gaps; see roadmap Done)
 - T35: Test-operation parity (panel selection/multi/focused/mounted-entry targets, upstream `IDS_SELECT_FILES` error and `IDS_PROGRESS_TESTING` title, no context-menu entry; `S-SELECT-FILES` wired, 236→237 applicable denominator; see roadmap Done)

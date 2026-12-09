@@ -113,10 +113,27 @@ class ReleaseNotes(unittest.TestCase):
                          extra=("b" * 64, "windows-asset.exe"))
         self.assertNotIn("Windows asset is not published", dual)
 
+    def test_single_asset_notes_do_not_claim_a_stale_windows_gate_failure(self):
+        out = run_notes("v0", "a" * 64, "linux-asset")
+        self.assertNotIn("T28", out)
+        self.assertNotIn("still failing", out)
+
+    def test_two_asset_notes_state_both_assets_are_verified(self):
+        dual = run_notes("v0", "a" * 64, "linux-asset",
+                         extra=("b" * 64, "windows-asset.exe"))
+        self.assertIn("Both assets ship", dual)
+        self.assertIn("--smoke", dual)
+        self.assertIn("wine", dual)
+        self.assertIn("not GUI parity", dual)
+        single = run_notes("v0", "a" * 64, "linux-asset")
+        self.assertNotIn("Both assets ship", single)
+
     def test_notes_state_the_as_is_limitations(self):
         out = run_notes("v0", "a" * 64, "asset")
         self.assertIn("wine", out)
-        self.assertIn("core-only", out)
+        self.assertNotIn("core-only APIs", out)
+        self.assertIn("GUI commands", out)
+        self.assertIn("core integration", out)
 
 
 if __name__ == "__main__":

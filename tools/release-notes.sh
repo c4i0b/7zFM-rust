@@ -75,12 +75,16 @@ The official engine is 7zz $engine, the version pinned in the Containerfile ARG.
 Measured on the catalog denominator of $(count applicable) applicable upstream items (ip7z/7zip, 7zz $engine): $(count effect-pinned) effect-pinned, $(count wired) wired, $(count intentional-diff) intentional differences and $(count gap) gaps. Wired is an upper bound, not a behavioral pass. The evidence and citations live in \`docs/parity.md\` and \`docs/gaps.md\`.
 
 - GUI startup and rendering under wine are out of scope: the headless \`--smoke\` is the Windows acceptance floor, not GUI parity.
-- Benchmark, delete/rename in archive, hashing and format info are core-only APIs; their GUI call sites are not part of this wave.
+- Benchmark, delete/rename in archive, hashing and format info are available as GUI commands; their real-7zz effects are pinned in the core integration suite.
 EOF
 
-if [ -z "$asset2" ]; then
+if [ -n "$asset2" ]; then
     cat <<EOF
-- Windows asset is not published in this release: the Windows UI test gate is still failing (tracked as T28). Only the verified Linux asset ships; a Windows asset is added only after its build and wine smoke pass.
+- Both assets ship: the Linux binary passed \`--smoke\` against real 7zz and the Windows binary passed \`--smoke\` under wine (headless only, not GUI parity).
+EOF
+else
+    cat <<EOF
+- Windows asset is not published in these notes: only the Linux asset was supplied. No Windows build or smoke result is claimed.
 EOF
 fi
 
