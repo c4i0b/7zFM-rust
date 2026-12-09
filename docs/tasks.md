@@ -837,3 +837,29 @@ Decisions already recorded, NOT reopened by G3: the tree pane + Go/Ancestor addr
 - G8: resize and layout-reflow parity — the panel list, Name column, address bar, status-bar cells, dual-panel split and every upstream-stretched dialog field now reflow with the window size, per `FM.cpp:1183-1229`, `Panel.cpp:607-653`, `ComboDialog.cpp:42-57`, `CopyDialog.cpp:38-53` and the dialog `.rc` field widths; 14 red-then-green kittest pins at two sizes per surface; see roadmap Done
 - G6: Add/Extract/Options field parity with cited Windows-only absences (commits a10928f, 85bbd1f, 8a2d701; see roadmap Done)
 - T40: two-asset release verified remotely — all five jobs green in run 48356226445, both assets and SHA-256 digests verified against the run artifacts and notes, Linux asset rebuilt from the dispatch commit (new digest) and recorded; G1–G3 golden-image comparison queued but not started
+
+### T45: Revert the Win32-classic palette; follow the system theme
+
+Status: open. Blocks: nothing; runs AFTER the golden-capture agent (G7) finishes, because reverting the palette mid-capture would invalidate the comparison. Priority P1.
+
+Owner decision (2026-12-09): consistency with the original 7zFM is about STRUCTURE and LAYOUT, not colors — the Win32-classic palette/bevel theme (T43) did not convince. Revert the classic override and make the app follow the system theme automatically (egui `Theme::Preference`: system light -> light, system dark -> dark), which is the automatic behavior the owner asked for.
+
+Scope: remove the classic palette/bevel override from theme.rs (keep the T43 red/green lesson: apply the style once per theme change, not per frame); remove the now-unused bevel helpers and their call sites; keep every functional change from T29-T39 and the T44 ui_kit intact; update kittest pins that asserted the classic palette. DoD: default render matches egui's system-following light/dark, all tests green without classic-palette assertions, no leftover bevel code, `just check` green (incl `just parity`), one commit, docs/features.md + roadmap.md + tasks.md updated, pushed.
+
+### T46: Ten UI prototypes for the owner to choose the final look
+
+Status: open. Blocks: T45 (prototypes are built on the reverted, system-following base). Priority P1. After the owner picks, the chosen direction becomes an implementation task.
+
+Produce ~10 rendered PROTOTYPE screenshots of the main window (with a real listing open) in `~/Desktop/screenshots/prototypes/`, numbered and named, all supporting dark mode (system-following), using kittest offscreen rendering — no commits of images. Variants to cover (all sharing the same layout/component structure from T44, differing only in style):
+1. egui default light (current default)
+2. egui default dark
+3. 7zFM-inspired light: upstream `#C0C0C0` face with bevels via painter strokes, navy accents (closest to original)
+4. Same as 3 with dark mode variant
+5. Flat/minimal light: white background, thin gray separators, no bevels
+6. Flat/minimal dark variant
+7. Compact density: smaller paddings/rows (light + dark pair counts as one variant)
+8. Comfortable density: larger paddings/rows
+9. Accent color variant: system-following light/dark with a single accent color for selection/toolbar (owner picks later)
+10. Segoe-UI-style typography variant (metric-compatible open font)
+DoD: ten numbered PNGs rendered from the real app harness (no mockups), each annotated with its variant name in the report; a summary table for the owner in the report; no repo image commits; `just check` green if any scaffolding lands (prefer a throwaway /tmp example); report with paths.
+
