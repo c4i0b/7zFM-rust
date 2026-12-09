@@ -44,6 +44,8 @@ target="${TARGET:-main}"
 if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
     echo "== updating release $tag ($repo) =="
     gh release upload "$tag" "${assets[@]}" --repo "$repo" --clobber
+    stale="$(gh release view "$tag" --repo "$repo" \
+        --json assets --jq '.assets[].name')"
     while IFS= read -r old; do
         [ -n "$old" ] || continue
         keep=false
@@ -53,8 +55,7 @@ if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
         [ "$keep" = true ] && continue
         echo "removing stale asset: $old"
         gh release delete-asset "$tag" "$old" --repo "$repo" --yes
-    done < <(gh release view "$tag" --repo "$repo" \
-        --json assets --jq '.assets[].name')
+    done <<< "$stale"
     gh release edit "$tag" --repo "$repo" --title "$title" \
         --notes-file "$notes" --draft=false --prerelease=false \
         --latest=true

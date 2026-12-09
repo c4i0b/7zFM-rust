@@ -17,7 +17,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - GUI: add dialog — the full switch form with options summary, validation (archive path, files, password match) and async add
 - GUI: command registry — named commands with a single `dispatch` path, widgets map to commands (kittest pins dispatch and effect)
 - core: streaming 7zz runner (`sevenz_stream` with line/cancel/finish) and the `t` command builder/runner foundation
-- release pipeline — on-demand workflow (`release.yml`), notes generator and idempotent publisher with post-publish verification
+- release pipeline — on-demand workflow (`release.yml`), notes generator and idempotent publisher with post-publish verification; the multi-asset create/update/verify flow is pinned by a fake-`gh` harness (both assets and each SHA-256, missing asset/digest or failed query/upload fails loud), and the stale-asset query no longer hides a `gh` failure in a process substitution
 - hardening 1: update modes — the four upstream 7zFM modes, switches derived from upstream `k_ActionSet_*`, real 7zz tests assert archive contents and no stray files
 - hardening 2: argument injection — `-spd` and `--` centralized in every command builder, real 7zz tests prove only intended entries are touched (`-aoa`, `@x.txt`, `*`, `a?b`, spaces, directory children)
 - archive path safety (R4) — every builder emits switches, `--`, then the archive and any user paths (add/extract carry `-spd`; list/test take no user paths); real-7zz 26.06 effect tests pin relative `-arc.7z`/`@arc.7z` archives, adversarial names, split volumes and the password/overwrite variants

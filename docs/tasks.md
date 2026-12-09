@@ -207,7 +207,7 @@ Closed by R7 with unit pins in `core::paths`: `mount_join` (`..` cannot escape t
 `crates/sevenz-fm-core/tests/list.rs` asserts `parse_slt(list_archive(sample.7z))` equals `parse_slt(sample.slt.txt)`, so the two committed fixtures can no longer drift silently. UI mount entries and the CRLF input are synthetic by design; keep them labeled as such.
 
 ### Tooling gap found by the T9 validator (owner: before T10)
-The multi-asset create/verify flow in `tools/publish-release.sh:40-88` has no automated pin. Closing it needs a fake-`gh` shell harness wired into `tools-test` — larger than a small correction, so the validator deliberately did not attempt it. Add before the final release is signed off.
+The multi-asset create/verify flow in `tools/publish-release.sh:40-88` had no automated pin. Closing it needs a fake-`gh` shell harness wired into `tools-test` — larger than a small correction, so the validator deliberately did not attempt it. Closed by T28: `tools/test_publish_release.py` drives a fake `gh` through create and update with both assets, checks each SHA-256, and fails loudly on a missing asset, a missing or wrong digest, a failed create/upload and a failed stale-asset query; the red case exposed the process-substitution query whose failure was swallowed, now a command substitution.
 
 ### Owner decision: tree pane extension vs strict parity (resolved by T11)
 
@@ -530,6 +530,8 @@ Status: open. Blocks: T10 (Linux release). Do not start before the owner resumes
 Scope: bundle T22 (Windows UI path-neutral assertions, CI run 48155913504; the assertion change landed separately), remote confirmation that `check (windows)` uploads the artifact and `smoke-windows-wine` prints `smoke ok: add, list, extract, test`, and the publisher multi-asset pin for `tools/publish-release.sh:40-88` with a fake-`gh` harness. Do not add wine GUI support: T9c decided it out of scope with the winit `RegisterDragDrop` evidence in docs/decisions.md.
 
 DoD: both platform gates pass with cited CI runs; the multi-asset create/verify flow has an automated pin that fails when either asset or digest is missing; docs updated; `just check` green per sub-item; one commit per sub-item; pushed.
+
+Landing note (publisher pin): `tools/test_publish_release.py` is discovered by the existing `tools-test` recipe and runs a Python fake `gh` from a temp PATH. It pins `tools/publish-release.sh:44-74` (create and update with both assets) and `:77-91` (draft state, asset count and each `sha256:<digest>`), plus the fail-loud cases for each asset digest and for gh failures. The red was a failed stale-asset query at the old `:56-57` process substitution: the loop read an empty list and the script still printed `release verified:`; the fix captures the query at `:47-48` and feeds the loop at `:58`, so a gh failure now fails the job. No dependency added.
 
 ### T29: drag-and-drop semantics and Wayland/XWayland (P1, after T24)
 
