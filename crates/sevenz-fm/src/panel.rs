@@ -1,7 +1,7 @@
 use eframe::egui;
 use sevenz_fm_core::{
-    Column, ColumnVisibility, Entry, FsEntry, PARENT_NAME, PanelTree, Selection, SortKey,
-    SortState, ancestor_paths, apply_sort, archive_entry_to_fs, child_path, format_time,
+    Column, ColumnVisibility, Entry, FsEntry, HashAlgorithm, PARENT_NAME, PanelTree, Selection,
+    SortKey, SortState, ancestor_paths, apply_sort, archive_entry_to_fs, child_path, format_time,
     parent_path, sorted_entries, tree_node_name, virtual_display,
 };
 use std::io;
@@ -455,6 +455,10 @@ fn show_context_menu(
             ui.separator();
             for (label, command) in [
                 (
+                    Str::MenuRename.text(locale),
+                    Command::OpenRename { panel: index },
+                ),
+                (
                     Str::MenuCopyTo.text(locale),
                     Command::RequestCopy { panel: index },
                 ),
@@ -466,13 +470,43 @@ fn show_context_menu(
                     Str::MenuDelete.text(locale),
                     Command::RequestDelete { panel: index },
                 ),
-                (
-                    Str::MenuProperties.text(locale),
-                    Command::ShowInfo { panel: index },
-                ),
+            ] {
+                if ui.button(label).clicked() {
+                    commands.push(command);
+                }
+            }
+            ui.separator();
+            if ui.button(Str::MenuProperties.text(locale)).clicked() {
+                commands.push(Command::ShowInfo { panel: index });
+            }
+            egui::menu::SubMenuButton::new(Str::MenuCrc.text(locale)).ui(ui, |ui| {
+                for (label, algorithm) in [
+                    (Str::MenuHashCrc32, HashAlgorithm::Crc32),
+                    (Str::MenuHashCrc64, HashAlgorithm::Crc64),
+                    (Str::MenuHashXxh64, HashAlgorithm::Xxh64),
+                    (Str::MenuHashMd5, HashAlgorithm::Md5),
+                    (Str::MenuHashSha1, HashAlgorithm::Sha1),
+                    (Str::MenuHashSha256, HashAlgorithm::Sha256),
+                    (Str::MenuHashSha384, HashAlgorithm::Sha384),
+                    (Str::MenuHashSha512, HashAlgorithm::Sha512),
+                    (Str::MenuHashSha3_256, HashAlgorithm::Sha3_256),
+                    (Str::MenuHashBlake2Sp, HashAlgorithm::Blake2Sp),
+                    (Str::MenuHashAll, HashAlgorithm::All),
+                ] {
+                    if ui.button(label.text(locale)).clicked() {
+                        commands.push(Command::RequestHash { algorithm });
+                    }
+                }
+            });
+            ui.separator();
+            for (label, command) in [
                 (
                     Str::CreateFolder.text(locale),
                     Command::OpenNewFolder { panel: index },
+                ),
+                (
+                    Str::MenuCreateFile.text(locale),
+                    Command::OpenCreateFile { panel: index },
                 ),
             ] {
                 if ui.button(label).clicked() {

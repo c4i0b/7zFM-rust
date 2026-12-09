@@ -4731,7 +4731,7 @@ fn context_menu_app() -> App {
 }
 
 #[test]
-fn right_clicking_a_panel_row_opens_the_upstream_file_entries_parity_ctx_open_inside_parity_ctx_copy_to_parity_ctx_move_to_parity_ctx_delete_parity_ctx_properties_parity_ctx_create_folder()
+fn right_clicking_a_panel_row_opens_the_upstream_file_entries_parity_ctx_open_inside_parity_ctx_copy_to_parity_ctx_move_to_parity_ctx_delete_parity_ctx_properties_parity_ctx_create_folder_parity_ctx_rename_parity_ctx_crc_parity_ctx_create_file()
  {
     let mut harness = state_harness(context_menu_app());
     harness.run();
@@ -4740,22 +4740,32 @@ fn right_clicking_a_panel_row_opens_the_upstream_file_entries_parity_ctx_open_in
     let labels = [
         "Open",
         "Open Inside",
+        "Rename",
         "Copy To…",
         "Move To…",
         "Delete",
         "Properties",
+        "CRC",
         "Create Folder",
+        "Create File",
     ];
     let before: Vec<usize> = labels
         .iter()
         .map(|label| harness.root().query_all_by_label(label).count())
         .collect();
     let absent = [
+        "Open Inside *",
+        "Open Inside #",
+        "Open Outside",
         "View",
-        "Rename",
-        "CRC-32",
+        "Edit",
         "Split file...",
-        "Create File",
+        "Combine files...",
+        "Comment...",
+        "Diff",
+        "Link...",
+        "Alternate streams",
+        "Exit",
         "Columns",
         "System",
         "Test",
@@ -4846,6 +4856,74 @@ fn context_menu_file_operations_dispatch_for_the_right_clicked_panel_parity_ctx_
 
         assert_eq!(harness.state().last_command(), Some(&expected), "{label}");
         assert_eq!(harness.state().focused_panel, 1, "{label}");
+    }
+}
+
+#[test]
+fn context_menu_rename_dispatches_for_the_right_clicked_panel_parity_ctx_rename() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
+    assert_eq!(harness.state().focused_panel, 0);
+
+    right_click_row(&mut harness, "gamma.txt");
+    click_context_entry(&harness, "Rename");
+    harness.run();
+
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenRename { panel: 1 })
+    );
+}
+
+#[test]
+fn context_menu_create_file_dispatches_for_the_right_clicked_panel_parity_ctx_create_file() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
+    assert_eq!(harness.state().focused_panel, 0);
+
+    right_click_row(&mut harness, "gamma.txt");
+    click_context_entry(&harness, "Create File");
+    harness.run();
+
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::OpenCreateFile { panel: 1 })
+    );
+}
+
+#[test]
+fn context_menu_crc_submenu_dispatches_every_upstream_algorithm_parity_ctx_crc() {
+    let mut harness = state_harness(archive_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
+    assert_eq!(harness.state().focused_panel, 0);
+
+    for (label, algorithm) in [
+        ("CRC-32", HashAlgorithm::Crc32),
+        ("CRC-64", HashAlgorithm::Crc64),
+        ("XXH64", HashAlgorithm::Xxh64),
+        ("MD5", HashAlgorithm::Md5),
+        ("SHA-1", HashAlgorithm::Sha1),
+        ("SHA-256", HashAlgorithm::Sha256),
+        ("SHA-384", HashAlgorithm::Sha384),
+        ("SHA-512", HashAlgorithm::Sha512),
+        ("SHA3-256", HashAlgorithm::Sha3_256),
+        ("BLAKE2sp", HashAlgorithm::Blake2Sp),
+        ("*", HashAlgorithm::All),
+    ] {
+        right_click_row(&mut harness, "gamma.txt");
+        click_context_entry(&harness, "CRC");
+        harness.run();
+        harness.run();
+        click_context_entry(&harness, label);
+        harness.run();
+        assert_eq!(
+            harness.state().last_command(),
+            Some(&Command::RequestHash { algorithm }),
+            "{label}"
+        );
     }
 }
 

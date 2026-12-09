@@ -469,7 +469,7 @@ DoD: release tag published with verified Linux asset and accurate notes, docs tr
 
 ## Post-pause parity tasks (DO NOT START until the owner resumes)
 
-Queued from the parity catalog after T12; T23–T30, T35 and T36 have landed, T31–T34, T37 and T38 stay parked until the owner schedules them. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
+Queued from the parity catalog after T12; T23–T31, T35 and T36 have landed, T32–T34, T37 and T38 stay parked until the owner schedules them. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
 
 ### T23: View modes, toolbar toggles and column visibility (P1)
 
@@ -559,11 +559,13 @@ Landing note: upstream's two style macros are `MY_MODAL_DIALOG_STYLE` (`DS_MODAL
 
 ### T31: Context menu completeness review (P2, after T28)
 
-Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+Status: done (three entries wired with tagged kittest pins; every remaining static entry has a cited decision; fifteen `CTX-*` rows added; see roadmap Done). Blocks: none. Landed after T30.
 
 Scope: revisit `CPP/7zip/UI/FileManager/PanelMenu.cpp:1083-1160`, `MyLoadMenu.cpp:588-739` and `resource.rc` against the T13 popup and implement any remaining statically enumerable entries whose commands already exist. Dynamic Shell and 7-Zip verbs stay explicit cited limitations; the column-header menu is T23's scope, already wired there.
 
 DoD: a per-entry decision with citation, a kittest dispatch pin for every implemented entry, no dead entries; docs updated; `just check` green; one commit.
+
+Landing note: the review enumerated all 22 static File-menu items (`resource.rc:37-78`) through the popup builder at `PanelMenu.cpp:1083-1160`/`:1140` and its `ExecuteFileCommand` dispatch at `MyLoadMenu.cpp:745-792`. T13's seven wired entries stayed unchanged; Rename (`resource.rc:45`, `MyLoadMenu.cpp:758`) now dispatches `OpenRename`, Create File (`resource.rc:73`, `MyLoadMenu.cpp:788`) dispatches `OpenCreateFile`, and the CRC submenu (`resource.rc:56-68`, `MyLoadMenu.cpp:763-774`) dispatches `RequestHash` for each of the eleven captions through T26's checksum pipeline — all for the right-clicked panel. Three kittest pins cover the popup, both direct dispatches and all eleven algorithm dispatches (`context_menu_rename_..._parity_ctx_rename`, `context_menu_create_file_..._parity_ctx_create_file`, `context_menu_crc_submenu_..._parity_ctx_crc`), and the updated render test asserts the offered set and the absence of every unimplemented upstream entry. Twelve remaining static entries are catalogued with cited gap/intentional-diff decisions in docs/gaps.md#t31-per-entry-context-menu-decisions; Exit is non-applicable because `MyLoadMenu.cpp:611` skips `IDCLOSE` when `programMenu=false`. Dynamic Shell verbs (`PanelMenu.cpp:688-746`, query at `:743`, call at `:944`), 7-Zip verbs (`PanelMenu.cpp:792-850`, query at `:824`, call at `:940`) and version-control verbs (`MyLoadMenu.cpp:572-577,700-731`) stay cited limitations; the column-header popup remains T23's `CTX-COLUMNS`. No new string key, dependency, blocking render work or engine effect test was added. Fifteen `CTX-*` catalog rows were added (fourteen applicable, one non-applicable) with no existing row moved; counts 240→254 applicable, 136→139 wired, 67 effect-pinned, 12→16 intentional-diff and 25→32 gaps.
 
 ### T32: Navigation-port review (P2, after T28)
 
