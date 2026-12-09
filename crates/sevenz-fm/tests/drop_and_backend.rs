@@ -28,6 +28,10 @@ fn state_harness(app: App) -> Harness<'static, App> {
         .build_ui_state(|ui, app: &mut App| app.render(ui), app)
 }
 
+fn derived_archive(parent: &str, name: &str) -> String {
+    Path::new(parent).join(name).to_string_lossy().into_owned()
+}
+
 fn drop_files(harness: &mut Harness<'static, App>, paths: &[&str]) {
     harness.input_mut().dropped_files = paths
         .iter()
@@ -74,7 +78,10 @@ fn dropped_plain_file_prefills_the_add_dialog_and_dispatches_an_add() {
         harness.state().add.paths,
         vec!["/fake/drop/todos_apps.txt".to_owned()]
     );
-    assert_eq!(harness.state().add.archive_path, "/fake/drop/todos_apps.7z");
+    assert_eq!(
+        harness.state().add.archive_path,
+        derived_archive("/fake/drop", "todos_apps.7z")
+    );
     assert!(harness.state().error.is_none());
     harness.root().get_by_label("Add to archive");
 
@@ -82,7 +89,10 @@ fn dropped_plain_file_prefills_the_add_dialog_and_dispatches_an_add() {
     harness.run();
     let recorded = seen.lock().unwrap();
     assert_eq!(recorded.len(), 1);
-    assert_eq!(recorded[0].archive, "/fake/drop/todos_apps.7z");
+    assert_eq!(
+        recorded[0].archive,
+        derived_archive("/fake/drop", "todos_apps.7z")
+    );
     assert_eq!(recorded[0].paths, vec!["/fake/drop/todos_apps.txt"]);
 }
 
@@ -91,20 +101,24 @@ fn dropped_archive_candidate_opens_the_add_dialog_instead_of_opening_the_archive
     let mut harness = state_harness(App::new(None));
     harness.run();
 
-    drop_files(&mut harness, &["/fake/drop/sample.7z"]);
+    let dropped = derived_archive("/fake/drop", "sample.7z");
+    drop_files(&mut harness, &[&dropped]);
 
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::OpenAddDialogForDropped {
-            paths: vec!["/fake/drop/sample.7z".to_owned()],
+            paths: vec![derived_archive("/fake/drop", "sample.7z")],
         })
     );
     assert!(harness.state().add.open);
     assert_eq!(
         harness.state().add.paths,
-        vec!["/fake/drop/sample.7z".to_owned()]
+        vec![derived_archive("/fake/drop", "sample.7z")]
     );
-    assert_eq!(harness.state().add.archive_path, "/fake/drop/sample.7z");
+    assert_eq!(
+        harness.state().add.archive_path,
+        derived_archive("/fake/drop", "sample.7z")
+    );
     assert!(harness.state().error.is_none());
     assert!(harness.state().entries.is_empty());
 }
@@ -126,7 +140,10 @@ fn dropping_several_files_derives_the_archive_name_from_their_parent_folder() {
         harness.state().add.paths,
         vec!["/fake/drop/a.txt".to_owned(), "/fake/drop/b.txt".to_owned()]
     );
-    assert_eq!(harness.state().add.archive_path, "/fake/drop/drop.7z");
+    assert_eq!(
+        harness.state().add.archive_path,
+        derived_archive("/fake/drop", "drop.7z")
+    );
 }
 
 #[test]
