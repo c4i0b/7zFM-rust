@@ -28,6 +28,7 @@ pub const ICON_COPY: &[u8] = include_bytes!("assets/copy2.rgba");
 pub const ICON_MOVE: &[u8] = include_bytes!("assets/move2.rgba");
 pub const ICON_DELETE: &[u8] = include_bytes!("assets/delete2.rgba");
 pub const ICON_INFO: &[u8] = include_bytes!("assets/info2.rgba");
+pub const APP_ICON: &[u8] = include_bytes!("assets/fm48.rgba");
 pub const CJK_FONT: &[u8] = include_bytes!("assets/droid-sans-fallback-cjk-subset.ttf");
 pub const HELP_URL: &str = "https://github.com/c4i0b/7zFM-rust#readme";
 const ICON_SIZE: [usize; 2] = [24, 24];
@@ -5819,5 +5820,25 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.render(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::APP_ICON;
+
+    #[test]
+    fn app_icon_from_upstream_fm_ico_is_48x48_rgba_with_alpha() {
+        assert!(!APP_ICON.is_empty());
+        assert_eq!(APP_ICON.len(), 48 * 48 * 4);
+        let (pixels, remainder) = APP_ICON.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        assert!(
+            pixels
+                .iter()
+                .any(|pixel| pixel[..3].iter().any(|channel| *channel != 0))
+        );
+        assert!(pixels.iter().any(|pixel| pixel[3] == 0));
+        assert!(pixels.iter().any(|pixel| pixel[3] == 255));
     }
 }

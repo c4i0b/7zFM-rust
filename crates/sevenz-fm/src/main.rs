@@ -1,5 +1,7 @@
 mod smoke;
 
+use std::sync::Arc;
+
 use eframe::egui;
 
 fn select_backend() {
@@ -23,8 +25,15 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     select_backend();
+    let icon = Arc::new(egui::IconData {
+        rgba: sevenz_fm::APP_ICON.to_vec(),
+        width: 48,
+        height: 48,
+    });
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([900.0, 600.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([900.0, 600.0])
+            .with_icon(icon),
         ..Default::default()
     };
     eframe::run_native(
