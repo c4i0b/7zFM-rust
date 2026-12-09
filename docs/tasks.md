@@ -719,6 +719,20 @@ Landing note: duplication measured before the move — 8 `label_reserve` call si
 
 Scope (for reference): extract the repeated GUI patterns into `crates/sevenz-fm/src/ui_kit.rs` (fn-based widgets, the egui idiom): `dialog_field_row` (label + stretchable field, from G8), `toolbar` builder (seven-button groups with show-text/large toggles), `status_bar_cell`/parts, `tree_panel` and `column_header` wrappers, prompt/confirm windows. No `Widget` trait unless sizing demands it. Do NOT change behavior or captions; i18n untouched; kittest pins keep passing with at most label-neutral adjustments. DoD: no duplicate layout code for these patterns, all existing tests pass, `just check` green, one commit, docs updated (features.md "componentization" note), pushed.
 
+### T47: Directory argument opens the panel browser (P0, released bug)
+
+Status: open. Priority P0. Blocks: T10-era behavior parity. Evidence: golden2 run (`~/Desktop/screenshots/golden2/report-list-nav.md`) — `7zfm-rust /home/caio/Desktop/todos_apps.txt`-style folder argument opens an EMPTY list because `open_archive` runs 7zz listing on a directory, which yields nothing. Upstream 7zFM opens the folder in its panel (`CPP/7zip/UI/FileManager/PanelFolderChange.cpp` `BindToPath`); our panel navigation (T4/T32) already supports folders — the CLI argument path just never uses it.
+
+Scope: in `main.rs`/`App::new`, when the argument is an existing directory and not an archive candidate, start the app in panel navigation at that folder (panel list shows the real contents); archive candidates keep the current open-archive behavior; nonexistent paths keep the current error. Kittest pins red→green for both modes; docs/features.md updated.
+
+DoD: folder argument shows the real folder listing in the focused panel; archive argument unchanged; `just check` green; one commit; pushed.
+
+### T48: File-list visual parity deltas (measured, P1 after T45/T23)
+
+Status: open. Priority P1. Evidence: golden2 measured values (`~/Desktop/screenshots/golden2/report-list-nav.md`): list background gray vs white (fixed by T45); row pitch 30px vs 17px; 9 reference columns vs our 7 (missing Attributes, CRC, Encrypted, Method, Block — derivable from `-slt` where present); date format nanoseconds vs minute precision; sizes raw vs grouped with folder aggregation; status bar flat vs three sunken 3D cells; font metrics.
+Scope: after T45 (theme) and building on G5 columns, fix row pitch/spacing, date format (minute precision), thousands-grouped sizes with folder aggregation, the remaining 2-4 derivable columns (Attributes/CRC/Encrypted/Method/Block from `-slt`), and the sunken 3-cell status bar styling. Pin each with kittest at two viewport sizes. Document non-derivable fields with citations.
+DoD: measured row pitch within ~±2px of reference, date/size formats match, columns complete or decided, kittest pins, `just check` green, one commit, docs updated, pushed.
+
 ### T40: Verify the two-asset release remotely (P1, after T39)
 
 Status: done (all five release jobs green in run 48356226445; both assets published and verified; see landing note). Blocks: none. Bookkeeping task: diagnose and fix the CI setup failure, then verify the release remotely; no new user-visible feature.
@@ -861,5 +875,5 @@ Produce ~10 rendered PROTOTYPE screenshots of the main window (with a real listi
 8. Comfortable density: larger paddings/rows
 9. Accent color variant: system-following light/dark with a single accent color for selection/toolbar (owner picks later)
 10. Segoe-UI-style typography variant (metric-compatible open font)
-DoD: ten numbered PNGs rendered from the real app harness (no mockups), each annotated with its variant name in the report; a summary table for the owner in the report; no repo image commits; `just check` green if any scaffolding lands (prefer a throwaway /tmp example); report with paths.
+DoD: ten numbered PNGs rendered from the real app harness (no mockups), each annotated with its variant name in the report — **each prototype must show the menu bar visible or open** (owner asked to evaluate menus in every prototype); a summary table for the owner in the report; no repo image commits; `just check` green if any scaffolding lands (prefer a throwaway /tmp example); report with paths.
 
