@@ -84,6 +84,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 1. T37: development workflow speed (P2, docs-only; no CI/build change)
 2. T38: publish the verified Windows asset (P2, after T30–T34/T37): the Windows gate and wine smoke are green; wire the verified artifact into the release job, then dispatch and verify both assets without disturbing the published Linux one
+3. T39: directory-navigation parity and hidden-file toggle (P2, after T34–T38): per-item upstream verdict for panel navigation and directory expansion; upstream 7zFM has no hidden-file toggle, so add hidden dotfiles/dot-directories as a deliberate extension (default hidden, Ctrl+H plus a View-menu entry, session-only) with the upstream absence cited
 
 ## Owner decisions revisited by T11
 

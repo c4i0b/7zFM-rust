@@ -621,13 +621,15 @@ Landing note: `Files:`/`Errors:` values are parsed from real 7zz 26.06 lines by 
 
 ### T37: Development workflow speed (P2, docs-only, no CI/build change)
 
-Status: open. Blocks: none. Recorded but not started; follows T29/T35/T36. This is about how we work, not the shipped build: CI and build stay exactly as they are.
+Status: done (docs-only; "Development workflow" section added to docs/development.md, `just check` green). Blocks: none. Follows T29/T35/T36. This is about how we work, not the shipped build: CI and build stay exactly as they are.
 
 Evidence from this session: worktrees used for "parallel" tasks always edit `docs/tasks.md`/`roadmap.md`/`gaps.md`, so every cherry-pick needed manual doc conflict resolution (T9c/T9d/T18/T20/T21/T19 integrations); cold target dirs in new worktrees cost minutes; agents re-ran the full gate multiple times per task; the orchestrator re-verified every commit.
 
 Scope: add a short "Development workflow" section in `docs/development.md` with enforceable rules — (1) use worktrees ONLY for tasks with genuinely disjoint file scopes (core-only, tooling-only) and expect doc-hunk resolution at cherry-pick; default to sequential main-tree work for GUI/doc tasks; (2) focused tests during iteration, ONE full `just check` immediately before commit — the freshness marker already prevents a duplicate hook run; (3) orchestrator verification is `git status`/`git log`/artifact greps, and re-runs the gate only when a report is suspicious, never by default; (4) fold small bookkeeping (new task blocks, decision notes) into the owning task's commit instead of separate docs commits; (5) keep the build/CI unchanged — no new recipes, no workflow edits, no cache tricks.
 
 DoD: `docs/development.md` and `docs/tasks.md` updated, no code/CI changes, `just check` green, one commit, pushed.
+
+Landing note: docs-only, no code/CI/workflow change. `docs/development.md` gains a short "Development workflow" section after "Development policy" with four enforceable rules: worktrees only for genuinely disjoint (core-only/tooling-only) scopes with doc-hunk conflict resolution expected at cherry-pick, sequential main-tree work otherwise; focused tests during iteration and one full `just check` immediately before commit (the freshness marker already prevents a duplicate hook run); orchestrator verification through `git status --short`/`git log --oneline`/artifact greps, re-running the gate only when a report is suspicious; and small bookkeeping folded into the owning task's commit. The section states the build and CI stay unchanged (no new recipes, cache tricks, workflow edits or action pin changes) and makes no unmeasured speed claims. The T39 bookkeeping block below was added in this commit at the owner's request.
 
 ### T38: Publish the verified Windows asset (P2, after T30–T34/T37)
 
@@ -639,7 +641,19 @@ Scope: wire the verified Windows artifact into the release job so both assets, t
 
 DoD: a release with both verified assets, the cited run URL, `just check` green, docs updated, one commit, pushed.
 
-T30–T38 are recorded; T35, T36 and T30 have landed. T37 and T38 are P2. T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
+### T39: Directory-navigation parity and hidden-file toggle (P2, after T34–T38)
+
+Status: open. Blocks: none. Recorded with T34; no implementation yet.
+
+Evidence: the owner asked (a) to review whether the directory-navigation panel, including how directories expand, is as-is with upstream 7zFM, and (b) to check whether upstream has a show/hide hidden-folders feature and its default. Read from the pinned clone at `d3296e39e1f1f92c7b41c0c3848e65640428d42d`: FileManager has no hidden-file toggle — `CPP/7zip/UI/FileManager/SettingsPage2.rc:17` offers only "Show system menu", and `git grep` for `FILE_ATTRIBUTE_HIDDEN`/`HIDDEN` in FileManager/Common finds no filtering (only the property label at `CPP/7zip/UI/Common/PropIDUtils.cpp:31`). Upstream inherits Windows Explorer's global hidden-file setting, so there is no dedicated 7zFM menu item, accelerator or 7zFM-owned default to match. This build's tree/panel navigation and lazy expansion come from T4b and T32 and still need a per-item verdict against `PanelFolderChange.cpp`, the FileManager tree-equivalent sources and `PanelKey.cpp`, with every difference cited.
+
+Proposed decision (the owner can veto later): add hidden-file display as a deliberate EXTENSION, not parity, because upstream 7zFM has no toggle of its own. Hidden dotfiles/dot-directories are NOT shown by default (matching the effective Windows Explorer / 7zFM default), a Ctrl+H shortcut and a View-menu entry toggle them, and the setting stays session-only unless a simple persisted setting already exists. Cite the upstream absence as the reason this is an extension, not a parity match.
+
+Scope: produce a per-item parity verdict for panel navigation and directory expansion with upstream citations; implement the hidden toggle through a pure filter seam with a unit pin, a Ctrl+H key binding and a View-menu entry with dispatch pins, and i18n strings in all seven locale tables. Keep default-hidden behavior, do not change which visible entries are listed today, add no dependencies and no source comments.
+
+DoD: per-item parity verdict for navigation/expansion with upstream citations; hidden-toggle unit pin on the pure filter, Ctrl+H and View-menu dispatch pins, i18n strings in all seven tables, a default-hidden pin, and no change to visible entries; `just check` green (including `just parity`); one commit; docs/features.md, docs/gaps.md, docs/tasks.md and docs/roadmap.md updated; pushed.
+
+T30–T39 are recorded; T30, T34, T35 and T36 have landed. T37, T38 and T39 are P2 (T39 follows T34–T38). T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
 
 ## Done
 

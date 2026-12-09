@@ -58,6 +58,15 @@ Two surfaces, one flow:
 - Warnings are fixed at root cause, dead code is deleted, nothing is commented out
 - Fixes outlive the incident: one definition per repeated constant, and match-driven edits fail loud when the pattern drifts
 
+## Development workflow
+
+Rules for how tasks are run and verified, not for the shipped build. Build and CI stay unchanged: no new recipes, cache tricks, workflow edits or action pin changes.
+
+- Worktrees only for tasks with genuinely disjoint file scopes (core-only, tooling-only). Default to sequential main-tree work for GUI and doc tasks: every task edits `docs/tasks.md`, `docs/roadmap.md` and `docs/gaps.md`, so a worktree cherry-pick needs manual conflict resolution on those hunks
+- Iterate with focused tests; run one full `just check` immediately before commit. The freshness marker already stops the pre-commit hook from repeating it on the same tree
+- Orchestrator verification is `git status --short`, `git log --oneline` and greps for the claimed artifacts. Re-run the gate only when a report is suspicious, never by default
+- Fold small bookkeeping (new task blocks, decision notes) into the owning task's commit instead of separate docs-only commits
+
 ## Runtime smoke
 
 `7zfm-rust --smoke` is headless: it makes a unique temp dir, adds a file to a real archive with 7zz, lists and extracts the entry, tests the archive, verifies the extracted bytes and prints `smoke ok: add, list, extract, test`. Any failure prints the error and exits non-zero; the argument does not affect normal GUI launches. The gate pins it with `cargo test --test smoke_cli`; `release.yml` runs the downloaded Linux artifact with a bounded timeout before publishing. The exact command inside the distrobox, running the same stripped binary and verified 7zz 26.06 that the GUI launch below uses, is:
