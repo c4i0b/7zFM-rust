@@ -1,4 +1,4 @@
-use sevenz_fm_core::{Column, FileOverwrite, Locale, OverwriteMode, SortKey};
+use sevenz_fm_core::{Column, FileOverwrite, Locale, OverwriteMode, SortKey, TimeDisplay};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
@@ -232,6 +232,9 @@ pub enum Command {
     SetViewOption {
         option: ViewOption,
         enabled: bool,
+    },
+    SetTimeDisplay {
+        level: TimeDisplay,
     },
     ShowMessages,
     CloseMessages,

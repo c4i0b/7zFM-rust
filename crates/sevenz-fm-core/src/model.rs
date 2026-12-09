@@ -345,7 +345,15 @@ fn set_selected(selection: &mut Selection, name: &str, select: bool) {
     }
 }
 
-pub fn format_modified(secs: u64) -> String {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TimeDisplay {
+    Day,
+    Minute,
+    #[default]
+    Second,
+}
+
+pub fn format_time(secs: u64, level: TimeDisplay) -> String {
     let days = (secs / 86400) as i64;
     let rem = secs % 86400;
     let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
@@ -361,7 +369,16 @@ pub fn format_modified(secs: u64) -> String {
     if month <= 2 {
         year += 1;
     }
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
+    let date = format!("{year:04}-{month:02}-{day:02}");
+    match level {
+        TimeDisplay::Day => date,
+        TimeDisplay::Minute => format!("{date} {hour:02}:{minute:02}"),
+        TimeDisplay::Second => format!("{date} {hour:02}:{minute:02}:{second:02}"),
+    }
+}
+
+pub fn format_modified(secs: u64) -> String {
+    format_time(secs, TimeDisplay::Second)
 }
 
 pub fn archive_entry_to_fs(entry: &Entry) -> FsEntry {
@@ -985,6 +1002,24 @@ mod tests {
         assert!(tree.failed.contains("/a"));
         assert!(!tree.pending.contains("/a"));
         assert!(!tree.expanded.contains("/a"));
+    }
+
+    #[test]
+    fn time_display_formats_upstream_levels_parity_m_view_time_parity_m_view_time_popup() {
+        let seconds = slt_timestamp("2026-12-08 10:56:26").expect("fixture timestamp");
+        assert_eq!(format_time(seconds, TimeDisplay::Day), "2026-12-08");
+        assert_eq!(
+            format_time(seconds, TimeDisplay::Minute),
+            "2026-12-08 10:56"
+        );
+        assert_eq!(
+            format_time(seconds, TimeDisplay::Second),
+            "2026-12-08 10:56:26"
+        );
+        assert_eq!(
+            format_modified(seconds),
+            format_time(seconds, TimeDisplay::Second)
+        );
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod command;
 mod panel;
@@ -18,7 +18,7 @@ pub use command::{Command, DialogKind, OptionsPage, ViewMode, ViewOption, WorkFo
 pub use panel::{FlatListerProvider, FsListerProvider, Panel};
 pub use sevenz_fm_core::{
     Column, ColumnVisibility, ConflictInfo, FileInfo, FileOverwrite, FsEntry, Locale, SortKey,
-    SortState, Str,
+    SortState, Str, TimeDisplay, format_time,
 };
 
 pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
@@ -164,6 +164,16 @@ pub type DialogsProvider = Arc<dyn Fn(DialogKind) -> Option<Vec<PathBuf>> + Send
 pub type ListerProvider =
     Arc<dyn Fn(String, Option<String>) -> io::Result<Vec<Entry>> + Send + Sync>;
 pub type HelpProvider = Arc<dyn Fn() -> io::Result<()> + Send + Sync>;
+pub type ClockProvider = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+fn real_clock() -> ClockProvider {
+    Arc::new(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs())
+            .unwrap_or_default()
+    })
+}
 
 fn real_help() -> HelpProvider {
     Arc::new(|| {
@@ -1134,6 +1144,7 @@ pub struct ViewOptions {
     pub show_standard_toolbar: bool,
     pub large_buttons: bool,
     pub show_buttons_text: bool,
+    pub time_display: TimeDisplay,
 }
 
 impl Default for ViewOptions {
@@ -1146,6 +1157,7 @@ impl Default for ViewOptions {
             show_standard_toolbar: true,
             large_buttons: false,
             show_buttons_text: true,
+            time_display: TimeDisplay::Second,
         }
     }
 }
@@ -1200,6 +1212,7 @@ pub struct App {
     pub flat_lister: FlatListerProvider,
     pub fs_ops: FsOpsProvider,
     pub help: HelpProvider,
+    pub clock: ClockProvider,
     pub mount: MountProvider,
     pub op_runner: OpRunnerProvider,
     dialog_rx: Option<mpsc::Receiver<(DialogKind, Option<Vec<PathBuf>>)>>,
@@ -1268,6 +1281,7 @@ impl App {
             flat_lister: panel::real_flat_fs_lister(),
             fs_ops: real_fs_ops(),
             help: real_help(),
+            clock: real_clock(),
             mount: real_mount(),
             op_runner: real_op_runner(),
             dialog_rx: None,
@@ -1516,6 +1530,10 @@ impl App {
                 ViewOption::LargeButtons => self.view_options.large_buttons = enabled,
                 ViewOption::ShowButtonsText => self.view_options.show_buttons_text = enabled,
             },
+            Command::SetTimeDisplay { level } => {
+                self.view_options.time_display = level;
+                self.error = None;
+            }
             Command::ShowMessages => self.messages_open = true,
             Command::CloseMessages => self.messages_open = false,
             Command::MovePanelFocus {
@@ -2572,6 +2590,7 @@ impl App {
         };
         let error_caption = match &op {
             FsOp::CreateFile { .. } => Some(Str::ErrorCreatingFile),
+            FsOp::Rename { .. } => Some(Str::ErrorRenaming),
             _ => None,
         };
         let ops = self.fs_ops.clone();
@@ -4001,6 +4020,8 @@ impl App {
         let mut dots = self.view_options.show_dots;
         let mut grid = self.view_options.show_grid;
         let mut single_click = self.view_options.single_click;
+        let mut time_display = self.view_options.time_display;
+        let now = (self.clock)();
         let mut language = None;
         let mode = self.work_folder.mode;
         let current_page = self.options.page;
@@ -4055,6 +4076,18 @@ impl App {
                         ui.checkbox(&mut dots, Str::ShowDotsLabel.text(locale));
                         ui.checkbox(&mut grid, Str::ShowGridLabel.text(locale));
                         ui.checkbox(&mut single_click, Str::SingleClickLabel.text(locale));
+                        ui.label(Str::MenuViewTime.text(locale));
+                        for candidate in
+                            [TimeDisplay::Day, TimeDisplay::Minute, TimeDisplay::Second]
+                        {
+                            let caption = format_time(now, candidate);
+                            if ui
+                                .add(egui::RadioButton::new(time_display == candidate, caption))
+                                .clicked()
+                            {
+                                time_display = candidate;
+                            }
+                        }
                     }
                     OptionsPage::Language => {
                         ui.label(Str::LanguageFieldLabel.text(locale));
@@ -4100,6 +4133,11 @@ impl App {
             self.dispatch(Command::SetViewOption {
                 option: ViewOption::SingleClick,
                 enabled: single_click,
+            });
+        }
+        if time_display != self.view_options.time_display {
+            self.dispatch(Command::SetTimeDisplay {
+                level: time_display,
             });
         }
         if let Some(locale) = language {

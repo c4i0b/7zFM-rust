@@ -157,7 +157,9 @@ define_strings! {
     SelectMaskLabel => "Mask:",
     RenameLabel => "New name:",
     RenameTitle => "Rename",
+    ErrorRenaming => "Error Renaming File or Folder",
     FoldersHistoryTitle => "Folders History",
+    MenuViewTime => "Time",
     AboutTitle => "About 7-Zip",
     AboutVersion => "7-Zip 26.06",
     AboutDate => "2026-11-06",
@@ -443,7 +445,9 @@ static PT_BR: [&str; Str::COUNT] = table(&[
     (Str::SelectMaskLabel, "Máscara:"),
     (Str::RenameLabel, "Novo nome:"),
     (Str::RenameTitle, "Renomear"),
+    (Str::ErrorRenaming, "Erro ao renomear arquivo ou pasta"),
     (Str::FoldersHistoryTitle, "Histórico de pastas"),
+    (Str::MenuViewTime, "Hora"),
     (Str::RenamedStatus, "renomeado"),
     (Str::RenameTargetExists, "o destino já existe"),
     (
@@ -821,7 +825,12 @@ static ES: [&str; Str::COUNT] = table(&[
     (Str::SelectMaskLabel, "Máscara:"),
     (Str::RenameLabel, "Nuevo nombre:"),
     (Str::RenameTitle, "Renombrar"),
+    (
+        Str::ErrorRenaming,
+        "Error al cambiar el nombre del archivo o la carpeta",
+    ),
     (Str::FoldersHistoryTitle, "Historial de carpetas"),
+    (Str::MenuViewTime, "Hora"),
     (Str::RenamedStatus, "renombrado"),
     (Str::RenameTargetExists, "el destino ya existe"),
     (
@@ -1193,7 +1202,9 @@ static ZH_CN: [&str; Str::COUNT] = table(&[
     (Str::SelectMaskLabel, "掩码:"),
     (Str::RenameLabel, "新名称:"),
     (Str::RenameTitle, "重命名"),
+    (Str::ErrorRenaming, "重命名文件或文件夹时出错"),
     (Str::FoldersHistoryTitle, "文件夹历史"),
+    (Str::MenuViewTime, "时间"),
     (Str::RenamedStatus, "已重命名"),
     (Str::RenameTargetExists, "目标已存在"),
     (Str::RenameInsideArchive, "不支持在存档内重命名"),
@@ -1481,7 +1492,9 @@ static RU: [&str; Str::COUNT] = table(&[
     (Str::SelectMaskLabel, "Маска:"),
     (Str::RenameLabel, "Новое имя:"),
     (Str::RenameTitle, "Переименовать"),
+    (Str::ErrorRenaming, "Ошибка переименования файла или папки"),
     (Str::FoldersHistoryTitle, "История папок"),
+    (Str::MenuViewTime, "Время"),
     (Str::RenamedStatus, "переименовано"),
     (Str::RenameTargetExists, "цель уже существует"),
     (
@@ -1823,7 +1836,12 @@ static DE: [&str; Str::COUNT] = table(&[
     (Str::SelectMaskLabel, "Maske:"),
     (Str::RenameLabel, "Neuer Name:"),
     (Str::RenameTitle, "Umbenennen"),
+    (
+        Str::ErrorRenaming,
+        "Fehler beim Umbenennen der Datei oder des Ordners",
+    ),
     (Str::FoldersHistoryTitle, "Ordnerverlauf"),
+    (Str::MenuViewTime, "Zeit"),
     (Str::RenamedStatus, "umbenannt"),
     (Str::RenameTargetExists, "Ziel existiert bereits"),
     (
@@ -2186,7 +2204,12 @@ static FR: [&str; Str::COUNT] = table(&[
     (Str::SelectMaskLabel, "Masque :"),
     (Str::RenameLabel, "Nouveau nom:"),
     (Str::RenameTitle, "Renommer"),
+    (
+        Str::ErrorRenaming,
+        "Erreur lors du renommage du fichier ou du dossier",
+    ),
     (Str::FoldersHistoryTitle, "Historique des dossiers"),
+    (Str::MenuViewTime, "Heure"),
     (Str::RenamedStatus, "renommé"),
     (Str::RenameTargetExists, "la cible existe déjà"),
     (

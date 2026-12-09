@@ -61,6 +61,16 @@ fn is_intentionally_identical(locale: Locale, key: Str) -> bool {
 }
 
 #[test]
+fn upstream_string_rows_use_exact_english_captions_parity_s_error_renaming_parity_s_folders_history()
+ {
+    assert_eq!(
+        Str::ErrorRenaming.text(Locale::En),
+        "Error Renaming File or Folder"
+    );
+    assert_eq!(Str::FoldersHistoryTitle.text(Locale::En), "Folders History");
+}
+
+#[test]
 fn formatting_replaces_every_placeholder() {
     let value = Str::ObjectsSelected.fmt(Locale::En, &[("{n}", "3")]);
     assert_eq!(value, "3 object(s) selected");

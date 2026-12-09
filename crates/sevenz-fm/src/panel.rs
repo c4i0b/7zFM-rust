@@ -1,7 +1,7 @@
 use eframe::egui;
 use sevenz_fm_core::{
     Column, ColumnVisibility, Entry, FsEntry, PARENT_NAME, PanelTree, Selection, SortKey,
-    SortState, ancestor_paths, apply_sort, archive_entry_to_fs, child_path, format_modified,
+    SortState, ancestor_paths, apply_sort, archive_entry_to_fs, child_path, format_time,
     parent_path, sorted_entries, tree_node_name, virtual_display,
 };
 use std::io;
@@ -302,7 +302,9 @@ pub fn show(
                                                 ui.label(
                                                     entry
                                                         .modified
-                                                        .map(format_modified)
+                                                        .map(|secs| {
+                                                            format_time(secs, options.time_display)
+                                                        })
                                                         .unwrap_or_default(),
                                                 );
                                             }

@@ -2,7 +2,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{
     App, Column, Command, DialogKind, FileOverwrite, FsEntry, FsOp, HELP_URL, Locale, Op,
-    OpOutcome, OptionsPage, SortKey, Str, TestTarget, ViewMode, ViewOption, WorkFolderMode,
+    OpOutcome, OptionsPage, SortKey, Str, TestTarget, TimeDisplay, ViewMode, ViewOption,
+    WorkFolderMode, format_time,
 };
 use sevenz_fm_core::OverwriteMode;
 use std::io;
@@ -4865,7 +4866,7 @@ fn view_menu_refresh_and_ctrl_r_restart_the_panel_listing_parity_m_view_refresh(
 }
 
 #[test]
-fn folder_history_remembers_navigation_and_opens_a_visited_folder_parity_m_folders_history_parity_k_f12()
+fn folder_history_remembers_navigation_and_opens_a_visited_folder_parity_m_folders_history_parity_k_f12_parity_a_vk_f12()
  {
     let mut harness = state_harness(panel_app());
     harness.run();
@@ -4911,6 +4912,58 @@ fn folder_history_remembers_navigation_and_opens_a_visited_folder_parity_m_folde
             path: "/fake/root".to_owned()
         })
     );
+}
+
+#[test]
+fn folder_history_window_uses_the_upstream_caption_parity_s_folders_history() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenFoldersHistory);
+    harness.run();
+    harness.root().get_by_label("Folders History");
+    harness.state_mut().dispatch(Command::SetLocale {
+        locale: Locale::PtBr,
+    });
+    harness.run();
+    harness
+        .root()
+        .get_by_label(Str::FoldersHistoryTitle.text(Locale::PtBr));
+}
+
+#[test]
+fn rename_failure_shows_the_upstream_error_caption_parity_s_error_renaming() {
+    let mut app = panel_app();
+    app.fs_ops = Arc::new(|op, _control| match op {
+        FsOp::Rename { path, .. } => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("denied for {path}"),
+        )),
+        _ => Ok(OpOutcome::Completed),
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::F2);
+    harness.state_mut().rename.input = "renamed.txt".to_owned();
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| app.error.is_some());
+    let error = harness.state().error.as_deref().unwrap_or_default();
+    assert!(
+        error.starts_with("Error Renaming File or Folder"),
+        "unexpected error: {error}"
+    );
+    assert!(error.contains("denied for /fake/root/alpha.txt"));
+    harness
+        .root()
+        .get_by_label_contains("Error Renaming File or Folder");
 }
 
 #[test]
@@ -5569,6 +5622,81 @@ fn options_folders_page_switches_pages_and_persists_the_working_folder_parity_d_
         requests.lock().unwrap().last().cloned(),
         Some(Some("/tmp/fm-work".to_owned()))
     );
+}
+
+#[test]
+fn options_folders_page_offers_the_session_temp_folder_setting_parity_m_temp_dir() {
+    let mut harness = cjk_harness(panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    let root = harness.root();
+    root.get_by_label("Working folder");
+    root.get_by_label("System temp folder");
+    root.get_by_label("Current");
+    root.get_by_label("Specified:");
+    harness.root().get_by_label("System temp folder").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetWorkFolderMode {
+            mode: WorkFolderMode::SystemTemp
+        })
+    );
+    assert_eq!(harness.state().work_folder.mode, WorkFolderMode::SystemTemp);
+}
+
+#[test]
+fn options_settings_page_time_levels_change_panel_timestamps_parity_m_view_time_parity_m_view_time_popup()
+ {
+    const NOW: u64 = 1_767_000_000;
+    let mut app = default_panel_app();
+    app.clock = Arc::new(|| NOW);
+    let mut harness = cjk_harness(app);
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    harness.state_mut().panels[0].entries = vec![FsEntry {
+        name: "alpha.txt".to_owned(),
+        is_dir: false,
+        size: Some(1),
+        modified: Some(NOW),
+    }];
+    harness.run();
+    let day = format_time(NOW, TimeDisplay::Day);
+    let minute = format_time(NOW, TimeDisplay::Minute);
+    let second = format_time(NOW, TimeDisplay::Second);
+    harness.root().get_by_label(&second);
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    harness.root().get_by_label("Settings").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectOptionsPage {
+            page: OptionsPage::Settings
+        })
+    );
+    let root = harness.root();
+    root.get_by_label("Time");
+    root.get_by_label(&day);
+    root.get_by_label(&minute);
+    assert!(root.query_all_by_label(&second).count() >= 2);
+    root.query_all_by_label(&day)
+        .last()
+        .expect("day radio")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetTimeDisplay {
+            level: TimeDisplay::Day
+        })
+    );
+    assert_eq!(harness.state().view_options.time_display, TimeDisplay::Day);
+    harness.root().get_by_label("Close").click();
+    harness.run();
+    harness.root().get_by_label(&day);
+    assert!(harness.root().query_by_label(&second).is_none());
 }
 
 #[test]
