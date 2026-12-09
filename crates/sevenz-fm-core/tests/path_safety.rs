@@ -97,6 +97,20 @@ fn extract_does_not_treat_dash_prefixed_entry_as_option() {
     assert_eq!(extracted_names(&out), vec!["-aoa".to_owned()]);
 }
 
+#[cfg(windows)]
+#[test]
+fn wildcard_entry_names_cannot_be_materialized_on_windows() {
+    let root = tmp("wild-windows");
+    for name in ["*", "a?b"] {
+        let error = fs::write(root.join(name), "X").expect_err("invalid Windows file name");
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::InvalidFilename,
+            "{name}: {error}"
+        );
+    }
+}
+
 #[test]
 fn extract_does_not_treat_at_prefixed_entry_as_listfile() {
     let root = tmp("at");
@@ -110,6 +124,7 @@ fn extract_does_not_treat_at_prefixed_entry_as_listfile() {
     assert_eq!(extracted_names(&out), vec!["@list.txt".to_owned()]);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn extract_does_not_expand_wildcards() {
     let root = tmp("wild");
@@ -124,6 +139,7 @@ fn extract_does_not_expand_wildcards() {
     assert_eq!(extracted_names(&out), vec!["*".to_owned()]);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn extract_does_not_treat_wildcard_metacharacters_as_patterns() {
     let root = tmp("qmark");
@@ -181,7 +197,11 @@ fn a_relative_at_named_archive_survives_add_list_extract_and_test() {
 fn adversarial_entry_names_extract_from_a_relative_dash_named_archive() {
     let root = tmp("relative-adversarial");
     let _cwd = cwd::in_temp_cwd(&root);
-    let names = ["-aoa", "@list.txt", "*", "a?b"];
+    let names: &[&str] = if cfg!(windows) {
+        &["-aoa", "@list.txt"]
+    } else {
+        &["-aoa", "@list.txt", "*", "a?b"]
+    };
     for name in names {
         write(&Path::new("src").join(name), &format!("CONTENT-{name}\n"));
     }
