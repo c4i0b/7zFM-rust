@@ -722,6 +722,36 @@ Scope: turn every divergence confirmed by G2 into a task block in docs/tasks.md 
 
 DoD: the queue is updated and ready for owner review, `just check` is green when docs change, one commit, and no golden image in git.
 
+### G4: cheap shell-parity fixes (menu order, toolbar, status bar)
+
+Status: done (commit 8d58305, `just check` green including `just parity`; see roadmap Done). Priority P1. Severity M.
+- Menu order: upstream File, Edit, View, Favorites, **Tools, Help** (`resource.rc:33-150`, Tools :141, Help :150); ours swaps Tools/Help. Swap and pin with kittest.
+- Toolbar: upstream has exactly seven bitmap buttons with text below (Add, Extract, Test, Copy, Move, Delete, Info — `App.cpp:144-197`, `resource.rc:170-183`); ours adds Open + New archive and inline labels. Remove the two extra buttons (File menu already exposes those commands), keep upstream seven in order, pin button set/labels/metrics. Keep the i18n captions.
+- Status bar: upstream `0 / 3 object(s) selected` plus size/date cells (`resource.rc:192`, `Panel.cpp:578-583,638`); ours lacks totals. Add the derived totals from selected entries with a kittest pin; no fake values.
+DoD: upstream citations, kittest pins, `just check` green (incl `just parity`), one commit, docs/tasks/roadmap updated, pushed.
+
+### G5: panel columns parity
+
+Status: open. Priority P1. Severity H.
+Upstream default columns: Name, Size, Modified, Created, Comment, Folders, Files (`PanelItems.cpp:270-321`, `Common/PropIDUtils.cpp`). Ours shows three. Implement the derivable ones from `Entry`/`-slt` metadata and core filesystem info; for columns 7zz 26.06 cannot express (Created on all entries, Comment, Folders/Files counts per directory), either derive from real filesystem state where the panel is a real folder or record an explicit cited decision — never fabricate. Keep CTX-COLUMNS visibility (T23) intact.
+DoD: per-column decision with citation, unit/kittest pins, `just check` green, one commit, docs/gaps/features/tasks updated, pushed.
+
+### G6: dialog field parity (Add, Extract, Options)
+
+Status: open. Priority P1. Severity H.
+- Add: upstream `CompressDialog.rc:61-147` has Archive+..., format/level/method/dictionary/word size/solid/threads/memory estimates/split/parameters, separate Options (SFX, shared files, delete after) and Encryption (two password fields, Show Password, method, encrypt names), OK/Cancel/Help. Ours collapses these. Implement the fields expressible by 7zz 26.06 builders with effect or kittest pins; document each unavailable field with a citation (no invented controls).
+- Extract: upstream `ExtractDialog.rc:30-59` has Extract to+..., name checkbox/edit, Path mode, Eliminate duplication of root folder, Overwrite mode, Password group with Show Password, Restore file security, OK/Cancel/Help. Reuse the existing overwrite/password/seam implementations; expose them in this dialog; document Windows security as out of scope.
+- Options: upstream six tabs (System, 7-Zip, Folders, Editor, Settings, Language — `OptionsDialog.cpp:32-55`, `SystemPage.rc:7-31`, `resource.rc:144`); ours has three. Add the tabs whose settings exist here (7-Zip/Editor) with real controls; record System file-association as a Windows-only decision.
+DoD: per-field decision with citation, kittest pins, i18n completeness green, `just check` green, one commit per coherent dialog if needed, docs updated, pushed.
+
+### G7: close the golden capture gaps and re-score
+
+Status: open. Priority P2. Verification only.
+Our context-menu capture failed (XTEST right-click unreliable through Xwayland) and the "dual" kittest capture was invalid (`panel_count=2` did not change rendered output); our progress capture predates T36. Produce deterministic captures for those three regions (kittest input injection or a fixed Xwayland click path), re-run the pinned ImageMagick comparison, update ~/Desktop/screenshots/golden/report.md with corrected verdicts, and turn any NEW confirmed divergence into a task block. Do not change app code in this task; no images/scripts in git.
+DoD: three regions captured with two identical frames each, score/report updated, `just check` green if docs change, one commit if docs/tasks change, pushed.
+
+Decisions already recorded, NOT reopened by G3: the tree pane + Go/Ancestor address controls are owner-approved extensions (T4b/T32), and the progress statistics that 7zz 26.06 text output cannot provide stay a documented limitation (T36) — no fake values.
+
 ## Done
 
 - H1: update modes (commit 9109a7c)
@@ -767,4 +797,5 @@ DoD: the queue is updated and ready for owner review, `just check` is green when
 - T30: dialog resizability parity (22 egui windows matched to upstream `.rc` styles, corner-drag kittest pin per window, no catalog rows moved; see roadmap Done)
 - T32: navigation-port review (address bar, bookmarks, Tab/Alt focus and history deletion wired with tagged kittest pins; virtual folders and nested archives effect-pinned at the core layer; ten `NAV-*` rows added; see roadmap Done)
 - T42: desktop integration (distrobox app entry) — reproducible host-side script and fake-command shell test; see roadmap Done
+- G4: golden shell parity — menu order, exactly seven upstream toolbar buttons and the four-part status bar (commit 8d58305; `just check` green; see roadmap Done)
 - T40: two-asset release verified remotely — all five jobs green in run 48356226445, both assets and SHA-256 digests verified against the run artifacts and notes, Linux asset rebuilt from the dispatch commit (new digest) and recorded; G1–G3 golden-image comparison queued but not started
