@@ -1,7 +1,8 @@
 mod common;
 
 use sevenz_fm_core::{
-    AddOptions, Level, StreamItem, add, sevenz_stream, test_archive, test_archive_entries,
+    AddOptions, Level, StreamItem, add, list_command, sevenz_stream, test_archive,
+    test_archive_entries,
 };
 use std::path::PathBuf;
 use std::thread::sleep;
@@ -39,16 +40,19 @@ fn test_entries_with_real_7zz_selects_only_the_named_members_parity_cli_t() {
     std::fs::write(&good, b"GOODCONTENT").expect("write good member");
     std::fs::write(&bad, b"BADCONTENTX").expect("write bad member");
     std::fs::write(&dash, b"DASHCONTENT").expect("write dash member");
+    #[cfg(not(windows))]
     std::fs::write(&star, b"STARDATA").expect("write wildcard-named member");
     let archive = root.join("arc.7z");
+    let mut members = vec![
+        good.display().to_string(),
+        bad.display().to_string(),
+        dash.display().to_string(),
+    ];
+    #[cfg(not(windows))]
+    members.push(star.display().to_string());
     add(&AddOptions {
         archive: archive.display().to_string(),
-        paths: vec![
-            good.display().to_string(),
-            bad.display().to_string(),
-            dash.display().to_string(),
-            star.display().to_string(),
-        ],
+        paths: members,
         level: Level::Store,
         ..AddOptions::default()
     })
@@ -64,6 +68,7 @@ fn test_entries_with_real_7zz_selects_only_the_named_members_parity_cli_t() {
     test_archive_entries(&archive, &["good.txt".to_owned()], None).expect("good member passes");
     test_archive_entries(&archive, &["-dash.txt".to_owned()], None)
         .expect("a dash-named member must pass after the separator");
+    #[cfg(not(windows))]
     test_archive_entries(&archive, &["star*.txt".to_owned()], None)
         .expect("a wildcard-named member must be literal with -spd");
     assert!(
@@ -94,11 +99,7 @@ fn test_archive_fails_on_a_missing_archive() {
 
 #[test]
 fn streamed_list_yields_lines_until_closed() {
-    let args = vec![
-        "l".to_owned(),
-        "-slt".to_owned(),
-        fixture_archive().display().to_string(),
-    ];
+    let args = list_command(&fixture_archive(), None);
     let mut stream = sevenz_stream(&args).expect("spawn 7zz l");
     let lines = collect_lines(&mut stream, Duration::from_secs(10));
     stream.finish().expect("7zz l");
