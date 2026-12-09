@@ -15,6 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 mod command;
 mod panel;
 pub mod theme;
+mod ui_kit;
 
 pub use theme::AppTheme;
 
@@ -27,17 +28,14 @@ pub use sevenz_fm_core::{
     HashAlgorithm, HashOptions, Locale, SortKey, SortState, Str, TimeDisplay, format_time,
 };
 
-pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
-pub const ICON_EXTRACT: &[u8] = include_bytes!("assets/extract2.rgba");
-pub const ICON_TEST: &[u8] = include_bytes!("assets/test2.rgba");
-pub const ICON_COPY: &[u8] = include_bytes!("assets/copy2.rgba");
-pub const ICON_MOVE: &[u8] = include_bytes!("assets/move2.rgba");
-pub const ICON_DELETE: &[u8] = include_bytes!("assets/delete2.rgba");
-pub const ICON_INFO: &[u8] = include_bytes!("assets/info2.rgba");
 pub const APP_ICON: &[u8] = include_bytes!("assets/fm48.rgba");
 pub const CJK_FONT: &[u8] = include_bytes!("assets/droid-sans-fallback-cjk-subset.ttf");
 pub const HELP_URL: &str = "https://github.com/c4i0b/7zFM-rust#readme";
-const ICON_SIZE: [usize; 2] = [24, 24];
+
+pub use ui_kit::{
+    ICON_ADD, ICON_COPY, ICON_DELETE, ICON_EXTRACT, ICON_INFO, ICON_MOVE, ICON_TEST, Icons,
+    ToolbarSlot,
+};
 
 pub fn install_cjk_font(ctx: &egui::Context) {
     ctx.add_font(egui::FontInsert::new(
@@ -54,17 +52,6 @@ pub fn install_cjk_font(ctx: &egui::Context) {
             },
         ],
     ));
-}
-
-#[derive(Default)]
-pub struct Icons {
-    pub add: Option<egui::TextureHandle>,
-    pub extract: Option<egui::TextureHandle>,
-    pub test: Option<egui::TextureHandle>,
-    pub copy: Option<egui::TextureHandle>,
-    pub move_to: Option<egui::TextureHandle>,
-    pub delete: Option<egui::TextureHandle>,
-    pub info: Option<egui::TextureHandle>,
 }
 
 fn language_name(locale: Locale) -> Str {
@@ -87,50 +74,6 @@ fn overwrite_mode_label(mode: Option<OverwriteMode>, locale: Locale) -> &'static
         Some(OverwriteMode::RenameNew) => Str::OverwriteAutoRename.text(locale),
         Some(OverwriteMode::RenameExisting) => Str::OverwriteRenameExisting.text(locale),
     }
-}
-
-fn toolbar_icon(
-    ui: &mut egui::Ui,
-    slot: &mut Option<egui::TextureHandle>,
-    id: &'static str,
-    bytes: &'static [u8],
-) -> egui::TextureHandle {
-    slot.get_or_insert_with(|| {
-        ui.ctx().load_texture(
-            id,
-            egui::ColorImage::from_rgba_unmultiplied(ICON_SIZE, bytes),
-            egui::TextureOptions::default(),
-        )
-    })
-    .clone()
-}
-
-fn toolbar_button(
-    ui: &mut egui::Ui,
-    slot: &mut Option<egui::TextureHandle>,
-    id: &'static str,
-    bytes: &'static [u8],
-    label: &str,
-    large: bool,
-    show_text: bool,
-) -> egui::Response {
-    let texture = toolbar_icon(ui, slot, id, bytes);
-    let size = if large { 40.0 } else { 24.0 };
-    let image = egui::Image::from_texture(&texture).fit_to_exact_size(egui::vec2(size, size));
-    let button = if show_text {
-        egui::Button::image_and_text(image, label)
-    } else {
-        egui::Button::image(image)
-    }
-    .min_size(egui::vec2(size + 6.0, size + 6.0));
-    let response = ui.add(button);
-    theme::bevel_frame(
-        ui.painter(),
-        response.rect,
-        response.is_pointer_button_down_on(),
-    );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
-    response
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -797,20 +740,6 @@ fn render_progress_body(
     if ui.button(Str::Cancel.text(locale)).clicked() {
         *cancel = true;
     }
-}
-
-fn label_reserve(ui: &egui::Ui, text: &str) -> f32 {
-    egui::WidgetText::from(text.to_owned())
-        .strong()
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::FontSelection::Default,
-        )
-        .size()
-        .x
-        + ui.spacing().item_spacing.x
 }
 
 fn localized_info_rows(locale: Locale, rows: Vec<(Str, InfoValue)>) -> Vec<(String, String)> {
@@ -4257,20 +4186,13 @@ impl App {
         if self.cancel_confirm && (self.ops.is_some() || self.fs_op.is_some()) {
             let mut confirm = false;
             let mut dismiss = false;
-            egui::Window::new(Str::ProgressAskCancel.text(locale))
-                .id(egui::Id::unique("progress-cancel-confirm"))
-                .resizable(false)
-                .collapsible(false)
-                .show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        if ui.button(Str::Yes.text(locale)).clicked() {
-                            confirm = true;
-                        }
-                        if ui.button(Str::No.text(locale)).clicked() {
-                            dismiss = true;
-                        }
-                    });
-                });
+            ui_kit::prompt_window(ctx, Str::ProgressAskCancel.text(locale), false, |ui| {
+                match ui_kit::choice_row(ui, &[Str::Yes.text(locale), Str::No.text(locale)]) {
+                    Some(0) => confirm = true,
+                    Some(_) => dismiss = true,
+                    None => {}
+                }
+            });
             if confirm {
                 self.dispatch(Command::ConfirmCancel);
             } else if dismiss {
@@ -4286,34 +4208,28 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         let message = self.password_prompt.message.clone();
-        egui::Window::new(Str::EnterPasswordWindow.text(locale))
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                if let Some(message) = &message {
-                    ui.colored_label(egui::Color32::RED, message);
-                }
-                ui.horizontal(|ui| {
-                    ui.strong(Str::EnterPasswordLabel.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.password_prompt.password)
-                            .password(!self.password_prompt.show_password)
-                            .hint_text(Str::PasswordHint.text(locale)),
-                    );
-                    ui.checkbox(
-                        &mut self.password_prompt.show_password,
-                        Str::ShowPassword.text(locale),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Ok.text(locale)).clicked() {
-                        submit = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
+        ui_kit::prompt_window(ctx, Str::EnterPasswordWindow.text(locale), false, |ui| {
+            if let Some(message) = &message {
+                ui.colored_label(egui::Color32::RED, message);
+            }
+            ui.horizontal(|ui| {
+                ui.strong(Str::EnterPasswordLabel.text(locale));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.password_prompt.password)
+                        .password(!self.password_prompt.show_password)
+                        .hint_text(Str::PasswordHint.text(locale)),
+                );
+                ui.checkbox(
+                    &mut self.password_prompt.show_password,
+                    Str::ShowPassword.text(locale),
+                );
             });
+            match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                Some(0) => submit = true,
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
         if submit {
             self.dispatch(Command::SubmitPassword);
         }
@@ -4329,39 +4245,38 @@ impl App {
         let mut submit = None;
         let mut cancel = false;
         let message = self.overwrite_prompt.message.clone();
-        egui::Window::new(Str::ConfirmFileReplace.text(locale))
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.strong(Str::DestinationContains.text(locale));
-                ui.label(Str::ReplaceQuestionWithThis.text(locale));
-                if let Some(message) = &message {
-                    ui.colored_label(egui::Color32::RED, message);
-                }
-                ui.weak(Str::ExtractionScope.text(locale));
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Yes.text(locale)).clicked() {
-                        submit = Some(OverwriteMode::Overwrite);
-                    }
-                    if ui.button(Str::YesToAll.text(locale)).clicked() {
-                        submit = Some(OverwriteMode::Overwrite);
-                    }
-                    if ui.button(Str::AutoRename.text(locale)).clicked() {
-                        submit = Some(OverwriteMode::RenameNew);
-                    }
-                });
-                ui.horizontal(|ui| {
-                    if ui.button(Str::No.text(locale)).clicked() {
-                        submit = Some(OverwriteMode::Skip);
-                    }
-                    if ui.button(Str::NoToAll.text(locale)).clicked() {
-                        submit = Some(OverwriteMode::Skip);
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
+        ui_kit::prompt_window(ctx, Str::ConfirmFileReplace.text(locale), false, |ui| {
+            ui.strong(Str::DestinationContains.text(locale));
+            ui.label(Str::ReplaceQuestionWithThis.text(locale));
+            if let Some(message) = &message {
+                ui.colored_label(egui::Color32::RED, message);
+            }
+            ui.weak(Str::ExtractionScope.text(locale));
+            match ui_kit::choice_row(
+                ui,
+                &[
+                    Str::Yes.text(locale),
+                    Str::YesToAll.text(locale),
+                    Str::AutoRename.text(locale),
+                ],
+            ) {
+                Some(0 | 1) => submit = Some(OverwriteMode::Overwrite),
+                Some(_) => submit = Some(OverwriteMode::RenameNew),
+                None => {}
+            }
+            match ui_kit::choice_row(
+                ui,
+                &[
+                    Str::No.text(locale),
+                    Str::NoToAll.text(locale),
+                    Str::Cancel.text(locale),
+                ],
+            ) {
+                Some(0 | 1) => submit = Some(OverwriteMode::Skip),
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
         if let Some(mode) = submit {
             self.dispatch(Command::SubmitOverwrite { mode });
         }
@@ -4387,35 +4302,24 @@ impl App {
         } else {
             Str::CopyTo.text(locale)
         };
-        egui::Window::new(title)
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("...").clicked() {
-                            browse = true;
-                        }
-                        let reserve = label_reserve(ui, static_text);
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.copy_prompt.dest)
-                                .hint_text(Str::DestinationFolder.text(locale))
-                                .desired_width(ui.available_width() - reserve),
-                        );
-                        ui.strong(static_text);
-                    });
-                });
-                ui.add_space(4.0);
-                ui.monospace(&self.copy_prompt.info);
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Ok.text(locale)).clicked() {
-                        submit = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
+        ui_kit::prompt_window(ctx, title, true, |ui| {
+            if ui_kit::dialog_field_row(
+                ui,
+                &mut self.copy_prompt.dest,
+                static_text,
+                Str::DestinationFolder.text(locale),
+                Some("..."),
+            ) {
+                browse = true;
+            }
+            ui.add_space(4.0);
+            ui.monospace(&self.copy_prompt.info);
+            match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                Some(0) => submit = true,
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
         if browse {
             self.dispatch(Command::RequestDialog {
                 kind: DialogKind::CopyDestination,
@@ -4435,58 +4339,59 @@ impl App {
         }
         let question = self.file_overwrite_prompt.question.clone();
         let mut choice = None;
-        egui::Window::new(Str::ConfirmFileReplace.text(locale))
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.strong(Str::DestinationContains.text(locale));
-                ui.label(Str::ReplaceQuestion.text(locale));
-                if let Some(question) = &question {
-                    ui.monospace(&question.destination);
-                    let mut details = String::new();
-                    if let Some(size) = question.existing_size {
-                        details.push_str(&Str::Bytes.fmt(locale, &[("{n}", &size.to_string())]));
-                    }
-                    if let Some(modified) = question.existing_modified {
-                        if !details.is_empty() {
-                            details.push_str(", ");
-                        }
-                        details.push_str(&sevenz_fm_core::format_modified(modified));
-                    }
+        ui_kit::prompt_window(ctx, Str::ConfirmFileReplace.text(locale), false, |ui| {
+            ui.strong(Str::DestinationContains.text(locale));
+            ui.label(Str::ReplaceQuestion.text(locale));
+            if let Some(question) = &question {
+                ui.monospace(&question.destination);
+                let mut details = String::new();
+                if let Some(size) = question.existing_size {
+                    details.push_str(&Str::Bytes.fmt(locale, &[("{n}", &size.to_string())]));
+                }
+                if let Some(modified) = question.existing_modified {
                     if !details.is_empty() {
-                        ui.weak(details);
+                        details.push_str(", ");
                     }
+                    details.push_str(&sevenz_fm_core::format_modified(modified));
                 }
-                ui.label(Str::WithThisOne.text(locale));
-                if let Some(question) = &question {
-                    ui.monospace(&question.source);
-                    if let Some(size) = question.new_size {
-                        ui.weak(Str::Bytes.fmt(locale, &[("{n}", &size.to_string())]));
-                    }
+                if !details.is_empty() {
+                    ui.weak(details);
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Yes.text(locale)).clicked() {
-                        choice = Some(FileOverwrite::Yes);
-                    }
-                    if ui.button(Str::YesToAll.text(locale)).clicked() {
-                        choice = Some(FileOverwrite::YesToAll);
-                    }
-                    if ui.button(Str::AutoRename.text(locale)).clicked() {
-                        choice = Some(FileOverwrite::AutoRename);
-                    }
-                });
-                ui.horizontal(|ui| {
-                    if ui.button(Str::No.text(locale)).clicked() {
-                        choice = Some(FileOverwrite::No);
-                    }
-                    if ui.button(Str::NoToAll.text(locale)).clicked() {
-                        choice = Some(FileOverwrite::NoToAll);
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        choice = Some(FileOverwrite::Cancel);
-                    }
-                });
-            });
+            }
+            ui.label(Str::WithThisOne.text(locale));
+            if let Some(question) = &question {
+                ui.monospace(&question.source);
+                if let Some(size) = question.new_size {
+                    ui.weak(Str::Bytes.fmt(locale, &[("{n}", &size.to_string())]));
+                }
+            }
+            match ui_kit::choice_row(
+                ui,
+                &[
+                    Str::Yes.text(locale),
+                    Str::YesToAll.text(locale),
+                    Str::AutoRename.text(locale),
+                ],
+            ) {
+                Some(0) => choice = Some(FileOverwrite::Yes),
+                Some(1) => choice = Some(FileOverwrite::YesToAll),
+                Some(_) => choice = Some(FileOverwrite::AutoRename),
+                None => {}
+            }
+            match ui_kit::choice_row(
+                ui,
+                &[
+                    Str::No.text(locale),
+                    Str::NoToAll.text(locale),
+                    Str::Cancel.text(locale),
+                ],
+            ) {
+                Some(0) => choice = Some(FileOverwrite::No),
+                Some(1) => choice = Some(FileOverwrite::NoToAll),
+                Some(_) => choice = Some(FileOverwrite::Cancel),
+                None => {}
+            }
+        });
         if let Some(choice) = choice {
             self.dispatch(Command::SubmitFileOverwrite { choice });
         }
@@ -4500,23 +4405,21 @@ impl App {
         let mut cancel = false;
         let title = self.delete_prompt.title.clone();
         let message = self.delete_prompt.message.clone();
-        egui::Window::new(title)
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.label(message);
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Yes.text(locale)).clicked() {
-                        confirm = true;
-                    }
-                    if ui.button(Str::No.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
+        ui_kit::prompt_window(ctx, title, false, |ui| {
+            ui.label(message);
+            match ui_kit::choice_row(
+                ui,
+                &[
+                    Str::Yes.text(locale),
+                    Str::No.text(locale),
+                    Str::Cancel.text(locale),
+                ],
+            ) {
+                Some(0) => confirm = true,
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
         if confirm {
             self.dispatch(Command::ConfirmDelete);
         } else if cancel {
@@ -4530,30 +4433,20 @@ impl App {
         }
         let mut submit = false;
         let mut cancel = false;
-        egui::Window::new(Str::CreateFolder.text(locale))
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let reserve = label_reserve(ui, Str::FolderName.text(locale));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.new_folder.name)
-                                .hint_text(Str::FolderNameHint.text(locale))
-                                .desired_width(ui.available_width() - reserve),
-                        );
-                        ui.strong(Str::FolderName.text(locale));
-                    });
-                });
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Ok.text(locale)).clicked() {
-                        submit = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
+        ui_kit::prompt_window(ctx, Str::CreateFolder.text(locale), true, |ui| {
+            ui_kit::dialog_field_row(
+                ui,
+                &mut self.new_folder.name,
+                Str::FolderName.text(locale),
+                Str::FolderNameHint.text(locale),
+                None,
+            );
+            match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                Some(0) => submit = true,
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
         if submit {
             self.dispatch(Command::SubmitNewFolder);
         }
@@ -4568,30 +4461,20 @@ impl App {
         }
         let mut submit = false;
         let mut cancel = false;
-        egui::Window::new(Str::MenuCreateFile.text(locale))
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let reserve = label_reserve(ui, Str::FileName.text(locale));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.create_file.name)
-                                .hint_text(Str::FileNameHint.text(locale))
-                                .desired_width(ui.available_width() - reserve),
-                        );
-                        ui.strong(Str::FileName.text(locale));
-                    });
-                });
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Ok.text(locale)).clicked() {
-                        submit = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
+        ui_kit::prompt_window(ctx, Str::MenuCreateFile.text(locale), true, |ui| {
+            ui_kit::dialog_field_row(
+                ui,
+                &mut self.create_file.name,
+                Str::FileName.text(locale),
+                Str::FileNameHint.text(locale),
+                None,
+            );
+            match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                Some(0) => submit = true,
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
         if submit {
             self.dispatch(Command::SubmitCreateFile);
         }
@@ -4606,27 +4489,21 @@ impl App {
         }
         let mut submit = false;
         let mut cancel = false;
-        egui::Window::new(Str::RenameTitle.text(locale))
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.strong(Str::RenameLabel.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.rename.input)
-                            .hint_text(Str::RenameLabel.text(locale))
-                            .desired_width(200.0),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Ok.text(locale)).clicked() {
-                        submit = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
+        ui_kit::prompt_window(ctx, Str::RenameTitle.text(locale), false, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong(Str::RenameLabel.text(locale));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.rename.input)
+                        .hint_text(Str::RenameLabel.text(locale))
+                        .desired_width(200.0),
+                );
             });
+            match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                Some(0) => submit = true,
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
         if submit {
             self.dispatch(Command::SubmitRename);
         }
@@ -4646,30 +4523,20 @@ impl App {
         };
         let mut submit = false;
         let mut cancel = false;
-        egui::Window::new(title.text(locale))
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let reserve = label_reserve(ui, Str::SelectMaskLabel.text(locale));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.selection_dialog.mask)
-                                .hint_text(Str::SelectMaskLabel.text(locale))
-                                .desired_width(ui.available_width() - reserve),
-                        );
-                        ui.strong(Str::SelectMaskLabel.text(locale));
-                    });
-                });
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Ok.text(locale)).clicked() {
-                        submit = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
+        ui_kit::prompt_window(ctx, title.text(locale), true, |ui| {
+            ui_kit::dialog_field_row(
+                ui,
+                &mut self.selection_dialog.mask,
+                Str::SelectMaskLabel.text(locale),
+                Str::SelectMaskLabel.text(locale),
+                None,
+            );
+            match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                Some(0) => submit = true,
+                Some(_) => cancel = true,
+                None => {}
+            }
+        });
         if submit {
             self.dispatch(Command::SubmitSelection);
         }
@@ -4835,23 +4702,15 @@ impl App {
                             (Str::EditorLabel, &mut editor, DialogKind::EditorEditor),
                             (Str::DiffLabel, &mut diff, DialogKind::EditorDiff),
                         ] {
-                            ui.horizontal(|ui| {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.button(Str::BrowseEllipsis.text(locale)).clicked() {
-                                            browse = Some(kind);
-                                        }
-                                        let reserve = label_reserve(ui, label.text(locale));
-                                        ui.add(
-                                            egui::TextEdit::singleline(value)
-                                                .hint_text(Str::PathHint.text(locale))
-                                                .desired_width(ui.available_width() - reserve),
-                                        );
-                                        ui.strong(label.text(locale));
-                                    },
-                                );
-                            });
+                            if ui_kit::dialog_field_row(
+                                ui,
+                                value,
+                                label.text(locale),
+                                Str::PathHint.text(locale),
+                                Some(Str::BrowseEllipsis.text(locale)),
+                            ) {
+                                browse = Some(kind);
+                            }
                         }
                     }
                     OptionsPage::Settings => {
@@ -5017,14 +4876,11 @@ impl App {
                         );
                     });
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Ok.text(locale)).clicked() {
-                        submit = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
+                match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                    Some(0) => submit = true,
+                    Some(_) => cancel = true,
+                    None => {}
+                }
             });
         if submit {
             self.dispatch(Command::SubmitBenchmark);
@@ -5068,14 +4924,11 @@ impl App {
                         );
                     });
                 }
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Ok.text(locale)).clicked() {
-                        submit = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                });
+                match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
+                    Some(0) => submit = true,
+                    Some(_) => cancel = true,
+                    None => {}
+                }
             });
         if submit {
             self.dispatch(Command::SubmitArchiveEdit);
@@ -5157,22 +5010,17 @@ impl App {
             .open(&mut open)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(Str::Browse.text(locale)).clicked() {
-                            self.dispatch(Command::RequestDialog {
-                                kind: DialogKind::AddArchivePath,
-                            });
-                        }
-                        let reserve = label_reserve(ui, Str::ArchivePath.text(locale));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.add.archive_path)
-                                .hint_text(Str::NewArchiveFile.text(locale))
-                                .desired_width(ui.available_width() - reserve),
-                        );
-                        ui.strong(Str::ArchivePath.text(locale));
+                if ui_kit::dialog_field_row(
+                    ui,
+                    &mut self.add.archive_path,
+                    Str::ArchivePath.text(locale),
+                    Str::NewArchiveFile.text(locale),
+                    Some(Str::Browse.text(locale)),
+                ) {
+                    self.dispatch(Command::RequestDialog {
+                        kind: DialogKind::AddArchivePath,
                     });
-                });
+                }
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_label(Str::FormatLabel.text(locale))
                         .selected_text(self.add.format.label().text(locale))
@@ -5385,20 +5233,15 @@ impl App {
             .resizable(false)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("...").clicked() {
-                            browse = true;
-                        }
-                        let reserve = label_reserve(ui, Str::ExtractTo.text(locale));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut dest)
-                                .hint_text(Str::DestinationFolder.text(locale))
-                                .desired_width(ui.available_width() - reserve),
-                        );
-                        ui.strong(Str::ExtractTo.text(locale));
-                    });
-                });
+                if ui_kit::dialog_field_row(
+                    ui,
+                    &mut dest,
+                    Str::ExtractTo.text(locale),
+                    Str::DestinationFolder.text(locale),
+                    Some("..."),
+                ) {
+                    browse = true;
+                }
                 ui.horizontal(|ui| {
                     ui.strong(Str::SelectedItems.text(locale));
                     for item in &items {
@@ -5453,17 +5296,19 @@ impl App {
                     );
                 });
                 ui.checkbox(&mut show_password, Str::ShowPassword.text(locale));
-                ui.horizontal(|ui| {
-                    if ui.button(Str::Ok.text(locale)).clicked() {
-                        submit = true;
-                    }
-                    if ui.button(Str::Cancel.text(locale)).clicked() {
-                        cancel = true;
-                    }
-                    if ui.button(Str::MenuHelp.text(locale)).clicked() {
-                        help = true;
-                    }
-                });
+                match ui_kit::choice_row(
+                    ui,
+                    &[
+                        Str::Ok.text(locale),
+                        Str::Cancel.text(locale),
+                        Str::MenuHelp.text(locale),
+                    ],
+                ) {
+                    Some(0) => submit = true,
+                    Some(1) => cancel = true,
+                    Some(_) => help = true,
+                    None => {}
+                }
             });
         self.extract.dest = dest;
         self.extract.password = (!password.is_empty()).then_some(password);
@@ -5898,130 +5743,58 @@ impl App {
         });
         theme::bevel_frame(ui.painter(), menubar.response.rect, false);
         egui::Panel::top("toolbar").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let mut command: Option<Command> = None;
-                let options = self.view_options;
-                if options.show_archive_toolbar {
-                    if toolbar_button(
-                        ui,
-                        &mut self.icons.add,
-                        "icon-add",
-                        ICON_ADD,
-                        Str::AddButton.text(locale),
-                        options.large_buttons,
-                        options.show_buttons_text,
-                    )
-                    .clicked()
-                    {
-                        command = Some(if self.archive.is_some() {
-                            Command::OpenAddDialog
-                        } else {
-                            Command::OpenAddDialogForPanel {
-                                panel: self.focused_panel,
-                            }
-                        });
-                    }
-                    self.icons_rendered.push("add");
-                    if toolbar_button(
-                        ui,
-                        &mut self.icons.extract,
-                        "icon-extract",
-                        ICON_EXTRACT,
-                        Str::ToolExtract.text(locale),
-                        options.large_buttons,
-                        options.show_buttons_text,
-                    )
-                    .clicked()
-                    {
-                        command = Some(if self.archive.is_some() {
-                            Command::RequestExtract {
-                                paths: self.selected.iter().cloned().collect(),
-                            }
-                        } else {
-                            Command::RequestExtractFromPanel {
-                                panel: self.focused_panel,
-                            }
-                        });
-                    }
-                    self.icons_rendered.push("extract");
-                    if toolbar_button(
-                        ui,
-                        &mut self.icons.test,
-                        "icon-test",
-                        ICON_TEST,
-                        Str::ToolTest.text(locale),
-                        options.large_buttons,
-                        options.show_buttons_text,
-                    )
-                    .clicked()
-                    {
-                        command = Some(Command::RequestTest);
-                    }
-                    self.icons_rendered.push("test");
-                }
-                if options.show_standard_toolbar {
-                    for (label, slot, name, id, bytes, command_kind) in [
-                        (
-                            Str::ToolCopy.text(locale),
-                            &mut self.icons.copy,
-                            "copy",
-                            "icon-copy",
-                            ICON_COPY,
-                            Command::RequestCopy {
-                                panel: self.focused_panel,
-                            },
-                        ),
-                        (
-                            Str::ToolMove.text(locale),
-                            &mut self.icons.move_to,
-                            "move",
-                            "icon-move",
-                            ICON_MOVE,
-                            Command::RequestMove {
-                                panel: self.focused_panel,
-                            },
-                        ),
-                        (
-                            Str::MenuDelete.text(locale),
-                            &mut self.icons.delete,
-                            "delete",
-                            "icon-delete",
-                            ICON_DELETE,
-                            Command::RequestDelete {
-                                panel: self.focused_panel,
-                            },
-                        ),
-                        (
-                            Str::ToolInfo.text(locale),
-                            &mut self.icons.info,
-                            "info",
-                            "icon-info",
-                            ICON_INFO,
-                            Command::ShowInfo {
-                                panel: self.focused_panel,
-                            },
-                        ),
-                    ] {
-                        if toolbar_button(
-                            ui,
-                            slot,
-                            id,
-                            bytes,
-                            label,
-                            options.large_buttons,
-                            options.show_buttons_text,
-                        )
-                        .clicked()
-                        {
-                            command = Some(command_kind);
+            let options = self.view_options;
+            let clicked = ui_kit::toolbar(
+                ui,
+                options,
+                &mut self.icons,
+                &mut self.icons_rendered,
+                [
+                    Str::AddButton.text(locale),
+                    Str::ToolExtract.text(locale),
+                    Str::ToolTest.text(locale),
+                    Str::ToolCopy.text(locale),
+                    Str::ToolMove.text(locale),
+                    Str::MenuDelete.text(locale),
+                    Str::ToolInfo.text(locale),
+                ],
+            );
+            match clicked {
+                Some(ToolbarSlot::Add) => {
+                    self.dispatch(if self.archive.is_some() {
+                        Command::OpenAddDialog
+                    } else {
+                        Command::OpenAddDialogForPanel {
+                            panel: self.focused_panel,
                         }
-                        self.icons_rendered.push(name);
-                    }
+                    });
                 }
-                if let Some(command) = command {
-                    self.dispatch(command);
+                Some(ToolbarSlot::Extract) => {
+                    self.dispatch(if self.archive.is_some() {
+                        Command::RequestExtract {
+                            paths: self.selected.iter().cloned().collect(),
+                        }
+                    } else {
+                        Command::RequestExtractFromPanel {
+                            panel: self.focused_panel,
+                        }
+                    });
                 }
-            });
+                Some(ToolbarSlot::Test) => self.dispatch(Command::RequestTest),
+                Some(ToolbarSlot::Copy) => self.dispatch(Command::RequestCopy {
+                    panel: self.focused_panel,
+                }),
+                Some(ToolbarSlot::Move) => self.dispatch(Command::RequestMove {
+                    panel: self.focused_panel,
+                }),
+                Some(ToolbarSlot::Delete) => self.dispatch(Command::RequestDelete {
+                    panel: self.focused_panel,
+                }),
+                Some(ToolbarSlot::Info) => self.dispatch(Command::ShowInfo {
+                    panel: self.focused_panel,
+                }),
+                None => {}
+            }
         });
         let (status_entries, status_selected, status_focused) = if self.archive.is_some() {
             (
@@ -6070,70 +5843,25 @@ impl App {
             .map(|secs| format_time(secs, self.view_options.time_display))
             .unwrap_or_default();
         egui::Panel::bottom("statusbar").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let status_status = self.status.clone();
-                let mut trailing = vec![
-                    status_count.clone(),
-                    status_selected_size.clone(),
-                    status_focused_size.clone(),
-                    status_focused_date.clone(),
-                ];
-                if let Some(status) = &status_status {
-                    trailing.push(status.clone());
-                }
-                let cell_width = |ui: &egui::Ui, text: &str| {
-                    egui::WidgetText::from(text.to_owned())
-                        .into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Extend),
-                            f32::INFINITY,
-                            egui::FontSelection::Default,
-                        )
-                        .size()
-                        .x
-                };
-                let separators = (trailing.len() + 1) as f32;
-                let path_width = (ui.available_width()
-                    - trailing.iter().map(|t| cell_width(ui, t)).sum::<f32>()
-                    - separators * ui.spacing().item_spacing.x
-                    - 24.0)
-                    .max(40.0);
-                if self.archive.is_some() {
-                    ui.add_sized(
-                        [path_width, 18.0],
-                        egui::Label::new(
-                            egui::WidgetText::from(
-                                self.archive
-                                    .as_deref()
-                                    .unwrap_or(Str::NoneArchive.text(locale)),
-                            )
-                            .monospace(),
-                        )
-                        .truncate(),
-                    );
-                } else {
-                    ui.add_sized(
-                        [path_width, 18.0],
-                        egui::Label::new(
-                            egui::WidgetText::from(&self.panels[self.focused_panel].path)
-                                .monospace(),
-                        )
-                        .truncate(),
-                    );
-                }
-                ui.separator();
-                ui.label(&status_count);
-                ui.separator();
-                ui.label(&status_selected_size);
-                ui.separator();
-                ui.label(&status_focused_size);
-                ui.separator();
-                ui.label(&status_focused_date);
-                if let Some(status) = &status_status {
-                    ui.separator();
-                    ui.label(status);
-                }
-            });
+            let status_status = self.status.clone();
+            let mut cells = vec![
+                status_count.clone(),
+                status_selected_size.clone(),
+                status_focused_size.clone(),
+                status_focused_date.clone(),
+            ];
+            if let Some(status) = &status_status {
+                cells.push(status.clone());
+            }
+            let path = if self.archive.is_some() {
+                self.archive
+                    .as_deref()
+                    .unwrap_or(Str::NoneArchive.text(locale))
+                    .to_owned()
+            } else {
+                self.panels[self.focused_panel].path.clone()
+            };
+            ui_kit::status_bar(ui, &path, &cells);
         });
         egui::Panel::bottom("extract").show(ui, |ui| {
             ui.horizontal(|ui| {

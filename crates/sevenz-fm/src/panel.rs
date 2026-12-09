@@ -11,6 +11,7 @@ use std::sync::{Arc, mpsc};
 use std::time::UNIX_EPOCH;
 
 use crate::command::{Command, ViewMode};
+use crate::ui_kit;
 use crate::{Locale, MountOutcome, MountRequest, Str, ViewOptions};
 
 pub type FsListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
@@ -337,16 +338,7 @@ pub fn show(
                             ui.vertical(|ui| {
                                 let columns = panel.columns.columns();
                                 let measured_width = |ui: &mut egui::Ui, text: String| {
-                                    egui::WidgetText::from(text)
-                                        .into_galley(
-                                            ui,
-                                            Some(egui::TextWrapMode::Extend),
-                                            f32::INFINITY,
-                                            egui::FontSelection::Default,
-                                        )
-                                        .size()
-                                        .x
-                                        + 16.0
+                                    ui_kit::text_width(ui, &text) + 16.0
                                 };
                                 let mut fixed_widths = Vec::new();
                                 for column in columns.iter().skip(1) {
@@ -371,10 +363,7 @@ pub fn show(
                                 if details {
                                     ui.horizontal(|ui| {
                                         let label = Str::ColumnName.text(locale);
-                                        let response = ui.add_sized(
-                                            [name_width, 20.0],
-                                            egui::Button::new(label),
-                                        );
+                                        let response = ui_kit::column_header(ui, label, name_width);
                                         if response.clicked() {
                                             commands.push(Command::FocusPanel { panel: index });
                                             if let Some(key) = Column::Name.sort_key() {
@@ -395,10 +384,7 @@ pub fn show(
                                             columns.iter().skip(1).zip(&fixed_widths)
                                         {
                                             let label = column.header().text(locale);
-                                            let response = ui.add_sized(
-                                                [*width, 20.0],
-                                                egui::Button::new(label),
-                                            );
+                                            let response = ui_kit::column_header(ui, label, *width);
                                             if response.clicked() {
                                                 commands.push(Command::FocusPanel { panel: index });
                                                 if let Some(key) = column.sort_key() {

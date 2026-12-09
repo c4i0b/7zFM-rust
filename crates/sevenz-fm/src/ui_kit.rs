@@ -1,0 +1,298 @@
+use eframe::egui;
+
+use crate::ViewOptions;
+
+pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
+pub const ICON_EXTRACT: &[u8] = include_bytes!("assets/extract2.rgba");
+pub const ICON_TEST: &[u8] = include_bytes!("assets/test2.rgba");
+pub const ICON_COPY: &[u8] = include_bytes!("assets/copy2.rgba");
+pub const ICON_MOVE: &[u8] = include_bytes!("assets/move2.rgba");
+pub const ICON_DELETE: &[u8] = include_bytes!("assets/delete2.rgba");
+pub const ICON_INFO: &[u8] = include_bytes!("assets/info2.rgba");
+const ICON_SIZE: [usize; 2] = [24, 24];
+
+#[derive(Default)]
+pub struct Icons {
+    pub add: Option<egui::TextureHandle>,
+    pub extract: Option<egui::TextureHandle>,
+    pub test: Option<egui::TextureHandle>,
+    pub copy: Option<egui::TextureHandle>,
+    pub move_to: Option<egui::TextureHandle>,
+    pub delete: Option<egui::TextureHandle>,
+    pub info: Option<egui::TextureHandle>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarSlot {
+    Add,
+    Extract,
+    Test,
+    Copy,
+    Move,
+    Delete,
+    Info,
+}
+
+fn toolbar_icon(
+    ui: &mut egui::Ui,
+    slot: &mut Option<egui::TextureHandle>,
+    id: &'static str,
+    bytes: &'static [u8],
+) -> egui::TextureHandle {
+    slot.get_or_insert_with(|| {
+        ui.ctx().load_texture(
+            id,
+            egui::ColorImage::from_rgba_unmultiplied(ICON_SIZE, bytes),
+            egui::TextureOptions::default(),
+        )
+    })
+    .clone()
+}
+
+fn toolbar_button(
+    ui: &mut egui::Ui,
+    slot: &mut Option<egui::TextureHandle>,
+    id: &'static str,
+    bytes: &'static [u8],
+    label: &str,
+    large: bool,
+    show_text: bool,
+) -> egui::Response {
+    let texture = toolbar_icon(ui, slot, id, bytes);
+    let size = if large { 40.0 } else { 24.0 };
+    let image = egui::Image::from_texture(&texture).fit_to_exact_size(egui::vec2(size, size));
+    let button = if show_text {
+        egui::Button::image_and_text(image, label)
+    } else {
+        egui::Button::image(image)
+    }
+    .min_size(egui::vec2(size + 6.0, size + 6.0));
+    let response = ui.add(button);
+    crate::theme::bevel_frame(
+        ui.painter(),
+        response.rect,
+        response.is_pointer_button_down_on(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    response
+}
+
+pub fn toolbar(
+    ui: &mut egui::Ui,
+    options: ViewOptions,
+    icons: &mut Icons,
+    rendered: &mut Vec<&'static str>,
+    labels: [&'static str; 7],
+) -> Option<ToolbarSlot> {
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        if options.show_archive_toolbar {
+            if toolbar_button(
+                ui,
+                &mut icons.add,
+                "icon-add",
+                ICON_ADD,
+                labels[0],
+                options.large_buttons,
+                options.show_buttons_text,
+            )
+            .clicked()
+            {
+                clicked = Some(ToolbarSlot::Add);
+            }
+            rendered.push("add");
+            if toolbar_button(
+                ui,
+                &mut icons.extract,
+                "icon-extract",
+                ICON_EXTRACT,
+                labels[1],
+                options.large_buttons,
+                options.show_buttons_text,
+            )
+            .clicked()
+            {
+                clicked = Some(ToolbarSlot::Extract);
+            }
+            rendered.push("extract");
+            if toolbar_button(
+                ui,
+                &mut icons.test,
+                "icon-test",
+                ICON_TEST,
+                labels[2],
+                options.large_buttons,
+                options.show_buttons_text,
+            )
+            .clicked()
+            {
+                clicked = Some(ToolbarSlot::Test);
+            }
+            rendered.push("test");
+        }
+        if options.show_standard_toolbar {
+            let standard = [
+                (
+                    labels[3],
+                    &mut icons.copy,
+                    "icon-copy",
+                    ICON_COPY,
+                    ToolbarSlot::Copy,
+                ),
+                (
+                    labels[4],
+                    &mut icons.move_to,
+                    "icon-move",
+                    ICON_MOVE,
+                    ToolbarSlot::Move,
+                ),
+                (
+                    labels[5],
+                    &mut icons.delete,
+                    "icon-delete",
+                    ICON_DELETE,
+                    ToolbarSlot::Delete,
+                ),
+                (
+                    labels[6],
+                    &mut icons.info,
+                    "icon-info",
+                    ICON_INFO,
+                    ToolbarSlot::Info,
+                ),
+            ];
+            for (label, slot, id, bytes, slot_kind) in standard {
+                if toolbar_button(
+                    ui,
+                    slot,
+                    id,
+                    bytes,
+                    label,
+                    options.large_buttons,
+                    options.show_buttons_text,
+                )
+                .clicked()
+                {
+                    clicked = Some(slot_kind);
+                }
+                rendered.push(name(slot_kind));
+            }
+        }
+    });
+    clicked
+}
+
+fn name(slot: ToolbarSlot) -> &'static str {
+    match slot {
+        ToolbarSlot::Add => "add",
+        ToolbarSlot::Extract => "extract",
+        ToolbarSlot::Test => "test",
+        ToolbarSlot::Copy => "copy",
+        ToolbarSlot::Move => "move",
+        ToolbarSlot::Delete => "delete",
+        ToolbarSlot::Info => "info",
+    }
+}
+
+pub fn text_width(ui: &egui::Ui, text: &str) -> f32 {
+    egui::WidgetText::from(text.to_owned())
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::FontSelection::Default,
+        )
+        .size()
+        .x
+}
+
+pub fn label_reserve(ui: &egui::Ui, text: &str) -> f32 {
+    egui::WidgetText::from(text.to_owned())
+        .strong()
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::FontSelection::Default,
+        )
+        .size()
+        .x
+        + ui.spacing().item_spacing.x
+}
+
+pub fn dialog_field_row(
+    ui: &mut egui::Ui,
+    value: &mut String,
+    label: &str,
+    hint: &str,
+    browse: Option<&str>,
+) -> bool {
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let mut browse_clicked = false;
+            if let Some(browse) = browse
+                && ui.button(browse).clicked()
+            {
+                browse_clicked = true;
+            }
+            let reserve = label_reserve(ui, label);
+            ui.add(
+                egui::TextEdit::singleline(value)
+                    .hint_text(hint)
+                    .desired_width(ui.available_width() - reserve),
+            );
+            ui.strong(label);
+            browse_clicked
+        })
+        .inner
+    })
+    .inner
+}
+
+pub fn column_header(ui: &mut egui::Ui, label: &str, width: f32) -> egui::Response {
+    ui.add_sized([width, 20.0], egui::Button::new(label))
+}
+
+pub fn status_bar(ui: &mut egui::Ui, path: &str, cells: &[String]) {
+    ui.horizontal(|ui| {
+        let separators = (cells.len() + 1) as f32;
+        let path_width = (ui.available_width()
+            - cells.iter().map(|cell| text_width(ui, cell)).sum::<f32>()
+            - separators * ui.spacing().item_spacing.x
+            - 24.0)
+            .max(40.0);
+        ui.add_sized(
+            [path_width, 18.0],
+            egui::Label::new(egui::WidgetText::from(path).monospace()).truncate(),
+        );
+        for cell in cells {
+            ui.separator();
+            ui.label(cell);
+        }
+    });
+}
+
+pub fn prompt_window<R>(
+    ctx: &egui::Context,
+    title: impl Into<egui::WidgetText>,
+    resizable: bool,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    egui::Window::new(title)
+        .resizable(resizable)
+        .collapsible(false)
+        .show(ctx, body)
+        .and_then(|response| response.inner)
+}
+
+pub fn choice_row(ui: &mut egui::Ui, buttons: &[&str]) -> Option<usize> {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        for (index, label) in buttons.iter().enumerate() {
+            if ui.button(*label).clicked() {
+                picked = Some(index);
+            }
+        }
+    });
+    picked
+}
