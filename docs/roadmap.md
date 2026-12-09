@@ -89,6 +89,8 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 1. G1–G3: golden-image comparison phase (owner-approved after the as-is tasks): capture original 7zFM 26.06 and this build's GUI deterministically, compare regions with a measured noise floor and a divergence report, then generate tasks or cited artifact decisions. This is a comparison phase, not a gate; no visual snapshot test is committed to CI. Scope and DoD are in docs/tasks.md; start only on owner direction.
 
+- G5: Panel columns parity (user-visible) — Details view shows the seven upstream defaults (Name, Size, Modified, Created, Comment, Folders, Files) with per-panel visibility; Created comes from filesystem metadata for real folders and stays empty for archive rows, Comment stays empty because 7zz 26.06 `-slt` exposes no per-entry comment, Folders/Files count real child directories/files for real folders and immediate archive descendants for virtual folders; Name/Size/Modified sort keys and T25 time display are unchanged, with captions translated through all seven locale tables (`PropertyName.rc:8-14,32,35-36`, `FSFolder.cpp:627-628`, `OpenArchive.cpp:348-351`)
+
 ## Owner decisions revisited by T11
 
 Both were open; T11 recorded these resolutions in decisions.md:

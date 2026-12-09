@@ -258,3 +258,12 @@ Each decision has a kittest pin in `crates/sevenz-fm/tests/ui.rs` that drags the
 ## What would change the estimate
 
 An upstream bump changes the denominator, not just the numerator: the monthly report-only freshness job detects a new tag or moved pin and opens one deduplicated investigation issue. An effect test added without a catalog row does not move these numbers; a row cannot become `effect-pinned` unless its cited test exists and carries the row ID.
+
+
+## G5 panel column sources
+
+| Column | Source | Decision |
+|---|---|---|
+| Created | `fs::Metadata::created` in the panel lister worker; `PropertyName.rc:9` | real folders show the timestamp; 7zz 26.06 `-slt` has no usable Created value in `tests/fixtures/sample.slt.txt` (probe zip prints `Created = ` empty), so archive rows show an empty cell |
+| Comment | `PropertyName.rc:32`, `OpenArchive.cpp:351` | column rendered for parity, cells intentionally empty: 7zz 26.06 `-slt` exposes no non-empty per-entry comment and upstream's Comment is an archive property; no value is invented |
+| Folders / Files | `FSFolder.cpp:627-628`, `OpenArchive.cpp:348-349` | real folder rows count child directories and files from `read_dir`; virtual folder rows count immediate `Entry::is_dir`/path descendants; file rows and unrepresentable counts stay empty |

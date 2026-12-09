@@ -732,7 +732,7 @@ DoD: upstream citations, kittest pins, `just check` green (incl `just parity`), 
 
 ### G5: panel columns parity
 
-Status: open. Priority P1. Severity H.
+Status: done (commit 45d6bb8, `just check` green; see roadmap Done). Priority P1. Severity H.
 Upstream default columns: Name, Size, Modified, Created, Comment, Folders, Files (`PanelItems.cpp:270-321`, `Common/PropIDUtils.cpp`). Ours shows three. Implement the derivable ones from `Entry`/`-slt` metadata and core filesystem info; for columns 7zz 26.06 cannot express (Created on all entries, Comment, Folders/Files counts per directory), either derive from real filesystem state where the panel is a real folder or record an explicit cited decision — never fabricate. Keep CTX-COLUMNS visibility (T23) intact.
 DoD: per-column decision with citation, unit/kittest pins, `just check` green, one commit, docs/gaps/features/tasks updated, pushed.
 
@@ -798,4 +798,5 @@ Decisions already recorded, NOT reopened by G3: the tree pane + Go/Ancestor addr
 - T32: navigation-port review (address bar, bookmarks, Tab/Alt focus and history deletion wired with tagged kittest pins; virtual folders and nested archives effect-pinned at the core layer; ten `NAV-*` rows added; see roadmap Done)
 - T42: desktop integration (distrobox app entry) — reproducible host-side script and fake-command shell test; see roadmap Done
 - G4: golden shell parity — menu order, exactly seven upstream toolbar buttons and the four-part status bar (commit 8d58305; `just check` green; see roadmap Done)
+- G5: seven upstream panel columns with derived values and cited empty cells (commit 45d6bb8; see roadmap Done)
 - T40: two-asset release verified remotely — all five jobs green in run 48356226445, both assets and SHA-256 digests verified against the run artifacts and notes, Linux asset rebuilt from the dispatch commit (new digest) and recorded; G1–G3 golden-image comparison queued but not started
