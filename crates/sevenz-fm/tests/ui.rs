@@ -2095,7 +2095,7 @@ fn the_parent_row_navigates_up_like_backspace() {
     single_panel(&mut harness);
     enter_dir(&mut harness, "sub");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == fake_path(&["root", "sub"])
+        app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
     harness.root().get_by_label("..").click();
     harness.run();
