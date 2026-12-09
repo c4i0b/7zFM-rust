@@ -9028,3 +9028,70 @@ fn menubar_and_toolbar_paint_classic_bevel_seams() {
         "toolbar buttons must paint a shadow bevel seam"
     );
 }
+
+#[test]
+fn directory_argument_opens_the_panel_browser() {
+    let tree = TempTree::new("t47-dir");
+    std::fs::write(tree.path().join("alpha.txt"), b"a").expect("write alpha");
+    std::fs::write(tree.path().join("beta.log"), b"b").expect("write beta");
+    std::fs::create_dir_all(tree.path().join("sub")).expect("create sub");
+    std::fs::write(tree.path().join("sub").join("inner.txt"), b"i").expect("write inner");
+    let start = tree.path().display().to_string();
+    let mut harness = state_harness(App::new(Some(start.clone())));
+    wait_for(&mut harness, |app| {
+        app.panels[0].listed_once && app.panels[0].list_rx.is_none()
+    });
+    let names: Vec<&str> = harness.state().panels[0]
+        .entries
+        .iter()
+        .map(|entry| entry.name.as_str())
+        .collect();
+    assert!(names.contains(&"alpha.txt"), "names: {names:?}");
+    assert!(names.contains(&"beta.log"), "names: {names:?}");
+    assert!(names.contains(&"sub"), "names: {names:?}");
+    harness.root().get_by_label_contains("alpha.txt");
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: tree.path().join("sub").display().to_string(),
+    });
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none()
+            && app.panels[0]
+                .entries
+                .iter()
+                .any(|entry| entry.name == "inner.txt")
+    });
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: start,
+    });
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none()
+            && app.panels[0]
+                .entries
+                .iter()
+                .any(|entry| entry.name == "alpha.txt")
+    });
+}
+
+#[test]
+fn archive_candidate_argument_still_opens_the_archive_view() {
+    let archive = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/sample.7z"
+    );
+    let mut harness = state_harness(App::new(Some(archive.to_owned())));
+    wait_for(&mut harness, |app| !app.entries.is_empty());
+    harness.root().get_by_label_contains("hello.txt");
+}
+
+#[test]
+fn nonexistent_path_argument_keeps_the_error_banner() {
+    let missing = std::env::temp_dir().join("sevenz-fm-ui-t47-missing");
+    let _ = std::fs::remove_file(&missing);
+    let missing = missing.display().to_string();
+    let mut harness = state_harness(App::new(Some(missing.clone())));
+    wait_for(&mut harness, |app| {
+        app.entries.is_empty() && app.error.is_some()
+    });
+}

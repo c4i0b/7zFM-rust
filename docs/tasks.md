@@ -721,7 +721,9 @@ Scope (for reference): extract the repeated GUI patterns into `crates/sevenz-fm/
 
 ### T47: Directory argument opens the panel browser (P0, released bug)
 
-Status: open. Priority P0. Blocks: T10-era behavior parity. Evidence: golden2 run (`~/Desktop/screenshots/golden2/report-list-nav.md`) — `7zfm-rust /home/caio/Desktop/todos_apps.txt`-style folder argument opens an EMPTY list because `open_archive` runs 7zz listing on a directory, which yields nothing. Upstream 7zFM opens the folder in its panel (`CPP/7zip/UI/FileManager/PanelFolderChange.cpp` `BindToPath`); our panel navigation (T4/T32) already supports folders — the CLI argument path just never uses it.
+Status: done. Priority P0. Evidence: golden2 run (`~/Desktop/screenshots/golden2/report-list-nav.md`) — `7zfm-rust /home/caio/Desktop/todos_apps.txt`-style folder argument opens an EMPTY list because `open_archive` runs 7zz listing on a directory, which yields nothing. Upstream 7zFM opens the folder in its panel (`CPP/7zip/UI/FileManager/PanelFolderChange.cpp` `BindToPath`); our panel navigation (T4/T32) already supports folders — the CLI argument path just never uses it.
+
+Landed: the first frame now routes a `pending_open` argument that is an existing directory and not an archive candidate through `navigate_panel` on the focused panel (same panel lister worker and reject policy as T4/T32 navigation); archive candidates and nonexistent paths keep the open-archive flow and error banner. Kittest pins in `crates/sevenz-fm/tests/ui.rs`: directory argument lists the real folder and navigates (subfolder, parent), an archive candidate still opens the archive view, a nonexistent path keeps the error banner. Upstream citations in docs/features.md (`FM.cpp:982-996`, `App.cpp:117-142`, `PanelFolderChange.cpp:76,315-334`).
 
 Scope: in `main.rs`/`App::new`, when the argument is an existing directory and not an archive candidate, start the app in panel navigation at that folder (panel list shows the real contents); archive candidates keep the current open-archive behavior; nonexistent paths keep the current error. Kittest pins red→green for both modes; docs/features.md updated.
 
@@ -875,5 +877,5 @@ Produce ~10 rendered PROTOTYPE screenshots of the main window (with a real listi
 8. Comfortable density: larger paddings/rows
 9. Accent color variant: system-following light/dark with a single accent color for selection/toolbar (owner picks later)
 10. Segoe-UI-style typography variant (metric-compatible open font)
-DoD: ten numbered PNGs rendered from the real app harness (no mockups), each annotated with its variant name in the report — **each prototype must show the menu bar visible or open** (owner asked to evaluate menus in every prototype); a summary table for the owner in the report; no repo image commits; `just check` green if any scaffolding lands (prefer a throwaway /tmp example); report with paths.
+DoD: ten numbered PNGs rendered from the real app harness (no mockups), each annotated with its variant name in the report — **each prototype must show the menu bar AND at least one OPEN dropdown/popup menu** (owner asked to evaluate menus open, e.g. the Add/compression options flow, not just the bar closed); a summary table for the owner in the report; no repo image commits; `just check` green if any scaffolding lands (prefer a throwaway /tmp example); report with paths.
 

@@ -5353,7 +5353,13 @@ impl App {
             self.messages.push(error.clone());
         }
         if let Some(path) = self.pending_open.take() {
-            self.open_archive(&path);
+            let is_directory = Path::new(&path).is_dir() && !is_archive_candidate(&path);
+            if is_directory {
+                self.focused_panel = 0;
+                self.navigate_panel(0, &path);
+            } else {
+                self.open_archive(&path);
+            }
         }
         self.add_dropped_files(ui.ctx());
         self.drain_dialog();
