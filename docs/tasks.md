@@ -764,6 +764,20 @@ Scope (audit only, no implementation):
 
 DoD: the four-way verdict table with evidence (capture paths under ~/Desktop/screenshots/parity-audit/), extension tracking landed in the parity artifacts, validator/`just parity` green, new tasks/decisions queued, docs updated, one commit, pushed. No claim without a capture or a cited source line.
 
+### T52: Context menu second pass — the entries that are now feasible
+
+Status: open. Priority P1 after T51. Owner compared the real 7zFM context menu on Windows 26.06 (build 2026-11-06) and asked what else is viable. Current menu (T13/T31/T26): Open, Open Inside, Rename, Copy To, Move To, Delete, Properties, CRC submenu (11 algorithms), Create Folder, Create File. Upstream reference (`CPP/7zip/UI/FileManager/PanelMenu.cpp:1083-1160`, `MyLoadMenu.cpp:588-739`, captions/accelerators in `resource.rc`):
+
+NOW FEASIBLE (implement):
+- **View (F3), Edit (F4), Open Outside (Shift+Enter)** — the G6 external-tool provider already launches configured programs (F3/F4/Edit > Diff are bound). Wire these three entries through the same provider; they were "no command exists" in T13 and are no longer so.
+- **7-Zip submenu**: `Add to archive...` (opens the existing Add dialog, T7 prefill), `Add to "<name>.7z"`, `Add to "<name>.zip"` (immediate add with the derived `CreateArchiveName` style name through the existing add flow, no dialog). Omit the `... and email` variants — upstream greys them without a mail client and Linux has no MAPI.
+- **Split file... / Combine files...** — upstream splits raw files in-process (`CPP/7zip/UI/FileManager/PanelSplitFile.cpp`), not through 7zz, so it is implementable in our `fsops` domain like copy/move/delete: a volume-size dialog (upstream `SplitDialog.rc` shapes) and byte-chunk splitting; combining concatenates the selected volumes back. Real filesystem effect tests (split then combine reproduces the original bytes), kittest pins for the dialog and dispatch.
+- **Accelerators in the labels** — upstream shows them (Open Enter, Open Inside Ctrl+PgDn, View F3, Edit F4, Open Outside Shift+Enter, Rename F2, Copy To F5, Move To F6, Delete Del, Properties Alt+Enter, Create Folder F7, Create File Ctrl+N). Render the same text in the popup and keep the keys bound.
+
+STAY DECIDED GAPS (cite, do not invent): `Comment...` (archive property, no 7zz switch), `Link...` (NTFS reparse points), `Alternate streams` (NTFS ADS), `Open Inside *` / `Open Inside #` (wildcard mount semantics we do not have), dynamic Shell/7-Zip verbs.
+
+DoD: every implemented entry has a kittest dispatch pin and, where it touches the filesystem/7zz, a real effect test; labels use upstream captions plus accelerators through the seven i18n tables; the decided gaps are cited in docs/gaps.md; `just check` green (incl `just parity`); one commit; docs updated; pushed.
+
 ### T40: Verify the two-asset release remotely (P1, after T39)
 
 Status: done (all five release jobs green in run 48356226445; both assets published and verified; see landing note). Blocks: none. Bookkeeping task: diagnose and fix the CI setup failure, then verify the release remotely; no new user-visible feature.
