@@ -64,6 +64,10 @@ Not a crate: the 7zz driver deliberately uses only std.
 
 egui's bundled Ubuntu-Light subset has no CJK glyphs, so zh-CN needs an extra font. This build embeds a development-time subset of Android's `DroidSansFallbackFull.ttf` (Apache License 2.0; notice in `crates/sevenz-fm/src/assets/DroidSansFallback-LICENSE.txt`) at `crates/sevenz-fm/src/assets/droid-sans-fallback-cjk-subset.ttf`. The subset covers the shipped zh-CN strings plus the 3,500 common Simplified Chinese characters of the PRC 通用规范汉字表一级字表 (gist `jjgod/1432945`), generated with fontTools; no font-related runtime dependency was added. `sevenz_fm::install_cjk_font` installs it as the lowest-priority fallback for both egui families only for CJK locales, and the harness calls the same function in its context setup.
 
+## Segoe typography fonts
+
+The default `Segoe` theme embeds Liberation Sans/Mono TTFs from the approved prototype (SIL OFL 1.1, notice in `crates/sevenz-fm/src/assets/LiberationFonts-OFL.txt`) and installs them as the highest-priority proportional/monospace faces when that theme is applied; the CJK fallback stays lowest-priority so zh-CN keeps its glyphs. The 15 px body/button, 11.5 px small, 21 px heading and 13.5 px monospace scales are theme style data, not a new dependency.
+
 ## Deliberate absences
 
 No archive-format crate (the official 7zz does all archive work, see architecture.md). No async runtime (no tokio): one process and one channel do not justify it. Each absence is a policy, not an oversight.

@@ -52,7 +52,7 @@ fn panel_archive_app() -> App {
 
 fn state_harness(app: App) -> Harness<'static, App> {
     Harness::builder()
-        .with_size([500.0, 400.0])
+        .with_size([500.0, 600.0])
         .with_max_steps(16)
         .build_ui_state(|ui, app: &mut App| app.render(ui), app)
 }

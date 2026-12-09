@@ -58,6 +58,8 @@ fn is_intentionally_identical(locale: Locale, key: Str) -> bool {
             | Str::PageSevenZip
             | Str::PageEditor
             | Str::EditorLabel
+            | Str::ThemeFluent
+            | Str::MenuMode
     ) {
         return true;
     }

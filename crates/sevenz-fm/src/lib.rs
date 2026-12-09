@@ -17,7 +17,7 @@ mod panel;
 pub mod theme;
 mod ui_kit;
 
-pub use theme::ThemeId;
+pub use theme::{ThemeId, ThemeMode};
 
 pub use command::{
     Command, DialogKind, ExternalTool, OptionsPage, ViewMode, ViewOption, WorkFolderMode,
@@ -1500,7 +1500,8 @@ pub struct App {
     pub icons: Icons,
     pub icons_rendered: Vec<&'static str>,
     pub theme: theme::ThemeId,
-    theme_rendered: Option<theme::ThemeId>,
+    pub theme_mode: theme::ThemeMode,
+    theme_rendered: Option<(theme::ThemeId, theme::ThemeMode)>,
     locale: Locale,
     cjk_font_ready: bool,
     last_render_locale: Locale,
@@ -1581,6 +1582,7 @@ impl App {
             locale: Locale::En,
             cjk_font_ready: false,
             theme: theme::ThemeId::default(),
+            theme_mode: theme::ThemeMode::default(),
             theme_rendered: None,
             last_render_locale: Locale::En,
         }
@@ -1780,7 +1782,10 @@ impl App {
                 }
             }
             Command::SetLocale { locale } => self.set_locale(locale),
-            Command::SetTheme { id } => self.theme = id,
+            Command::SetTheme { theme, mode } => {
+                self.theme = theme;
+                self.theme_mode = mode;
+            }
             Command::RefreshPanels => self.refresh_panels(),
             Command::FocusAddressBar { panel } => {
                 self.focused_panel = panel;
@@ -5793,9 +5798,10 @@ impl App {
     }
 
     pub fn render(&mut self, ui: &mut egui::Ui) {
-        if self.theme_rendered != Some(self.theme) {
-            theme::apply(ui.ctx(), self.theme);
-            self.theme_rendered = Some(self.theme);
+        let theme_state = (self.theme, self.theme_mode);
+        if self.theme_rendered != Some(theme_state) {
+            theme::apply(ui.ctx(), self.theme, self.theme_mode);
+            self.theme_rendered = Some(theme_state);
         }
         let requested = self.locale;
         let locale = if requested.is_cjk() && !self.cjk_font_ready {
@@ -6136,6 +6142,33 @@ impl App {
                     if ui.button(Str::MenuRefresh.text(locale)).clicked() {
                         command = Some(Command::RefreshPanels);
                     }
+                    ui.separator();
+                    egui::menu::SubMenuButton::new(Str::MenuTheme.text(locale)).ui(ui, |ui| {
+                        for theme in ThemeId::ALL {
+                            let selected = theme == self.theme;
+                            let label = theme.label().text(locale);
+                            let response = ui.add(egui::Button::new(label).selected(selected));
+                            if response.clicked() {
+                                command = Some(Command::SetTheme {
+                                    theme,
+                                    mode: self.theme_mode,
+                                });
+                            }
+                        }
+                    });
+                    egui::menu::SubMenuButton::new(Str::MenuMode.text(locale)).ui(ui, |ui| {
+                        for mode in ThemeMode::ALL {
+                            let selected = mode == self.theme_mode;
+                            let label = mode.label().text(locale);
+                            let response = ui.add(egui::Button::new(label).selected(selected));
+                            if response.clicked() {
+                                command = Some(Command::SetTheme {
+                                    theme: self.theme,
+                                    mode,
+                                });
+                            }
+                        }
+                    });
                 });
                 egui::menu::MenuButton::new(Str::MenuFavorites.text(locale)).ui(ui, |ui| {
                     if ui.button(Str::MenuAddToFavorites.text(locale)).clicked() {

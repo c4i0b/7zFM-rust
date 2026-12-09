@@ -1,7 +1,7 @@
-use egui::accesskit::Role;
+use egui::accesskit::{Role, Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use sevenz_fm::theme::{self, ThemeId};
+use sevenz_fm::theme::{self, ThemeId, ThemeMode};
 use sevenz_fm::{
     App, Column, Command, DialogKind, ExternalTool, FileOverwrite, FsEntry, FsOp, HELP_URL,
     HashAlgorithm, Locale, Op, OpOutcome, OptionsPage, SortKey, Str, TestTarget, TimeDisplay,
@@ -25,23 +25,30 @@ fn app() -> App {
 
 fn harness(app: &mut App) -> Harness<'_, ()> {
     let builder = Harness::builder()
-        .with_size([500.0, 400.0])
+        .with_size([500.0, 600.0])
         .with_max_steps(16);
     builder.build_ui(move |ui| app.render(ui))
 }
 
 fn state_harness(app: App) -> Harness<'static, App> {
     let builder = Harness::builder()
-        .with_size([500.0, 400.0])
+        .with_size([500.0, 600.0])
         .with_max_steps(16);
     builder.build_ui_state(|ui, app: &mut App| app.render(ui), app)
 }
 
 fn cjk_harness(app: App) -> Harness<'static, App> {
     let builder = Harness::builder()
-        .with_size([500.0, 400.0])
+        .with_size([500.0, 600.0])
         .with_max_steps(16)
         .with_context_setup(sevenz_fm::install_cjk_font);
+    builder.build_ui_state(|ui, app: &mut App| app.render(ui), app)
+}
+
+fn tall_harness(app: App) -> Harness<'static, App> {
+    let builder = Harness::builder()
+        .with_size([500.0, 900.0])
+        .with_max_steps(16);
     builder.build_ui_state(|ui, app: &mut App| app.render(ui), app)
 }
 
@@ -8535,7 +8542,7 @@ fn crc_submenu_closes_on_outside_click_without_dispatching_a_hash() {
 
 #[test]
 fn context_menu_outside_click_keeps_focus_selection_and_no_command() {
-    let mut harness = state_harness(archive_panel_app());
+    let mut harness = tall_harness(archive_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.state_mut().panels[0]
@@ -9269,28 +9276,134 @@ fn messages_dialog_rows_reflow_within_the_window_when_resized() {
     );
 }
 
+fn rgb(r: u8, g: u8, b: u8) -> egui::Color32 {
+    egui::Color32::from_rgb(r, g, b)
+}
+
+fn render_with_system_theme(app: &mut App, system: egui::Theme) -> egui::Context {
+    let ctx = egui::Context::default();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(500.0, 400.0),
+        )),
+        system_theme: Some(system),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| app.render(ui));
+    output.textures_delta.clear();
+    ctx
+}
+
 #[test]
-fn the_default_theme_is_the_system_following_registry_entry() {
-    let mut app = app();
-    assert_eq!(app.theme, ThemeId::System);
-    let mut harness = harness(&mut app);
+fn the_default_theme_is_segoe_with_automatic_mode() {
+    let app = app();
+    assert_eq!(app.theme, ThemeId::Segoe);
+    assert_eq!(app.theme_mode, ThemeMode::Automatic);
+    let mut harness = state_harness(app);
     harness.run();
-    let reference = egui::Context::default();
     assert_eq!(
         harness.ctx.options(|options| options.theme_preference),
-        reference.options(|options| options.theme_preference),
-        "the System registry entry must select egui's system-following preference"
+        egui::ThemePreference::System,
+        "Automatic must select egui's system-following preference"
     );
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
-        let visuals = harness.ctx.style_of(theme).visuals.clone();
-        let untouched = reference.style_of(theme).visuals.clone();
-        assert_eq!(visuals.panel_fill, untouched.panel_fill);
-        assert_eq!(visuals.window_fill, untouched.window_fill);
-        assert_eq!(visuals.extreme_bg_color, untouched.extreme_bg_color);
-        assert_eq!(visuals.selection.bg_fill, untouched.selection.bg_fill);
-        assert_eq!(visuals.widgets.inactive, untouched.widgets.inactive);
-        assert_eq!(visuals.dark_mode, untouched.dark_mode);
+        let style = harness.ctx.style_of(theme);
+        assert_eq!(style.text_styles[&egui::TextStyle::Body].size, 15.0);
+        assert_eq!(style.text_styles[&egui::TextStyle::Button].size, 15.0);
+        assert_eq!(style.text_styles[&egui::TextStyle::Small].size, 11.5);
+        assert_eq!(style.text_styles[&egui::TextStyle::Heading].size, 21.0);
+        assert_eq!(style.text_styles[&egui::TextStyle::Monospace].size, 13.5);
+        assert_eq!(style.spacing.extra_text_line_spacing, 1.0);
+        assert_eq!(
+            style.visuals.widgets.inactive.corner_radius,
+            egui::CornerRadius::same(3)
+        );
+        assert_eq!(style.visuals.window_shadow.blur, 14);
+        assert_eq!(
+            style.visuals.selection.bg_fill,
+            if theme == egui::Theme::Dark {
+                rgb(0x6C, 0xA8, 0xF0)
+            } else {
+                rgb(0x00, 0x5A, 0x9E)
+            }
+        );
     }
+    assert_eq!(&theme::SEGOE_SANS_FONT[..4], &[0, 1, 0, 0]);
+    assert_eq!(&theme::SEGOE_MONO_FONT[..4], &[0, 1, 0, 0]);
+}
+
+#[test]
+fn switching_the_theme_applies_its_palette_in_the_selected_mode() {
+    for (theme, mode, expected_fill, expected_selection) in [
+        (
+            ThemeId::HighContrast,
+            ThemeMode::Light,
+            egui::Color32::WHITE,
+            egui::Color32::BLACK,
+        ),
+        (
+            ThemeId::AccentBlue,
+            ThemeMode::Dark,
+            rgb(0x0F, 0x17, 0x2A),
+            rgb(0x1D, 0x4E, 0xD8),
+        ),
+    ] {
+        let mut harness = state_harness(app());
+        harness.run();
+        harness
+            .state_mut()
+            .dispatch(Command::SetTheme { theme, mode });
+        harness.run();
+        assert_eq!(harness.state().theme, theme);
+        assert_eq!(harness.state().theme_mode, mode);
+        let active = if mode == ThemeMode::Dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        };
+        let style = harness.ctx.style_of(active);
+        assert_eq!(
+            style.visuals.panel_fill, expected_fill,
+            "{theme:?} {mode:?}"
+        );
+        assert_eq!(
+            style.visuals.selection.bg_fill, expected_selection,
+            "{theme:?} {mode:?}"
+        );
+        assert_eq!(
+            harness.ctx.options(|options| options.theme_preference),
+            mode.preference()
+        );
+    }
+}
+
+#[test]
+fn the_mode_override_wins_over_the_system_theme() {
+    let automatic = render_with_system_theme(&mut app(), egui::Theme::Dark);
+    assert_eq!(automatic.theme(), egui::Theme::Dark);
+    assert_eq!(
+        automatic.global_style().visuals.selection.bg_fill,
+        rgb(0x6C, 0xA8, 0xF0)
+    );
+
+    let mut forced_light = app();
+    forced_light.theme_mode = ThemeMode::Light;
+    let light = render_with_system_theme(&mut forced_light, egui::Theme::Dark);
+    assert_eq!(light.theme(), egui::Theme::Light);
+    assert_eq!(
+        light.global_style().visuals.selection.bg_fill,
+        rgb(0x00, 0x5A, 0x9E)
+    );
+
+    let mut forced_dark = app();
+    forced_dark.theme_mode = ThemeMode::Dark;
+    let dark = render_with_system_theme(&mut forced_dark, egui::Theme::Light);
+    assert_eq!(dark.theme(), egui::Theme::Dark);
+    assert_eq!(
+        dark.global_style().visuals.selection.bg_fill,
+        rgb(0x6C, 0xA8, 0xF0)
+    );
 }
 
 #[test]
@@ -9310,17 +9423,20 @@ fn switching_to_the_classic_theme_applies_the_win32_classic_palette() {
     let style = ctx.style_of(egui::Theme::Light);
     assert_eq!(style.visuals.panel_fill, theme::FACE);
     assert_eq!(style.visuals.window_fill, theme::FACE);
-    assert_eq!(style.visuals.faint_bg_color, theme::FACE);
+    assert_eq!(style.visuals.faint_bg_color, rgb(0xC8, 0xC8, 0xC8));
     assert_eq!(style.visuals.extreme_bg_color, theme::WHITE);
     assert_eq!(style.visuals.selection.bg_fill, theme::NAVY);
     assert_eq!(style.visuals.selection.stroke.color, theme::WHITE);
-    assert_eq!(style.visuals.override_text_color, Some(theme::DARK));
+    assert_eq!(style.visuals.widgets.inactive.fg_stroke.color, theme::DARK);
     assert_eq!(style.visuals.window_corner_radius, egui::CornerRadius::ZERO);
     assert_eq!(style.visuals.widgets.inactive.weak_bg_fill, theme::FACE);
+    let dark = ctx.style_of(egui::Theme::Dark);
+    assert_eq!(dark.visuals.panel_fill, rgb(0x2B, 0x2B, 0x2B));
+    assert_eq!(dark.visuals.selection.bg_fill, rgb(0x10, 0x3A, 0x8C));
 }
 
 #[test]
-fn the_classic_theme_paints_bevel_seams_and_system_does_not() {
+fn the_classic_theme_paints_bevel_seams_and_the_default_does_not() {
     let paint = |theme_id: ThemeId| {
         let mut app = app();
         app.theme = theme_id;
@@ -9369,19 +9485,19 @@ fn the_classic_theme_paints_bevel_seams_and_system_does_not() {
         vertical_seam(&classic, theme::SHADOW),
         "classic toolbar buttons must paint a shadow bevel seam"
     );
-    let system = paint(ThemeId::System);
+    let segoe = paint(ThemeId::Segoe);
     assert!(
-        !horizontal_seam(&system, theme::WHITE) && !horizontal_seam(&system, theme::SHADOW),
-        "the system theme must not paint bevel seams on the menu bar"
+        !horizontal_seam(&segoe, theme::WHITE) && !horizontal_seam(&segoe, theme::SHADOW),
+        "the default theme must not paint bevel seams on the menu bar"
     );
     assert!(
-        !vertical_seam(&system, theme::SHADOW),
-        "the system theme must not paint bevel seams on the toolbar"
+        !vertical_seam(&segoe, theme::SHADOW),
+        "the default theme must not paint bevel seams on the toolbar"
     );
 }
 
 #[test]
-fn switching_back_to_system_restores_the_default_visuals() {
+fn switching_back_to_the_default_theme_restores_the_segoe_visuals() {
     let mut harness = state_harness({
         let mut app = app();
         app.theme = ThemeId::Classic;
@@ -9389,41 +9505,188 @@ fn switching_back_to_system_restores_the_default_visuals() {
     });
     harness.run();
     harness.state_mut().dispatch(Command::SetTheme {
-        id: ThemeId::System,
+        theme: ThemeId::Segoe,
+        mode: ThemeMode::Automatic,
     });
     harness.run();
-    let reference = egui::Context::default();
     assert_eq!(
         harness.ctx.options(|options| options.theme_preference),
-        reference.options(|options| options.theme_preference)
+        egui::ThemePreference::System
     );
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
         let visuals = harness.ctx.style_of(theme).visuals.clone();
-        let untouched = reference.style_of(theme).visuals.clone();
-        assert_eq!(visuals.panel_fill, untouched.panel_fill);
-        assert_eq!(visuals.window_fill, untouched.window_fill);
-        assert_eq!(visuals.selection.bg_fill, untouched.selection.bg_fill);
-        assert_eq!(visuals.widgets.inactive, untouched.widgets.inactive);
+        let expected = theme::style(ThemeId::Segoe, theme).visuals;
+        assert_eq!(visuals.panel_fill, expected.panel_fill);
+        assert_eq!(visuals.window_fill, expected.window_fill);
+        assert_eq!(visuals.selection.bg_fill, expected.selection.bg_fill);
+        assert_eq!(visuals.widgets.inactive, expected.widgets.inactive);
     }
 }
 
 #[test]
-fn every_registered_theme_applies_its_own_preference_and_bevels() {
-    assert_eq!(ThemeId::default(), ThemeId::System);
-    assert_eq!(ThemeId::ALL.len(), 2, "the registry lists every theme");
-    for id in ThemeId::ALL {
-        let ctx = egui::Context::default();
-        theme::apply(&ctx, id);
+fn every_registered_theme_applies_both_palette_pairs_and_every_mode() {
+    assert_eq!(ThemeId::default(), ThemeId::Segoe);
+    assert_eq!(ThemeMode::default(), ThemeMode::Automatic);
+    assert_eq!(ThemeId::ALL.len(), 10, "the registry lists every theme");
+    assert_eq!(ThemeMode::ALL.len(), 3, "the registry lists every mode");
+    for theme in ThemeId::ALL {
+        for mode in ThemeMode::ALL {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx, theme, mode);
+            for variant in [egui::Theme::Light, egui::Theme::Dark] {
+                let applied = ctx.style_of(variant);
+                let expected = theme::style(theme, variant);
+                assert_eq!(applied.visuals, expected.visuals, "{theme:?} {variant:?}");
+                assert_eq!(applied.spacing, expected.spacing, "{theme:?} {variant:?}");
+            }
+            assert_eq!(
+                ctx.options(|options| options.theme_preference),
+                mode.preference(),
+                "{theme:?} {mode:?}"
+            );
+            assert_eq!(
+                theme::bevels_enabled(&ctx),
+                theme.bevels(),
+                "{theme:?} {mode:?}"
+            );
+        }
+    }
+}
+
+fn open_theme_submenu(harness: &mut Harness<'static, App>) {
+    open_top_menu(harness, "View");
+    harness.root().get_by_label("Theme").click();
+    harness.run();
+    harness.run();
+}
+
+fn open_mode_submenu(harness: &mut Harness<'static, App>) {
+    open_top_menu(harness, "View");
+    harness.root().get_by_label("Mode").click();
+    harness.run();
+    harness.run();
+}
+
+#[test]
+fn view_theme_and_mode_submenus_check_the_current_theme_and_mode() {
+    let mut harness = tall_harness(app());
+    harness.run();
+    open_theme_submenu(&mut harness);
+    for theme in ThemeId::ALL {
+        let label = theme.label().text(Locale::En);
+        let node = harness.root().get_by_label(label);
         assert_eq!(
-            ctx.options(|options| options.theme_preference),
-            id.theme_preference(),
-            "each registry entry selects its own theme preference"
+            node.accesskit_node().toggled(),
+            Some(if theme == ThemeId::Segoe {
+                Toggled::True
+            } else {
+                Toggled::False
+            }),
+            "{label} must show whether it is the current theme"
         );
+    }
+    press_key(&mut harness, egui::Key::Escape);
+    harness.run();
+    open_mode_submenu(&mut harness);
+    for mode in ThemeMode::ALL {
+        let label = mode.label().text(Locale::En);
+        let node = harness.root().get_by_label(label);
         assert_eq!(
-            theme::bevels_enabled(&ctx),
-            id.bevels(),
-            "each registry entry selects its own bevel mode"
+            node.accesskit_node().toggled(),
+            Some(if mode == ThemeMode::Automatic {
+                Toggled::True
+            } else {
+                Toggled::False
+            }),
+            "{label} must show whether it is the current mode"
         );
+    }
+}
+
+#[test]
+fn view_theme_and_mode_entries_dispatch_the_selected_pair() {
+    let mut harness = tall_harness(app());
+    harness.run();
+    open_theme_submenu(&mut harness);
+    click_menu_entry(&harness, Str::ThemeHighContrast.text(Locale::En));
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetTheme {
+            theme: ThemeId::HighContrast,
+            mode: ThemeMode::Automatic,
+        })
+    );
+    assert_eq!(harness.state().theme, ThemeId::HighContrast);
+    assert_eq!(harness.state().theme_mode, ThemeMode::Automatic);
+
+    open_mode_submenu(&mut harness);
+    click_menu_entry(&harness, Str::ThemeDark.text(Locale::En));
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetTheme {
+            theme: ThemeId::HighContrast,
+            mode: ThemeMode::Dark,
+        })
+    );
+    assert_eq!(harness.state().theme, ThemeId::HighContrast);
+    assert_eq!(harness.state().theme_mode, ThemeMode::Dark);
+    let style = harness.ctx.style_of(egui::Theme::Dark);
+    assert_eq!(style.visuals.panel_fill, egui::Color32::BLACK);
+    assert_eq!(style.visuals.selection.bg_fill, rgb(0xFF, 0xFF, 0x00));
+}
+
+#[test]
+fn status_strip_spaces_every_cell_evenly_in_every_theme() {
+    for theme in ThemeId::ALL {
+        let mut app = app();
+        app.status = Some("done".to_owned());
+        app.selected.insert("hello.txt".to_owned());
+        let mut harness = state_harness(app);
+        harness.run();
+        harness.state_mut().dispatch(Command::SetTheme {
+            theme,
+            mode: ThemeMode::Light,
+        });
+        harness.run();
+        harness.run();
+        let root = harness.root();
+        let count_rect = root
+            .query_all_by_label_contains("object(s) selected")
+            .next()
+            .expect("the status count must render")
+            .rect();
+        let mut cells: Vec<egui::Rect> = root
+            .children_recursive()
+            .filter(|node| node.accesskit_node().role() == Role::Label)
+            .filter(|node| node.accesskit_node().bounding_box().is_some())
+            .filter(|node| {
+                let rect = node.rect();
+                rect.min.y >= count_rect.min.y - 1.0
+                    && rect.max.y <= count_rect.max.y + 1.0
+                    && rect.width() > 0.0
+            })
+            .filter(|node| node.accesskit_node().value().is_some_and(|v| !v.is_empty()))
+            .map(|node| node.rect())
+            .collect();
+        cells.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
+        assert!(
+            cells.len() >= 3,
+            "{theme:?} must render the four-part status strip"
+        );
+        let gaps: Vec<f32> = cells
+            .windows(2)
+            .map(|pair| pair[1].min.x - pair[0].max.x)
+            .collect();
+        for gap in &gaps[1..] {
+            assert!(
+                (gaps[0] - gap).abs() < 0.75,
+                "{theme:?} status cell gaps differ: {} vs {}",
+                gaps[0],
+                gap
+            );
+        }
     }
 }
 

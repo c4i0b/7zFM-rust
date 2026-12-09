@@ -254,21 +254,31 @@ pub fn column_header(ui: &mut egui::Ui, label: &str, width: f32) -> egui::Respon
 }
 
 pub fn status_bar(ui: &mut egui::Ui, path: &str, cells: &[String]) {
-    ui.horizontal(|ui| {
-        let separators = (cells.len() + 1) as f32;
-        let path_width = (ui.available_width()
-            - cells.iter().map(|cell| text_width(ui, cell)).sum::<f32>()
-            - separators * ui.spacing().item_spacing.x
-            - 24.0)
-            .max(40.0);
-        ui.add_sized(
-            [path_width, 18.0],
-            egui::Label::new(egui::WidgetText::from(path).monospace()).truncate(),
-        );
-        for cell in cells {
-            ui.separator();
-            ui.label(cell);
-        }
+    let rhythm = crate::theme::status_rhythm(ui.ctx());
+    ui.vertical(|ui| {
+        ui.add_space(rhythm.y);
+        ui.horizontal(|ui| {
+            let item_spacing = ui.spacing().item_spacing;
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let gaps = cells.len() as f32 * (2.0 * rhythm.x + 2.0);
+            let path_width = (ui.available_width()
+                - cells.iter().map(|cell| text_width(ui, cell)).sum::<f32>()
+                - gaps
+                - 24.0)
+                .max(40.0);
+            ui.add_sized(
+                [path_width, 18.0],
+                egui::Label::new(egui::WidgetText::from(path).monospace()).truncate(),
+            );
+            for cell in cells {
+                ui.add_space(rhythm.x);
+                ui.separator();
+                ui.add_space(rhythm.x);
+                ui.label(cell);
+            }
+            ui.spacing_mut().item_spacing.x = item_spacing.x;
+        });
+        ui.add_space(rhythm.y);
     });
 }
 

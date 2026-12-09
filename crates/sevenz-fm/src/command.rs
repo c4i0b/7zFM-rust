@@ -212,7 +212,8 @@ pub enum Command {
         locale: Locale,
     },
     SetTheme {
-        id: crate::theme::ThemeId,
+        theme: crate::theme::ThemeId,
+        mode: crate::theme::ThemeMode,
     },
     RefreshPanels,
     FocusAddressBar {
