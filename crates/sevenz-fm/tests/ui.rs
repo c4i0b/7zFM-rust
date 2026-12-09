@@ -2,9 +2,9 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{
-    App, Column, Command, DialogKind, FileOverwrite, FsEntry, FsOp, HELP_URL, HashAlgorithm,
-    Locale, Op, OpOutcome, OptionsPage, SortKey, Str, TestTarget, TimeDisplay, ViewMode,
-    ViewOption, WorkFolderMode, format_time,
+    App, Column, Command, DialogKind, ExternalTool, FileOverwrite, FsEntry, FsOp, HELP_URL,
+    HashAlgorithm, Locale, Op, OpOutcome, OptionsPage, SortKey, Str, TestTarget, TimeDisplay,
+    ViewMode, ViewOption, WorkFolderMode, format_time,
 };
 use sevenz_fm_core::OverwriteMode;
 use std::io;
@@ -6469,6 +6469,166 @@ fn options_language_page_switches_the_session_locale_parity_d_langpage_dispatch(
             page: OptionsPage::Language
         })
     );
+}
+
+#[test]
+fn options_dialog_renders_the_upstream_tab_set_and_new_pages() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    {
+        let window = harness.root().get_by_label("Options");
+        for caption in ["7-Zip", "Folders", "Editor", "Settings", "Language", "Help"] {
+            window.get_by_label(caption);
+        }
+    }
+    harness.root().get_by_label("7-Zip").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectOptionsPage {
+            page: OptionsPage::SevenZip
+        })
+    );
+    harness
+        .root()
+        .get_by_label("Eliminate duplication of root folder");
+    harness.root().get_by_label("Editor").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectOptionsPage {
+            page: OptionsPage::Editor
+        })
+    );
+    for caption in ["View:", "Editor:", "Diff:"] {
+        harness.root().get_by_label(caption);
+    }
+}
+
+#[test]
+fn options_editor_paths_browse_and_persist() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    harness.root().get_by_label("Editor").click();
+    harness.run();
+    assert_eq!(
+        harness.root().query_all_by_label("...").count(),
+        3,
+        "one browse button per editor setting"
+    );
+    harness
+        .root()
+        .query_all_by_label("...")
+        .next()
+        .expect("viewer browse")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestDialog {
+            kind: DialogKind::EditorViewer
+        })
+    );
+    harness.state_mut().dispatch(Command::SetEditorViewer {
+        path: "/usr/bin/less".to_owned(),
+    });
+    harness.state_mut().dispatch(Command::SetEditorEditor {
+        path: "/usr/bin/vi".to_owned(),
+    });
+    harness.state_mut().dispatch(Command::SetEditorDiff {
+        path: "/usr/bin/diff".to_owned(),
+    });
+    harness.run();
+    assert_eq!(harness.state().options.editor.viewer, "/usr/bin/less");
+    assert_eq!(harness.state().options.editor.editor, "/usr/bin/vi");
+    assert_eq!(harness.state().options.editor.diff, "/usr/bin/diff");
+}
+
+#[test]
+fn options_sevenzip_page_changes_the_extract_dialog_default() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    harness.root().get_by_label("7-Zip").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label("Eliminate duplication of root folder")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetEliminateDup { enabled: false })
+    );
+    assert!(!harness.state().options.eliminate_dup);
+    harness.state_mut().dispatch(Command::CloseOptions);
+    harness.state_mut().fs_lister = hidden_fs_map();
+    harness.state_mut().dispatch(Command::RefreshPanels);
+    wait_for(&mut harness, |app| {
+        app.panels[0]
+            .entries
+            .iter()
+            .any(|entry| entry.name == "arc.7z")
+    });
+    harness.root().get_by_label("arc.7z").click();
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestExtractFromPanel { panel: 0 });
+    harness.run();
+    assert!(!harness.state().extract.eliminate_dup);
+}
+
+#[test]
+fn f3_f4_and_edit_diff_launch_the_configured_external_tools() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = calls.clone();
+    let mut app = default_panel_app();
+    app.options.editor.viewer = "/bin/view".to_owned();
+    app.options.editor.editor = "/bin/edit".to_owned();
+    app.options.editor.diff = "/bin/compare".to_owned();
+    app.external_tool = Arc::new(move |program, paths| {
+        recorded.lock().unwrap().push((program, paths));
+        Ok(())
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt").click();
+    harness.run();
+    for (key, kind) in [
+        (egui::Key::F3, ExternalTool::Viewer),
+        (egui::Key::F4, ExternalTool::Editor),
+    ] {
+        harness.key_down(key);
+        harness.key_up(key);
+        harness.run();
+        assert_eq!(
+            harness.state().last_command(),
+            Some(&Command::LaunchTool { kind, panel: 0 })
+        );
+    }
+    open_top_menu(&mut harness, "Edit");
+    click_menu_entry(&harness, "Diff");
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::LaunchTool {
+            kind: ExternalTool::Diff,
+            panel: 0
+        })
+    );
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0].0, "/bin/view");
+    assert_eq!(calls[1].0, "/bin/edit");
+    assert_eq!(calls[2].0, "/bin/compare");
+    assert!(calls[0].1.contains(&fake_path(&["root", "alpha.txt"])));
 }
 
 #[test]

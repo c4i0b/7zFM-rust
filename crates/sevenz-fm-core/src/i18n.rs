@@ -435,6 +435,7 @@ define_strings! {
     DiffLabel => "Diff:",
     MenuDiff => "Diff",
     PasswordGroup => "Password",
+    ExternalToolNotSet => "set the tool in Options > Editor",
 }
 
 const fn table<'a>(pairs: &[(Str, &'a str)]) -> [&'a str; Str::COUNT] {
@@ -924,6 +925,10 @@ static PT_BR: [&str; Str::COUNT] = table(&[
     (Str::DiffLabel, "Comparar:"),
     (Str::MenuDiff, "Comparar"),
     (Str::PasswordGroup, "Senha"),
+    (
+        Str::ExternalToolNotSet,
+        "defina a ferramenta em Opções > Editor",
+    ),
 ]);
 
 static ES: [&str; Str::COUNT] = table(&[
@@ -1391,6 +1396,10 @@ static ES: [&str; Str::COUNT] = table(&[
     (Str::DiffLabel, "Comparar:"),
     (Str::MenuDiff, "Comparar"),
     (Str::PasswordGroup, "Contraseña"),
+    (
+        Str::ExternalToolNotSet,
+        "configure la herramienta en Opciones > Editor",
+    ),
 ]);
 
 static ZH_CN: [&str; Str::COUNT] = table(&[
@@ -1741,6 +1750,7 @@ static ZH_CN: [&str; Str::COUNT] = table(&[
     (Str::DiffLabel, "比较："),
     (Str::MenuDiff, "比较"),
     (Str::PasswordGroup, "密码"),
+    (Str::ExternalToolNotSet, "请在选项 > 编辑器中设置工具"),
 ]);
 
 static RU: [&str; Str::COUNT] = table(&[
@@ -2157,6 +2167,10 @@ static RU: [&str; Str::COUNT] = table(&[
     (Str::DiffLabel, "Сравнение:"),
     (Str::MenuDiff, "Сравнить"),
     (Str::PasswordGroup, "Пароль"),
+    (
+        Str::ExternalToolNotSet,
+        "укажите программу в разделе Параметры > Редактор",
+    ),
 ]);
 
 static DE: [&str; Str::COUNT] = table(&[
@@ -2609,6 +2623,10 @@ static DE: [&str; Str::COUNT] = table(&[
     (Str::DiffLabel, "Vergleich:"),
     (Str::MenuDiff, "Vergleich"),
     (Str::PasswordGroup, "Passwort"),
+    (
+        Str::ExternalToolNotSet,
+        "Werkzeug in Optionen > Editor festlegen",
+    ),
 ]);
 
 static FR: [&str; Str::COUNT] = table(&[
@@ -3103,4 +3121,8 @@ static FR: [&str; Str::COUNT] = table(&[
     (Str::DiffLabel, "Comparer :"),
     (Str::MenuDiff, "Comparer"),
     (Str::PasswordGroup, "Mot de passe"),
+    (
+        Str::ExternalToolNotSet,
+        "définir l'outil dans Options > Éditeur",
+    ),
 ]);

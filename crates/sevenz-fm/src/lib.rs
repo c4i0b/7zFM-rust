@@ -15,7 +15,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 mod command;
 mod panel;
 
-pub use command::{Command, DialogKind, OptionsPage, ViewMode, ViewOption, WorkFolderMode};
+pub use command::{
+    Command, DialogKind, ExternalTool, OptionsPage, ViewMode, ViewOption, WorkFolderMode,
+};
 pub use panel::{FlatListerProvider, FsListerProvider, Panel};
 pub use sevenz_fm_core::{
     BenchmarkOptions, Column, ColumnVisibility, ConflictInfo, FileInfo, FileOverwrite, FsEntry,
@@ -208,6 +210,7 @@ pub type ListerProvider =
     Arc<dyn Fn(String, Option<String>) -> io::Result<Vec<Entry>> + Send + Sync>;
 pub type HelpProvider = Arc<dyn Fn() -> io::Result<()> + Send + Sync>;
 pub type ClockProvider = Arc<dyn Fn() -> u64 + Send + Sync>;
+pub type ExternalToolProvider = Arc<dyn Fn(String, Vec<String>) -> io::Result<()> + Send + Sync>;
 
 fn real_clock() -> ClockProvider {
     Arc::new(|| {
@@ -497,12 +500,27 @@ fn real_dialogs() -> DialogsProvider {
             .save_file()
             .map(|p| vec![p]),
         DialogKind::AddFiles => rfd::FileDialog::new().pick_files(),
+        DialogKind::EditorViewer | DialogKind::EditorEditor | DialogKind::EditorDiff => {
+            rfd::FileDialog::new().pick_file().map(|p| vec![p])
+        }
     })
 }
 
 fn real_lister() -> ListerProvider {
     Arc::new(|path: String, password: Option<String>| {
         sevenz_fm_core::list_entries_with_password(Path::new(&path), password.as_deref())
+    })
+}
+
+fn real_external_tool() -> ExternalToolProvider {
+    Arc::new(|program, paths| {
+        if program.trim().is_empty() {
+            return Err(io::Error::other("no external tool configured"));
+        }
+        std::process::Command::new(program)
+            .args(paths)
+            .spawn()
+            .map(|_| ())
     })
 }
 
@@ -1376,10 +1394,19 @@ impl Default for ViewOptions {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EditorSettings {
+    pub viewer: String,
+    pub editor: String,
+    pub diff: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptionsDialog {
     pub open: bool,
     pub page: OptionsPage,
+    pub eliminate_dup: bool,
+    pub editor: EditorSettings,
 }
 
 impl Default for OptionsDialog {
@@ -1387,6 +1414,8 @@ impl Default for OptionsDialog {
         Self {
             open: false,
             page: OptionsPage::Folders,
+            eliminate_dup: true,
+            editor: EditorSettings::default(),
         }
     }
 }
@@ -1431,6 +1460,7 @@ pub struct App {
     pub flat_lister: FlatListerProvider,
     pub fs_ops: FsOpsProvider,
     pub help: HelpProvider,
+    pub external_tool: ExternalToolProvider,
     pub clock: ClockProvider,
     pub mount: MountProvider,
     pub op_runner: OpRunnerProvider,
@@ -1505,6 +1535,7 @@ impl App {
             flat_lister: panel::real_flat_fs_lister(),
             fs_ops: real_fs_ops(),
             help: real_help(),
+            external_tool: real_external_tool(),
             clock: real_clock(),
             mount: real_mount(),
             op_runner: real_op_runner(),
@@ -1755,6 +1786,11 @@ impl App {
                 self.work_folder.path = path;
                 self.work_folder.mode = WorkFolderMode::Specified;
             }
+            Command::SetEliminateDup { enabled } => self.options.eliminate_dup = enabled,
+            Command::SetEditorViewer { path } => self.options.editor.viewer = path,
+            Command::SetEditorEditor { path } => self.options.editor.editor = path,
+            Command::SetEditorDiff { path } => self.options.editor.diff = path,
+            Command::LaunchTool { kind, panel } => self.launch_tool(kind, panel),
             Command::SetViewOption { option, enabled } => match option {
                 ViewOption::ShowDots => self.view_options.show_dots = enabled,
                 ViewOption::ShowHidden => self.view_options.show_hidden = enabled,
@@ -2359,6 +2395,7 @@ impl App {
             items: names,
             dest,
             password,
+            eliminate_dup: self.options.eliminate_dup,
             ..ExtractDialog::default()
         };
     }
@@ -2395,6 +2432,34 @@ impl App {
             dialog.overwrite,
             false,
         );
+    }
+
+    fn launch_tool(&mut self, kind: ExternalTool, panel: usize) {
+        let program = match kind {
+            ExternalTool::Viewer => self.options.editor.viewer.clone(),
+            ExternalTool::Editor => self.options.editor.editor.clone(),
+            ExternalTool::Diff => self.options.editor.diff.clone(),
+        };
+        if program.trim().is_empty() {
+            self.error = Some(Str::ExternalToolNotSet.text(self.locale).to_owned());
+            return;
+        }
+        let names = self.operated_names(panel);
+        if names.is_empty() {
+            self.error = Some(Str::SelectFiles.text(self.locale).to_owned());
+            return;
+        }
+        if !self.panels[panel].archives.is_empty() {
+            return;
+        }
+        let paths: Vec<String> = names
+            .iter()
+            .map(|name| sevenz_fm_core::child_path(&self.panels[panel].path, name))
+            .collect();
+        let tool = self.external_tool.clone();
+        if let Err(error) = tool(program, paths) {
+            self.error = Some(localized_error(self.locale, &error.to_string()));
+        }
     }
 
     fn test_targets(&self, panel: usize) -> Vec<TestTarget> {
@@ -3530,6 +3595,15 @@ impl App {
                     DialogKind::OptionsWorkFolder => Command::SetWorkFolderPath {
                         path: picked[0].clone(),
                     },
+                    DialogKind::EditorViewer => Command::SetEditorViewer {
+                        path: picked[0].clone(),
+                    },
+                    DialogKind::EditorEditor => Command::SetEditorEditor {
+                        path: picked[0].clone(),
+                    },
+                    DialogKind::EditorDiff => Command::SetEditorDiff {
+                        path: picked[0].clone(),
+                    },
                 };
                 self.dispatch(command);
             }
@@ -3833,6 +3907,26 @@ impl App {
                     && !i.modifiers.shift
             }) {
                 Some(Command::SelectAllPanel { panel: index })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::F3)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::LaunchTool {
+                    kind: ExternalTool::Viewer,
+                    panel: index,
+                })
+            } else if ctx.input(|i| {
+                i.key_pressed(egui::Key::F4)
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.alt
+                    && !i.modifiers.shift
+            }) {
+                Some(Command::LaunchTool {
+                    kind: ExternalTool::Editor,
+                    panel: index,
+                })
             } else if ctx.input(|i| {
                 i.key_pressed(egui::Key::F5)
                     && !i.modifiers.ctrl
@@ -4624,7 +4718,12 @@ impl App {
         let mut page = None;
         let mut work_mode = None;
         let mut work_path = self.work_folder.path.clone();
-        let mut browse = false;
+        let mut browse = None;
+        let mut eliminate_dup = self.options.eliminate_dup;
+        let mut viewer = self.options.editor.viewer.clone();
+        let mut editor = self.options.editor.editor.clone();
+        let mut diff = self.options.editor.diff.clone();
+        let mut help = false;
         let mut dots = self.view_options.show_dots;
         let mut grid = self.view_options.show_grid;
         let mut single_click = self.view_options.single_click;
@@ -4642,7 +4741,9 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     for (candidate, caption) in [
+                        (OptionsPage::SevenZip, Str::PageSevenZip.text(locale)),
                         (OptionsPage::Folders, Str::PageFolders.text(locale)),
+                        (OptionsPage::Editor, Str::PageEditor.text(locale)),
                         (OptionsPage::Settings, Str::PageSettings.text(locale)),
                         (OptionsPage::Language, Str::LanguageLabel.text(locale)),
                     ] {
@@ -4655,6 +4756,9 @@ impl App {
                 });
                 ui.separator();
                 match current_page {
+                    OptionsPage::SevenZip => {
+                        ui.checkbox(&mut eliminate_dup, Str::EliminateDup.text(locale));
+                    }
                     OptionsPage::Folders => {
                         ui.label(Str::WorkFolderLabel.text(locale));
                         for (candidate, caption) in [
@@ -4677,9 +4781,28 @@ impl App {
                                     .desired_width(220.0),
                             );
                             if ui.button(Str::BrowseEllipsis.text(locale)).clicked() {
-                                browse = true;
+                                browse = Some(DialogKind::OptionsWorkFolder);
                             }
                         });
+                    }
+                    OptionsPage::Editor => {
+                        for (label, value, kind) in [
+                            (Str::ViewerLabel, &mut viewer, DialogKind::EditorViewer),
+                            (Str::EditorLabel, &mut editor, DialogKind::EditorEditor),
+                            (Str::DiffLabel, &mut diff, DialogKind::EditorDiff),
+                        ] {
+                            ui.horizontal(|ui| {
+                                ui.strong(label.text(locale));
+                                ui.add(
+                                    egui::TextEdit::singleline(value)
+                                        .hint_text(Str::PathHint.text(locale))
+                                        .desired_width(150.0),
+                                );
+                                if ui.button(Str::BrowseEllipsis.text(locale)).clicked() {
+                                    browse = Some(kind);
+                                }
+                            });
+                        }
                     }
                     OptionsPage::Settings => {
                         ui.checkbox(&mut dots, Str::ShowDotsLabel.text(locale));
@@ -4708,9 +4831,14 @@ impl App {
                     }
                 }
                 ui.separator();
-                if ui.button(Str::Close.text(locale)).clicked() {
-                    close = true;
-                }
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Close.text(locale)).clicked() {
+                        close = true;
+                    }
+                    if ui.button(Str::MenuHelp.text(locale)).clicked() {
+                        help = true;
+                    }
+                });
             });
         if let Some(page) = page {
             self.dispatch(Command::SelectOptionsPage { page });
@@ -4721,10 +4849,25 @@ impl App {
         if mode == WorkFolderMode::Specified && work_path != self.work_folder.path {
             self.dispatch(Command::SetWorkFolderPath { path: work_path });
         }
-        if browse {
-            self.dispatch(Command::RequestDialog {
-                kind: DialogKind::OptionsWorkFolder,
+        if eliminate_dup != self.options.eliminate_dup {
+            self.dispatch(Command::SetEliminateDup {
+                enabled: eliminate_dup,
             });
+        }
+        if viewer != self.options.editor.viewer {
+            self.dispatch(Command::SetEditorViewer { path: viewer });
+        }
+        if editor != self.options.editor.editor {
+            self.dispatch(Command::SetEditorEditor { path: editor });
+        }
+        if diff != self.options.editor.diff {
+            self.dispatch(Command::SetEditorDiff { path: diff });
+        }
+        if let Some(kind) = browse {
+            self.dispatch(Command::RequestDialog { kind });
+        }
+        if help {
+            self.dispatch(Command::ShowHelp);
         }
         if dots != self.view_options.show_dots {
             self.dispatch(Command::SetViewOption {
@@ -5487,6 +5630,12 @@ impl App {
                         command = Some(Command::SelectByType {
                             panel: self.focused_panel,
                             select: false,
+                        });
+                    }
+                    if ui.button(Str::MenuDiff.text(locale)).clicked() {
+                        command = Some(Command::LaunchTool {
+                            kind: ExternalTool::Diff,
+                            panel: self.focused_panel,
                         });
                     }
                 });

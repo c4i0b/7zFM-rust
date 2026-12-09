@@ -12,6 +12,16 @@ pub enum DialogKind {
     AddFolder,
     CopyDestination,
     OptionsWorkFolder,
+    EditorViewer,
+    EditorEditor,
+    EditorDiff,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExternalTool {
+    Viewer,
+    Editor,
+    Diff,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +34,9 @@ pub enum ViewMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptionsPage {
+    SevenZip,
     Folders,
+    Editor,
     Settings,
     Language,
 }
@@ -246,6 +258,22 @@ pub enum Command {
     },
     SetWorkFolderPath {
         path: String,
+    },
+    SetEliminateDup {
+        enabled: bool,
+    },
+    SetEditorViewer {
+        path: String,
+    },
+    SetEditorEditor {
+        path: String,
+    },
+    SetEditorDiff {
+        path: String,
+    },
+    LaunchTool {
+        kind: ExternalTool,
+        panel: usize,
     },
     SetViewOption {
         option: ViewOption,
