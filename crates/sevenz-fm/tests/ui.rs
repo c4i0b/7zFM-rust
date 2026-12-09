@@ -5198,6 +5198,7 @@ fn f2_renames_the_selected_item_through_the_file_worker_parity_m_rename_parity_k
     harness.root().get_by_label("OK").click();
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::SubmitRename));
+    wait_for(&mut harness, |_| records.lock().unwrap().len() == 1);
     assert_eq!(
         records.lock().unwrap().clone(),
         vec![RecordedFsOp {
@@ -5602,6 +5603,7 @@ fn open_root_folder_and_up_one_level_navigate_the_focused_panel_parity_m_open_ro
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    wait_for(&mut harness, |app| app.panels[0].list_rx.is_none());
     open_top_menu(&mut harness, "View");
     click_menu_entry(&harness, "Open Root Folder");
     harness.run();
@@ -6581,7 +6583,7 @@ fn file_delete_from_archive_uses_a_selected_archive_file_parity_cli_d() {
     });
     harness.run();
     harness.root().get_by_label("OK").click();
-    harness.run();
+    wait_for(&mut harness, |_| seen.lock().unwrap().len() == 1);
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::DeleteFromArchive {

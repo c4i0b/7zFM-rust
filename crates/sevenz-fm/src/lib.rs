@@ -1,7 +1,7 @@
 use eframe::egui;
 use sevenz_fm_core::{
     AddOptions, BackendDecision, CopyInfo, Entry, Format, InfoValue, Level, Method, OverwriteMode,
-    PathMode, ProgressCounts, UpdateMode, child_path, is_archive_candidate, mount_join,
+    PathMode, ProgressCounts, UpdateMode, child_path, is_archive_candidate,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -2333,8 +2333,7 @@ impl App {
                 .selection
                 .operated_names()
                 .into_iter()
-                .map(|name| mount_join(std::path::Path::new(&frame.inner), &name))
-                .map(|path| path.display().to_string())
+                .map(|name| sevenz_fm_core::archive_member_path(&frame.inner, &name))
                 .collect();
             return vec![TestTarget {
                 archive: frame.source.clone(),
@@ -2521,7 +2520,7 @@ impl App {
             let paths = self
                 .operated_names(panel)
                 .into_iter()
-                .map(|name| mount_join(Path::new(&inner), &name).display().to_string())
+                .map(|name| sevenz_fm_core::archive_member_path(&inner, &name))
                 .collect();
             (frame.source.clone(), paths)
         } else if let Some(archive) = self.archive.clone() {

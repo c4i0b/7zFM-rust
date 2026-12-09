@@ -34,6 +34,10 @@ fn normalize_inner(inner: &Path) -> String {
         .to_owned()
 }
 
+pub fn archive_member_path(inner: &str, name: &str) -> String {
+    normalize_inner(&mount_join(Path::new(inner), name))
+}
+
 pub fn strip_archive_prefix<'a>(path: &'a str, archive: &str) -> Option<&'a str> {
     let rest = path.strip_prefix(archive)?;
     if rest.is_empty() {
@@ -213,6 +217,14 @@ mod tests {
             None
         );
         assert_eq!(strip_archive_prefix(&archive, &archive), Some(""));
+    }
+
+    #[test]
+    fn archive_member_paths_keep_the_slash_separator_on_every_platform() {
+        assert_eq!(archive_member_path("", "hello.txt"), "hello.txt");
+        assert_eq!(archive_member_path("dir", "nested.txt"), "dir/nested.txt");
+        let inner = child_path("dir", "sub");
+        assert_eq!(archive_member_path(&inner, "file.txt"), "dir/sub/file.txt");
     }
 
     #[test]
