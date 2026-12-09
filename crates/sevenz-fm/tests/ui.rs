@@ -8431,3 +8431,507 @@ fn folders_history_stays_open_on_outside_click_with_no_stale_flag() {
         "the window and its open flag must agree after an outside click"
     );
 }
+
+fn sized_harness(size: [f32; 2], app: App) -> Harness<'static, App> {
+    Harness::builder()
+        .with_size(egui::Vec2::from(size))
+        .with_max_steps(16)
+        .build_ui_state(|ui, app: &mut App| app.render(ui), app)
+}
+
+fn listed_panel_harness(size: [f32; 2], app: App) -> Harness<'static, App> {
+    let mut harness = sized_harness(size, app);
+    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none() && !app.panels[0].entries.is_empty()
+    });
+    harness
+}
+
+fn resize_window(harness: &mut Harness<'static, App>, title: &str) -> (egui::Rect, egui::Rect) {
+    harness.step();
+    harness.step();
+    let before = harness
+        .root()
+        .get_by_role_and_label(Role::Window, title)
+        .rect();
+    let corner = before.max - egui::vec2(4.0, 4.0);
+    harness.hover_at(corner);
+    harness.step();
+    harness.drag_at(corner);
+    harness.step();
+    let target = corner + egui::vec2(200.0, 0.0);
+    harness.hover_at(target);
+    harness.step();
+    harness.drop_at(target);
+    harness.run();
+    let after = harness
+        .root()
+        .get_by_role_and_label(Role::Window, title)
+        .rect();
+    (before, after)
+}
+
+#[test]
+fn entry_list_and_tree_split_grow_with_the_window_width() {
+    let narrow = listed_panel_harness([900.0, 600.0], {
+        let mut app = default_panel_app();
+        app.panel_count = 1;
+        app
+    });
+    let wide = listed_panel_harness([1600.0, 900.0], {
+        let mut app = default_panel_app();
+        app.panel_count = 1;
+        app
+    });
+    let narrow_row = narrow.root().get_by_label("alpha.txt").rect();
+    let wide_row = wide.root().get_by_label("alpha.txt").rect();
+    assert!(
+        wide_row.width() > narrow_row.width() + 100.0,
+        "the entry list must widen with the window: {} -> {}",
+        narrow_row.width(),
+        wide_row.width()
+    );
+    let narrow_tree = narrow
+        .root()
+        .query_all_by_label_contains("collapse ")
+        .next()
+        .unwrap()
+        .rect();
+    let wide_tree = wide
+        .root()
+        .query_all_by_label_contains("collapse ")
+        .next()
+        .unwrap()
+        .rect();
+    assert!(
+        wide_row.min.x - wide_tree.min.x > narrow_row.min.x - narrow_tree.min.x + 200.0,
+        "the tree/list split must stay proportional: {} -> {}",
+        narrow_row.min.x - narrow_tree.min.x,
+        wide_row.min.x - wide_tree.min.x
+    );
+    let narrow_fraction = narrow_row.min.x / 900.0;
+    let wide_fraction = wide_row.min.x / 1600.0;
+    assert!(
+        (narrow_fraction - wide_fraction).abs() < 0.1,
+        "the tree/list split fraction must stay proportional: {narrow_fraction} vs {wide_fraction}"
+    );
+}
+
+#[test]
+fn panel_address_bar_grows_with_the_window_width() {
+    let narrow = listed_panel_harness([900.0, 600.0], {
+        let mut app = default_panel_app();
+        app.panel_count = 1;
+        app
+    });
+    let wide = listed_panel_harness([1600.0, 900.0], {
+        let mut app = default_panel_app();
+        app.panel_count = 1;
+        app
+    });
+    let path = fake_path(&["root"]);
+    let narrow_input = narrow
+        .root()
+        .get_all_by_value(&path)
+        .find(|node| node.accesskit_node().role() == Role::TextInput)
+        .unwrap()
+        .rect();
+    let wide_input = wide
+        .root()
+        .get_all_by_value(&path)
+        .find(|node| node.accesskit_node().role() == Role::TextInput)
+        .unwrap()
+        .rect();
+    assert!(
+        wide_input.width() > narrow_input.width() + 300.0,
+        "the address bar must stretch with the panel width like upstream: {} -> {}",
+        narrow_input.width(),
+        wide_input.width()
+    );
+}
+
+#[test]
+fn dual_panels_split_the_window_width_when_f9_is_pressed() {
+    for size in [[900.0, 600.0], [1600.0, 900.0]] {
+        let harness = listed_panel_harness(size, panel_app());
+        let row = harness.root().get_by_label("gamma.txt").rect();
+        assert!(
+            row.min.x >= size[0] * 0.42,
+            "the second panel must start near the window half: {} at {}",
+            row.min.x,
+            size[0]
+        );
+        assert!(
+            row.max.x <= size[0],
+            "the second panel must stay inside the window: {row:?} at {}",
+            size[0]
+        );
+        if size[0] == 1600.0 {
+            let narrow = listed_panel_harness([900.0, 600.0], panel_app());
+            let narrow_row = narrow.root().get_by_label("gamma.txt").rect();
+            assert!(
+                row.width() > narrow_row.width() + 50.0,
+                "each dual-panel list must widen with the window: {} -> {}",
+                narrow_row.width(),
+                row.width()
+            );
+        }
+    }
+}
+
+#[test]
+fn column_headers_reflow_with_the_window_width() {
+    let narrow = listed_panel_harness([900.0, 600.0], {
+        let mut app = default_panel_app();
+        app.panel_count = 1;
+        app
+    });
+    let wide = listed_panel_harness([1600.0, 900.0], {
+        let mut app = default_panel_app();
+        app.panel_count = 1;
+        app
+    });
+    let narrow_name = narrow.root().get_by_label("Name").rect();
+    let wide_name = wide.root().get_by_label("Name").rect();
+    assert!(
+        wide_name.width() > narrow_name.width() + 100.0,
+        "the Name column must stretch with the window like upstream's full-width list view: {} -> {}",
+        narrow_name.width(),
+        wide_name.width()
+    );
+}
+
+#[test]
+fn status_bar_cells_stay_on_a_single_line_at_small_and_large_viewports() {
+    for size in [[900.0, 600.0], [1600.0, 900.0]] {
+        let mut app = default_panel_app();
+        app.panel_count = 1;
+        let mut harness = listed_panel_harness(size, app);
+        let long = format!("{}/{}", fake_path(&["root"]), "directory".repeat(12));
+        harness.state_mut().panels[0].path = long.clone();
+        harness.run();
+        let path = harness
+            .root()
+            .query_all_by_value(&long)
+            .next()
+            .unwrap()
+            .rect();
+        let count = harness
+            .root()
+            .query_all_by_label_contains("object(s) selected")
+            .next()
+            .unwrap()
+            .rect();
+        assert!(
+            (count.min.y - path.min.y).abs() < 2.0,
+            "status cells must reflow onto one line like upstream's fixed status parts at {size:?}: {:?} vs {:?}",
+            path,
+            count
+        );
+        assert!(count.max.x <= size[0]);
+    }
+}
+
+#[test]
+fn toolbar_button_groups_stay_visible_at_small_and_large_viewports() {
+    for size in [[900.0, 600.0], [1600.0, 900.0]] {
+        let harness = listed_panel_harness(size, panel_app());
+        for label in ["Add", "Extract", "Test", "Copy", "Move", "Delete", "Info"] {
+            let rect = harness.root().get_by_label(label).rect();
+            assert!(
+                rect.max.x <= size[0] && rect.min.x >= 0.0,
+                "toolbar button {label} must stay inside the window at {size:?}: {rect:?}"
+            );
+        }
+    }
+}
+
+fn dialog_window(harness: &Harness<'static, App>, title: &str) -> egui::Rect {
+    harness
+        .root()
+        .get_by_role_and_label(Role::Window, title)
+        .rect()
+}
+
+fn assert_dialog_row_fills_dialog_width(
+    harness: &Harness<'static, App>,
+    title: &str,
+    rightmost: egui::Rect,
+) {
+    let window = dialog_window(harness, title);
+    assert!(
+        rightmost.max.x >= window.max.x - 14.0,
+        "{title}'s text-field row must fill the dialog width with no dead space: field row ends at {:.1}, window ends at {:.1}",
+        rightmost.max.x,
+        window.max.x
+    );
+}
+
+fn dialog_text_input(harness: &Harness<'static, App>, title: &str) -> egui::Rect {
+    harness
+        .root()
+        .get_by_role_and_label(Role::Window, title)
+        .get_by_role(Role::TextInput)
+        .rect()
+}
+
+#[test]
+fn copy_dialog_destination_field_fills_the_dialog_and_grows_when_resized() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestCopy { panel: 0 });
+    harness.run();
+    assert_dialog_row_fills_dialog_width(
+        &harness,
+        "Copy",
+        harness.root().get_by_label("...").rect(),
+    );
+    let (before, after) = resize_window(&mut harness, "Copy");
+    assert!(after.width() > before.width() + 1.0);
+    let input = dialog_text_input(&harness, "Copy");
+    assert!(
+        input.width() > 300.0,
+        "the Copy destination field must stretch with the dialog like upstream's ChangeSubWindowSizeX: width {}",
+        input.width()
+    );
+    assert_dialog_row_fills_dialog_width(
+        &harness,
+        "Copy",
+        harness.root().get_by_label("...").rect(),
+    );
+}
+
+#[test]
+fn create_folder_and_create_file_fields_fill_the_dialog_width() {
+    let mut harness = resizable_harness(default_panel_app());
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none() && !app.panels[0].entries.is_empty()
+    });
+    harness
+        .state_mut()
+        .dispatch(Command::OpenNewFolder { panel: 0 });
+    harness.run();
+    assert_dialog_row_fills_dialog_width(
+        &harness,
+        "Create Folder",
+        dialog_text_input(&harness, "Create Folder"),
+    );
+    let (before, after) = resize_window(&mut harness, "Create Folder");
+    assert!(after.width() > before.width() + 1.0);
+    let input = dialog_text_input(&harness, "Create Folder");
+    assert!(
+        input.width() > 200.0,
+        "the Create Folder field must stretch with the dialog like upstream's ComboDialog OnSize: width {}",
+        input.width()
+    );
+    assert_dialog_row_fills_dialog_width(&harness, "Create Folder", input);
+    harness
+        .root()
+        .get_by_label(Str::Cancel.text(Locale::En))
+        .click();
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::OpenCreateFile { panel: 0 });
+    harness.run();
+    assert_dialog_row_fills_dialog_width(
+        &harness,
+        "Create File",
+        dialog_text_input(&harness, "Create File"),
+    );
+}
+
+#[test]
+fn selection_dialog_field_fills_the_dialog_width() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenSelectionDialog {
+        panel: 0,
+        select: true,
+    });
+    harness.run();
+    assert_dialog_row_fills_dialog_width(
+        &harness,
+        "Select...",
+        dialog_text_input(&harness, "Select..."),
+    );
+}
+
+#[test]
+fn add_dialog_archive_path_fills_the_dialog_width() {
+    let mut harness = resizable_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "one.7z".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::OpenAddDialogForPanel { panel: 0 });
+    harness.run();
+    let window = harness
+        .root()
+        .get_by_label(Str::AddToArchive.text(Locale::En));
+    let browse = window.get_by_label("Browse").rect();
+    let window = window.rect();
+    assert!(
+        browse.max.x >= window.max.x - 14.0,
+        "the Add archive path row must fill the dialog width like upstream's CompressDialog combo: field row ends at {:.1}, window ends at {:.1}",
+        browse.max.x,
+        window.max.x
+    );
+}
+
+#[test]
+fn extract_dialog_path_field_fills_the_dialog_width() {
+    let mut harness = resizable_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness
+        .state_mut()
+        .dispatch(Command::RequestExtractFromPanel { panel: 0 });
+    harness.run();
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "one.7z".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestExtractFromPanel { panel: 0 });
+    harness.run();
+    let title = format!("Extract : {}", fake_path(&["root", "one.7z"]));
+    let window = harness.root().get_by_label_contains(&title).rect();
+    let dots = harness.root().get_by_label("...").rect();
+    assert!(
+        dots.max.x >= window.max.x - 14.0,
+        "the Extract destination row must fill the dialog width like upstream's ExtractDialog combo: field row ends at {:.1}, window ends at {:.1}",
+        dots.max.x,
+        window.max.x
+    );
+}
+
+#[test]
+fn options_editor_and_working_folder_fields_fill_the_dialog_width() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    harness
+        .root()
+        .get_all_by_label("Folders")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    let window = harness
+        .root()
+        .get_by_role_and_label(Role::Window, "Options");
+    assert_dialog_row_fills_dialog_width(&harness, "Options", window.get_by_label("...").rect());
+    harness.root().get_by_label("Editor").click();
+    harness.run();
+    let window = harness
+        .root()
+        .get_by_role_and_label(Role::Window, "Options");
+    assert_dialog_row_fills_dialog_width(
+        &harness,
+        "Options",
+        window.get_all_by_label("...").next().unwrap().rect(),
+    );
+    let window = dialog_window(&harness, "Options");
+    let input = harness
+        .root()
+        .get_all_by_role(Role::TextInput)
+        .next()
+        .unwrap()
+        .rect();
+    assert!(
+        input.max.x >= window.max.x - 60.0,
+        "the editor path field must stretch across the Options page like upstream's EditPage rows: field ends at {:.1}, window ends at {:.1}",
+        input.max.x,
+        window.max.x
+    );
+}
+
+#[test]
+fn progress_dialog_lines_reflow_within_the_window_when_resized() {
+    let (release, gate) = mpsc::channel::<()>();
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = emit_then_complete(
+        vec![
+            "a long operation line that must never be clipped outside the dialog window".to_owned(),
+        ],
+        Some(gate),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut harness = resizable_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    let (before, after) = resize_window(&mut harness, "Progress");
+    assert!(after.width() > before.width() + 1.0);
+    let window = dialog_window(&harness, "Progress");
+    let line = harness
+        .root()
+        .get_all_by(|node| {
+            node.value()
+                .is_some_and(|v| v.contains("a long operation line"))
+        })
+        .next()
+        .unwrap()
+        .rect();
+    assert!(
+        line.max.x <= window.max.x + 1.0,
+        "streamed progress lines must reflow inside the dialog: line ends at {:.1}, window ends at {:.1}",
+        line.max.x,
+        window.max.x
+    );
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+}
+
+#[test]
+fn messages_dialog_rows_reflow_within_the_window_when_resized() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().messages = vec![
+        "a long diagnostic message that must never be clipped outside the messages window"
+            .to_owned(),
+    ];
+    harness.state_mut().dispatch(Command::ShowMessages);
+    harness.run();
+    let (before, after) = resize_window(&mut harness, Str::MessagesTitle.text(Locale::En));
+    assert!(after.width() > before.width() + 1.0);
+    let window = dialog_window(&harness, Str::MessagesTitle.text(Locale::En));
+    let message = harness
+        .root()
+        .query_all_by_label_contains("a long diagnostic message")
+        .next()
+        .unwrap()
+        .rect();
+    assert!(
+        message.max.x <= window.max.x + 1.0,
+        "message rows must reflow inside the window: message ends at {:.1}, window ends at {:.1}",
+        message.max.x,
+        window.max.x
+    );
+}

@@ -791,6 +791,20 @@ fn render_progress_body(
     }
 }
 
+fn label_reserve(ui: &egui::Ui, text: &str) -> f32 {
+    egui::WidgetText::from(text.to_owned())
+        .strong()
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::FontSelection::Default,
+        )
+        .size()
+        .x
+        + ui.spacing().item_spacing.x
+}
+
 fn localized_info_rows(locale: Locale, rows: Vec<(Str, InfoValue)>) -> Vec<(String, String)> {
     rows.into_iter()
         .map(|(key, value)| {
@@ -4366,15 +4380,18 @@ impl App {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong(static_text);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.copy_prompt.dest)
-                            .hint_text(Str::DestinationFolder.text(locale))
-                            .desired_width(240.0),
-                    );
-                    if ui.button("...").clicked() {
-                        browse = true;
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("...").clicked() {
+                            browse = true;
+                        }
+                        let reserve = label_reserve(ui, static_text);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.copy_prompt.dest)
+                                .hint_text(Str::DestinationFolder.text(locale))
+                                .desired_width(ui.available_width() - reserve),
+                        );
+                        ui.strong(static_text);
+                    });
                 });
                 ui.add_space(4.0);
                 ui.monospace(&self.copy_prompt.info);
@@ -4506,12 +4523,15 @@ impl App {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong(Str::FolderName.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.new_folder.name)
-                            .hint_text(Str::FolderNameHint.text(locale))
-                            .desired_width(200.0),
-                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let reserve = label_reserve(ui, Str::FolderName.text(locale));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_folder.name)
+                                .hint_text(Str::FolderNameHint.text(locale))
+                                .desired_width(ui.available_width() - reserve),
+                        );
+                        ui.strong(Str::FolderName.text(locale));
+                    });
                 });
                 ui.horizontal(|ui| {
                     if ui.button(Str::Ok.text(locale)).clicked() {
@@ -4541,12 +4561,15 @@ impl App {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong(Str::FileName.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.create_file.name)
-                            .hint_text(Str::FileNameHint.text(locale))
-                            .desired_width(200.0),
-                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let reserve = label_reserve(ui, Str::FileName.text(locale));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.create_file.name)
+                                .hint_text(Str::FileNameHint.text(locale))
+                                .desired_width(ui.available_width() - reserve),
+                        );
+                        ui.strong(Str::FileName.text(locale));
+                    });
                 });
                 ui.horizontal(|ui| {
                     if ui.button(Str::Ok.text(locale)).clicked() {
@@ -4616,12 +4639,15 @@ impl App {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong(Str::SelectMaskLabel.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.selection_dialog.mask)
-                            .hint_text(Str::SelectMaskLabel.text(locale))
-                            .desired_width(200.0),
-                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let reserve = label_reserve(ui, Str::SelectMaskLabel.text(locale));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.selection_dialog.mask)
+                                .hint_text(Str::SelectMaskLabel.text(locale))
+                                .desired_width(ui.available_width() - reserve),
+                        );
+                        ui.strong(Str::SelectMaskLabel.text(locale));
+                    });
                 });
                 ui.horizontal(|ui| {
                     if ui.button(Str::Ok.text(locale)).clicked() {
@@ -4774,15 +4800,20 @@ impl App {
                             }
                         }
                         ui.horizontal(|ui| {
-                            ui.add_enabled(
-                                mode == WorkFolderMode::Specified,
-                                egui::TextEdit::singleline(&mut work_path)
-                                    .hint_text(Str::PathHint.text(locale))
-                                    .desired_width(220.0),
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button(Str::BrowseEllipsis.text(locale)).clicked() {
+                                        browse = Some(DialogKind::OptionsWorkFolder);
+                                    }
+                                    ui.add_enabled(
+                                        mode == WorkFolderMode::Specified,
+                                        egui::TextEdit::singleline(&mut work_path)
+                                            .hint_text(Str::PathHint.text(locale))
+                                            .desired_width(ui.available_width()),
+                                    );
+                                },
                             );
-                            if ui.button(Str::BrowseEllipsis.text(locale)).clicked() {
-                                browse = Some(DialogKind::OptionsWorkFolder);
-                            }
                         });
                     }
                     OptionsPage::Editor => {
@@ -4792,15 +4823,21 @@ impl App {
                             (Str::DiffLabel, &mut diff, DialogKind::EditorDiff),
                         ] {
                             ui.horizontal(|ui| {
-                                ui.strong(label.text(locale));
-                                ui.add(
-                                    egui::TextEdit::singleline(value)
-                                        .hint_text(Str::PathHint.text(locale))
-                                        .desired_width(150.0),
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.button(Str::BrowseEllipsis.text(locale)).clicked() {
+                                            browse = Some(kind);
+                                        }
+                                        let reserve = label_reserve(ui, label.text(locale));
+                                        ui.add(
+                                            egui::TextEdit::singleline(value)
+                                                .hint_text(Str::PathHint.text(locale))
+                                                .desired_width(ui.available_width() - reserve),
+                                        );
+                                        ui.strong(label.text(locale));
+                                    },
                                 );
-                                if ui.button(Str::BrowseEllipsis.text(locale)).clicked() {
-                                    browse = Some(kind);
-                                }
                             });
                         }
                     }
@@ -5108,17 +5145,20 @@ impl App {
             .resizable(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong(Str::ArchivePath.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.add.archive_path)
-                            .hint_text(Str::NewArchiveFile.text(locale))
-                            .desired_width(240.0),
-                    );
-                    if ui.button(Str::Browse.text(locale)).clicked() {
-                        self.dispatch(Command::RequestDialog {
-                            kind: DialogKind::AddArchivePath,
-                        });
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(Str::Browse.text(locale)).clicked() {
+                            self.dispatch(Command::RequestDialog {
+                                kind: DialogKind::AddArchivePath,
+                            });
+                        }
+                        let reserve = label_reserve(ui, Str::ArchivePath.text(locale));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.add.archive_path)
+                                .hint_text(Str::NewArchiveFile.text(locale))
+                                .desired_width(ui.available_width() - reserve),
+                        );
+                        ui.strong(Str::ArchivePath.text(locale));
+                    });
                 });
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_label(Str::FormatLabel.text(locale))
@@ -5333,15 +5373,18 @@ impl App {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong(Str::ExtractTo.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut dest)
-                            .hint_text(Str::DestinationFolder.text(locale))
-                            .desired_width(220.0),
-                    );
-                    if ui.button("...").clicked() {
-                        browse = true;
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("...").clicked() {
+                            browse = true;
+                        }
+                        let reserve = label_reserve(ui, Str::ExtractTo.text(locale));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut dest)
+                                .hint_text(Str::DestinationFolder.text(locale))
+                                .desired_width(ui.available_width() - reserve),
+                        );
+                        ui.strong(Str::ExtractTo.text(locale));
+                    });
                 });
                 ui.horizontal(|ui| {
                     ui.strong(Str::SelectedItems.text(locale));
@@ -6010,14 +6053,55 @@ impl App {
             .unwrap_or_default();
         egui::Panel::bottom("statusbar").show(ui, |ui| {
             ui.horizontal(|ui| {
+                let status_status = self.status.clone();
+                let mut trailing = vec![
+                    status_count.clone(),
+                    status_selected_size.clone(),
+                    status_focused_size.clone(),
+                    status_focused_date.clone(),
+                ];
+                if let Some(status) = &status_status {
+                    trailing.push(status.clone());
+                }
+                let cell_width = |ui: &egui::Ui, text: &str| {
+                    egui::WidgetText::from(text.to_owned())
+                        .into_galley(
+                            ui,
+                            Some(egui::TextWrapMode::Extend),
+                            f32::INFINITY,
+                            egui::FontSelection::Default,
+                        )
+                        .size()
+                        .x
+                };
+                let separators = (trailing.len() + 1) as f32;
+                let path_width = (ui.available_width()
+                    - trailing.iter().map(|t| cell_width(ui, t)).sum::<f32>()
+                    - separators * ui.spacing().item_spacing.x
+                    - 24.0)
+                    .max(40.0);
                 if self.archive.is_some() {
-                    ui.monospace(
-                        self.archive
-                            .as_deref()
-                            .unwrap_or(Str::NoneArchive.text(locale)),
+                    ui.add_sized(
+                        [path_width, 18.0],
+                        egui::Label::new(
+                            egui::WidgetText::from(
+                                self.archive
+                                    .as_deref()
+                                    .unwrap_or(Str::NoneArchive.text(locale)),
+                            )
+                            .monospace(),
+                        )
+                        .truncate(),
                     );
                 } else {
-                    ui.monospace(&self.panels[self.focused_panel].path);
+                    ui.add_sized(
+                        [path_width, 18.0],
+                        egui::Label::new(
+                            egui::WidgetText::from(&self.panels[self.focused_panel].path)
+                                .monospace(),
+                        )
+                        .truncate(),
+                    );
                 }
                 ui.separator();
                 ui.label(&status_count);
@@ -6027,7 +6111,7 @@ impl App {
                 ui.label(&status_focused_size);
                 ui.separator();
                 ui.label(&status_focused_date);
-                if let Some(status) = &self.status {
+                if let Some(status) = &status_status {
                     ui.separator();
                     ui.label(status);
                 }
@@ -6039,7 +6123,7 @@ impl App {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.dest)
                         .hint_text(Str::DestinationFolder.text(locale))
-                        .desired_width(280.0),
+                        .desired_width(ui.available_width() - 320.0),
                 );
                 if ui.button(Str::Browse.text(locale)).clicked() {
                     self.dispatch(Command::RequestDialog {

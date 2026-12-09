@@ -234,28 +234,34 @@ pub fn show(
                     ui.memory_mut(|memory| memory.request_focus(address_id));
                 }
                 ui.horizontal(|ui| {
-                    let response = ui.add(
-                        egui::TextEdit::singleline(&mut panel.address_input)
-                            .id(address_id)
-                            .hint_text(Str::PathHint.text(locale))
-                            .desired_width(200.0),
-                    );
-                    let enter_pressed = (response.has_focus() || response.lost_focus())
-                        && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if ui.button(Str::Go.text(locale)).clicked() || enter_pressed {
-                        commands.push(Command::NavigatePanel {
-                            panel: index,
-                            path: panel.address_input.clone(),
-                        });
-                    }
-                    egui::menu::MenuButton::new(Str::AddressAncestors.text(locale)).ui(ui, |ui| {
-                        for ancestor in ancestor_paths(&panel.path) {
-                            if ui.button(&ancestor).clicked() {
-                                commands.push(Command::NavigatePanel {
-                                    panel: index,
-                                    path: ancestor,
-                                });
-                            }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        egui::menu::MenuButton::new(Str::AddressAncestors.text(locale)).ui(
+                            ui,
+                            |ui| {
+                                for ancestor in ancestor_paths(&panel.path) {
+                                    if ui.button(&ancestor).clicked() {
+                                        commands.push(Command::NavigatePanel {
+                                            panel: index,
+                                            path: ancestor,
+                                        });
+                                    }
+                                }
+                            },
+                        );
+                        let go_clicked = ui.button(Str::Go.text(locale)).clicked();
+                        let edit = ui.add(
+                            egui::TextEdit::singleline(&mut panel.address_input)
+                                .id(address_id)
+                                .hint_text(Str::PathHint.text(locale))
+                                .desired_width(ui.available_width()),
+                        );
+                        let enter_pressed = (edit.has_focus() || edit.lost_focus())
+                            && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        if go_clicked || enter_pressed {
+                            commands.push(Command::NavigatePanel {
+                                panel: index,
+                                path: panel.address_input.clone(),
+                            });
                         }
                     });
                 });
@@ -266,7 +272,7 @@ pub fn show(
                 ui.separator();
                 ui.horizontal_top(|ui| {
                     if panel.archives.is_empty() {
-                        let tree_width = (ui.available_width() * 0.35).clamp(80.0, 200.0);
+                        let tree_width = (ui.available_width() * 0.35).max(80.0);
                         ui.vertical(|ui| {
                             ui.set_width(tree_width);
                             show_tree(
@@ -328,15 +334,71 @@ pub fn show(
                                 });
                                 return;
                             }
-                            let columns = panel.columns.columns();
-                            egui::Grid::new(format!("panel-grid-{index}"))
-                                .striped(options.show_grid)
-                                .num_columns(if details { columns.len() } else { 1 })
-                                .show(ui, |ui| {
-                                    if details {
-                                        for column in &columns {
+                            ui.vertical(|ui| {
+                                let columns = panel.columns.columns();
+                                let measured_width = |ui: &mut egui::Ui, text: String| {
+                                    egui::WidgetText::from(text)
+                                        .into_galley(
+                                            ui,
+                                            Some(egui::TextWrapMode::Extend),
+                                            f32::INFINITY,
+                                            egui::FontSelection::Default,
+                                        )
+                                        .size()
+                                        .x
+                                        + 16.0
+                                };
+                                let mut fixed_widths = Vec::new();
+                                for column in columns.iter().skip(1) {
+                                    let mut width =
+                                        measured_width(ui, column.header().text(locale).to_owned());
+                                    for entry in &rows {
+                                        width = width.max(measured_width(
+                                            ui,
+                                            column_value(entry, *column, options.time_display)
+                                                .to_string(),
+                                        ));
+                                    }
+                                    fixed_widths.push(width);
+                                }
+                                let spacing = ui.spacing().item_spacing.x;
+                                let fixed_sum: f32 = fixed_widths.iter().sum();
+                                let name_width = (ui.available_width()
+                                    - fixed_sum
+                                    - spacing * (columns.len() as f32 + 1.0))
+                                    .max(ui.available_width() * 0.3)
+                                    .max(60.0);
+                                if details {
+                                    ui.horizontal(|ui| {
+                                        let label = Str::ColumnName.text(locale);
+                                        let response = ui.add_sized(
+                                            [name_width, 20.0],
+                                            egui::Button::new(label),
+                                        );
+                                        if response.clicked() {
+                                            commands.push(Command::FocusPanel { panel: index });
+                                            if let Some(key) = Column::Name.sort_key() {
+                                                commands
+                                                    .push(Command::SortPanel { panel: index, key });
+                                            }
+                                        }
+                                        show_column_menu(
+                                            ui,
+                                            &response,
+                                            panel,
+                                            index,
+                                            Column::Name,
+                                            commands,
+                                            locale,
+                                        );
+                                        for (column, width) in
+                                            columns.iter().skip(1).zip(&fixed_widths)
+                                        {
                                             let label = column.header().text(locale);
-                                            let response = ui.button(label);
+                                            let response = ui.add_sized(
+                                                [*width, 20.0],
+                                                egui::Button::new(label),
+                                            );
                                             if response.clicked() {
                                                 commands.push(Command::FocusPanel { panel: index });
                                                 if let Some(key) = column.sort_key() {
@@ -351,27 +413,57 @@ pub fn show(
                                                 locale,
                                             );
                                         }
-                                        ui.end_row();
+                                    });
+                                    ui.separator();
+                                }
+                                for (row_index, entry) in rows.iter().enumerate() {
+                                    if options.show_grid && details && row_index % 2 == 1 {
+                                        let rect = egui::Rect::from_min_size(
+                                            ui.cursor().min,
+                                            egui::vec2(name_width + fixed_sum, 24.0),
+                                        );
+                                        ui.painter().rect_filled(
+                                            rect,
+                                            0.0,
+                                            ui.visuals().faint_bg_color,
+                                        );
                                     }
-                                    for entry in &rows {
+                                    let row_width = if details {
+                                        name_width
+                                    } else {
+                                        ui.available_width()
+                                    };
+                                    ui.horizontal(|ui| {
                                         let response = show_row(
-                                            ui, panel, index, entry, commands, options, None,
+                                            ui,
+                                            panel,
+                                            index,
+                                            entry,
+                                            commands,
+                                            options,
+                                            Some(egui::vec2(row_width, 20.0)),
                                         );
                                         show_context_menu(
                                             ui, &response, panel, index, entry, commands, locale,
                                         );
                                         if details {
-                                            for column in columns.iter().skip(1) {
-                                                ui.label(column_value(
-                                                    entry,
-                                                    *column,
-                                                    options.time_display,
-                                                ));
+                                            for (column, width) in
+                                                columns.iter().skip(1).zip(&fixed_widths)
+                                            {
+                                                ui.add_sized(
+                                                    [*width, 20.0],
+                                                    egui::Label::new(column_value(
+                                                        entry,
+                                                        *column,
+                                                        options.time_display,
+                                                    )),
+                                                );
                                             }
                                         }
-                                        ui.end_row();
-                                    }
-                                });
+                                        response
+                                    });
+                                }
+                            });
                         });
                 });
             });

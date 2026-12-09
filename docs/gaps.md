@@ -163,6 +163,18 @@ Where upstream defines a resource string, T14 uses it instead of invented Englis
 - **Confirm File Copy** (`S-CONFIRM-FILE-COPY`): `resource.rc:214` titles the drag-to-archive confirmation whose question is `IDS_WANT_TO_COPY_FILES` at `PanelDrag.cpp:2613`. Copying into an archive is refused here (features.md), so the title has no caller.
 - **Split strings** (`S-SPLIT-CONFIRM-TITLE`, `S-SPLIT-VOL-MUST-BE-SMALLER`): `resource.rc:259,261` are shown at `PanelSplitFile.cpp:298,290` for more than 100 volumes and for a volume not smaller than the source. Both belong to the decided raw-file Split gap above and are not rendered without an operation.
 
+## G8 resize and layout-reflow re-verification
+
+No catalog row covers layout geometry, so the resize/reflow surface is documented here instead of the checklist. The owner-reported divergences were verified against the pinned upstream clone `d3296e3` and fixed with kittest pins at two sizes per surface (see docs/tasks.md#G8 for the full citation list):
+
+- **Entry list did not widen** (`Panel.cpp:607-642` stretches `_listView` over `xSize`): the details/list rows are now justified — the Name column fills the remaining panel width — instead of an `egui::Grid` that sizes every column to its content.
+- **Text fields truncated with free space** (`ComboDialog.cpp:42-57` and `CopyDialog.cpp:38-53` restretch the combo on resize; `CompressDialog.rc:63`, `ExtractDialog.rc:32`, `EditPage2.rc:4,8,12`, `FoldersPage2.rc:8` size the fields to the dialog width): the address bar and the Add/Extract/Copy/Create Folder/Create File/Select/Options-Folders/Options-Editor fields now stretch across their row, with a measured label reserve instead of a fill that fed back into the egui window size.
+- **Tree/list split** (`FM.cpp:177-185` keeps the splitter ratio on resize): the tree pane takes a proportional 35% of the panel (min 80) where it was hard-capped at 200px.
+- **Status cells** (`Panel.cpp:578-579` fixed parts with a `-1` filler): the path cell truncates at a measured width so all cells stay on one line at any window size.
+- **Dual-panel split** (`FM.cpp:1215-1229`): both panels' lists widen with the window; pinned at 900x600 and 1600x900.
+
+Fixed-size frames stay fixed per T30; the reflow applies to control widths inside them, matching the upstream `.rc` field widths. The `egui::Grid` details table, the fixed 200px tree cap and the fixed 150–280px dialog fields were this build's own simplifications, not upstream behavior; all three are now cited and pinned.
+
 ## Explicit decisions (not gaps)
 
 These rows are `intentional-diff`: the difference is understood and cited, so no task is owed. See the anchors referenced from the catalog.
