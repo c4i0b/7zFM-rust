@@ -378,7 +378,8 @@ fn extract_without_destination_or_selection_fails_loud() {
 }
 
 #[test]
-fn extract_dialog_renders_upstream_path_overwrite_and_password_fields() {
+fn extract_dialog_renders_upstream_path_overwrite_and_password_fields_parity_s_extract_overwrite_ask_parity_s_extract_overwrite_rename_parity_s_extract_overwrite_rename_existing_parity_s_extract_overwrite_skip_existing_parity_s_extract_overwrite_without_prompt_parity_s_extract_paths_full_parity_s_extract_paths_no()
+ {
     let mut app = app();
     app.extract.open = true;
     app.extract.archive = "sample.7z".to_owned();
@@ -6472,7 +6473,7 @@ fn options_language_page_switches_the_session_locale_parity_d_langpage_dispatch(
 }
 
 #[test]
-fn options_dialog_renders_the_upstream_tab_set_and_new_pages() {
+fn options_dialog_renders_the_upstream_tab_set_and_new_pages_parity_d_menupage() {
     let mut harness = state_harness(panel_app());
     harness.run();
     harness.state_mut().dispatch(Command::OpenOptions);
@@ -6508,7 +6509,7 @@ fn options_dialog_renders_the_upstream_tab_set_and_new_pages() {
 }
 
 #[test]
-fn options_editor_paths_browse_and_persist() {
+fn options_editor_paths_browse_and_persist_parity_d_editpage() {
     let mut harness = state_harness(panel_app());
     harness.run();
     harness.state_mut().dispatch(Command::OpenOptions);
@@ -6585,7 +6586,7 @@ fn options_sevenzip_page_changes_the_extract_dialog_default() {
 }
 
 #[test]
-fn f3_f4_and_edit_diff_launch_the_configured_external_tools() {
+fn f3_f4_and_edit_diff_launch_the_configured_external_tools_parity_m_diff() {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let recorded = calls.clone();
     let mut app = default_panel_app();

@@ -91,6 +91,8 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 - G5: Panel columns parity (user-visible) — Details view shows the seven upstream defaults (Name, Size, Modified, Created, Comment, Folders, Files) with per-panel visibility; Created comes from filesystem metadata for real folders and stays empty for archive rows, Comment stays empty because 7zz 26.06 `-slt` exposes no per-entry comment, Folders/Files count real child directories/files for real folders and immediate archive descendants for virtual folders; Name/Size/Modified sort keys and T25 time display are unchanged, with captions translated through all seven locale tables (`PropertyName.rc:8-14,32,35-36`, `FSFolder.cpp:627-628`, `OpenArchive.cpp:348-351`)
 
+- G6: dialog field parity — Add Options/Encryption fields (raw `-m`, `-ssw`, `-sdel`, Show Password), Extract path/overwrite/password fields (`-spe`, `-ao`, masked password), Options 7-Zip/Editor tabs with F3/F4 and Edit > Diff bound to configured external tools (commits a10928f, 85bbd1f, 8a2d701; `just check` green); Windows-only controls stay cited gaps, catalog now 269 applicable / 153 wired / 69 effect-pinned / 17 intentional-diff / 30 gaps
+
 ## Owner decisions revisited by T11
 
 Both were open; T11 recorded these resolutions in decisions.md:

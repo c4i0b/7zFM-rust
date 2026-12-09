@@ -267,3 +267,10 @@ An upstream bump changes the denominator, not just the numerator: the monthly re
 | Created | `fs::Metadata::created` in the panel lister worker; `PropertyName.rc:9` | real folders show the timestamp; 7zz 26.06 `-slt` has no usable Created value in `tests/fixtures/sample.slt.txt` (probe zip prints `Created = ` empty), so archive rows show an empty cell |
 | Comment | `PropertyName.rc:32`, `OpenArchive.cpp:351` | column rendered for parity, cells intentionally empty: 7zz 26.06 `-slt` exposes no non-empty per-entry comment and upstream's Comment is an archive property; no value is invented |
 | Folders / Files | `FSFolder.cpp:627-628`, `OpenArchive.cpp:348-349` | real folder rows count child directories and files from `read_dir`; virtual folder rows count immediate `Entry::is_dir`/path descendants; file rows and unrepresentable counts stay empty |
+
+
+## G6 dialog decisions (7zz 26.06)
+
+- Add: Word size (`CompressDialog.rc:80-82`, `CompressDialog.cpp:2196-2208` zstd `targetLength`) and memory estimates (`rc:86-91`, `CompressDialog.cpp:2780`) are absent: no 7zz switch or event. SFX (`rc:117`) fails on Linux with "cannot find specified SFX module / 7zCon.sfx". Encryption method (`rc:140-143`) has no switch (`-mhe` is fixed AES-256).
+- Extract: rename-on-extract (`ExtractDialog.rc:35-36`) is absent because 7zz has no rename switch; absolute pathnames (`Extract.rc:26`) are absent because they write outside the guarded destination; Restore file security (`rc:51-52`) is Windows-only.
+- Options: System page (`SystemPage.rc:7-31`) and the 7-Zip shell/Zone.Id controls (`MenuPage2.rc:7-14`) are Windows registry/shell/ADS-only. F3/F4 and Edit > Diff are now bound to configured external tools (`EditPage2.rc:3-14`, `PanelKey.cpp:114,123`, `MyLoadMenu.cpp:775`); the earlier "External viewer and editor are GUI-only" decision is closed.

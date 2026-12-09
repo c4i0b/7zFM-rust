@@ -738,7 +738,7 @@ DoD: per-column decision with citation, unit/kittest pins, `just check` green, o
 
 ### G6: dialog field parity (Add, Extract, Options)
 
-Status: open. Priority P1. Severity H.
+Status: done (commits f1cea6e/ddac045/6be2603, cherry-picked as a10928f/85bbd1f/8a2d701; `just check` green). Priority P1. Severity H.
 - Add: upstream `CompressDialog.rc:61-147` has Archive+..., format/level/method/dictionary/word size/solid/threads/memory estimates/split/parameters, separate Options (SFX, shared files, delete after) and Encryption (two password fields, Show Password, method, encrypt names), OK/Cancel/Help. Ours collapses these. Implement the fields expressible by 7zz 26.06 builders with effect or kittest pins; document each unavailable field with a citation (no invented controls).
 - Extract: upstream `ExtractDialog.rc:30-59` has Extract to+..., name checkbox/edit, Path mode, Eliminate duplication of root folder, Overwrite mode, Password group with Show Password, Restore file security, OK/Cancel/Help. Reuse the existing overwrite/password/seam implementations; expose them in this dialog; document Windows security as out of scope.
 - Options: upstream six tabs (System, 7-Zip, Folders, Editor, Settings, Language — `OptionsDialog.cpp:32-55`, `SystemPage.rc:7-31`, `resource.rc:144`); ours has three. Add the tabs whose settings exist here (7-Zip/Editor) with real controls; record System file-association as a Windows-only decision.
@@ -799,4 +799,5 @@ Decisions already recorded, NOT reopened by G3: the tree pane + Go/Ancestor addr
 - T42: desktop integration (distrobox app entry) — reproducible host-side script and fake-command shell test; see roadmap Done
 - G4: golden shell parity — menu order, exactly seven upstream toolbar buttons and the four-part status bar (commit 8d58305; `just check` green; see roadmap Done)
 - G5: seven upstream panel columns with derived values and cited empty cells (commit 45d6bb8; see roadmap Done)
+- G6: Add/Extract/Options field parity with cited Windows-only absences (commits a10928f, 85bbd1f, 8a2d701; see roadmap Done)
 - T40: two-asset release verified remotely — all five jobs green in run 48356226445, both assets and SHA-256 digests verified against the run artifacts and notes, Linux asset rebuilt from the dispatch commit (new digest) and recorded; G1–G3 golden-image comparison queued but not started
