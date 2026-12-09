@@ -1744,6 +1744,9 @@ impl App {
                         is_dir: true,
                         size: None,
                         modified: None,
+                        created: None,
+                        folders: None,
+                        files: None,
                     },
                 );
                 sevenz_fm_core::move_focus(&rows, delta, shift, &mut self.panels[panel].selection);

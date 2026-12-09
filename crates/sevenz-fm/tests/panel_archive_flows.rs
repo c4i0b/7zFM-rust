@@ -24,6 +24,9 @@ fn fs_entry(name: &str, is_dir: bool, size: Option<u64>) -> FsEntry {
         is_dir,
         size,
         modified: None,
+        created: None,
+        folders: None,
+        files: None,
     }
 }
 

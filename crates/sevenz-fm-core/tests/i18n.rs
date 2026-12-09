@@ -195,6 +195,10 @@ fn label_helpers_map_to_table_keys() {
     assert_eq!(SortKey::Size.header(), Str::ColumnSize);
     assert_eq!(SortKey::Modified.header(), Str::ColumnModified);
     assert_eq!(Str::LevelNormal.text(Locale::En), "Normal");
+    assert_eq!(Str::ColumnCreated.text(Locale::En), "Created");
+    assert_eq!(Str::ColumnComment.text(Locale::En), "Comment");
+    assert_eq!(Str::ColumnFolders.text(Locale::En), "Folders");
+    assert_eq!(Str::ColumnFiles.text(Locale::En), "Files");
     assert_eq!(Str::UpdateSynchronize.text(Locale::En), "Synchronize files");
     assert_eq!(Str::MethodLzma2.text(Locale::En), "LZMA2");
 }

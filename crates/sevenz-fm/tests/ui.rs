@@ -1973,6 +1973,9 @@ fn fs_entry(name: &str, is_dir: bool, size: Option<u64>, modified: Option<u64>) 
         is_dir,
         size,
         modified,
+        created: None,
+        folders: None,
+        files: None,
     }
 }
 
@@ -5895,11 +5898,11 @@ fn tools_options_entry_opens_the_upstream_options_window_parity_m_options_parity
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::OpenOptions));
     let root = harness.root();
-    root.get_by_label("Options");
-    root.get_by_label("Folders");
-    root.get_by_label("Settings");
-    root.get_by_label("Language");
-    root.get_by_label("Close").click();
+    let options = root.get_by_label("Options");
+    options.get_by_label("Folders");
+    options.get_by_label("Settings");
+    options.get_by_label("Language");
+    options.get_by_label("Close").click();
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::CloseOptions));
     assert!(!harness.state().options.open);
@@ -5927,7 +5930,11 @@ fn options_folders_page_switches_pages_and_persists_the_working_folder_parity_d_
     harness.run();
     harness.state_mut().dispatch(Command::OpenOptions);
     harness.run();
-    harness.root().get_by_label("Folders").click();
+    harness
+        .root()
+        .get_by_label("Options")
+        .get_by_label("Folders")
+        .click();
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -5971,6 +5978,9 @@ fn options_folders_page_switches_pages_and_persists_the_working_folder_parity_d_
         is_dir: false,
         size: Some(1),
         modified: None,
+        created: None,
+        folders: None,
+        files: None,
     }];
     harness.state_mut().dispatch(Command::OpenPanelEntry {
         panel: 0,
@@ -6019,6 +6029,9 @@ fn options_settings_page_time_levels_change_panel_timestamps_parity_m_view_time_
         is_dir: false,
         size: Some(1),
         modified: Some(NOW),
+        created: None,
+        folders: None,
+        files: None,
     }];
     harness.run();
     let day = format_time(NOW, TimeDisplay::Day);
@@ -6283,7 +6296,11 @@ fn options_language_page_switches_the_session_locale_parity_d_langpage_dispatch(
         })
     );
     assert_eq!(harness.state().locale(), Locale::PtBr);
-    harness.root().get_by_label("Pastas");
+    harness
+        .root()
+        .query_all_by_label("Pastas")
+        .last()
+        .expect("the options folder page must follow the selected language");
     harness.root().get_by_label("Idioma:");
     harness.root().get_by_label("Idioma").click();
     harness.run();
@@ -6608,6 +6625,148 @@ fn right_clicking_a_column_header_hides_and_restores_columns_parity_ctx_columns(
     assert!(harness.state().panels[0].columns.visible(Column::Size));
     harness.root().get_by_label("Size");
     harness.root().get_by_label("100");
+}
+
+#[test]
+fn details_view_renders_all_seven_upstream_column_headers() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    for caption in [
+        "Name", "Size", "Modified", "Created", "Comment", "Folders", "Files",
+    ] {
+        harness.root().get_by_label(caption);
+    }
+}
+
+#[test]
+fn column_popup_offers_and_toggles_the_added_columns() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    harness.root().get_by_label("Name").click_secondary();
+    harness.run();
+    for caption in ["Created", "Comment", "Folders", "Files"] {
+        assert!(
+            harness.root().query_all_by_label(caption).count() > 1,
+            "the column popup must offer {caption}"
+        );
+    }
+    harness
+        .root()
+        .query_all_by_label("Folders")
+        .find(|node| node.accesskit_node().toggled().is_some())
+        .expect("the column popup must offer Folders")
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::ToggleColumn {
+            panel: 0,
+            column: Column::Folders
+        })
+    );
+    assert!(!harness.state().panels[0].columns.visible(Column::Folders));
+    assert!(harness.root().query_by_label("Folders").is_none());
+    harness.root().get_by_label("Name").click_secondary();
+    harness.run();
+    harness
+        .root()
+        .query_all_by_label("Folders")
+        .find(|node| node.accesskit_node().toggled().is_some())
+        .expect("the column popup must offer Folders")
+        .click();
+    harness.run();
+    assert!(harness.state().panels[0].columns.visible(Column::Folders));
+    harness.root().get_by_label("Folders");
+}
+
+#[test]
+fn real_folder_rows_render_created_and_child_counts_from_metadata() {
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let root = std::env::temp_dir().join(format!(
+        "sevenz-fm-columns-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos()
+    ));
+    let child = root.join("child");
+    std::fs::create_dir_all(child.join("nested")).expect("create child folder");
+    std::fs::write(child.join("one.txt"), b"1").expect("create file");
+    std::fs::write(child.join("two.txt"), b"22").expect("create file");
+    std::fs::File::open(&child)
+        .expect("open child folder")
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+        .expect("set child modification time");
+    let _cleanup = Cleanup(root.clone());
+    let expected_created = std::fs::metadata(&child)
+        .expect("child metadata")
+        .created()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_secs());
+
+    let mut app = App::new(None);
+    app.panels[0].path = root.display().to_string();
+    app.panels[0].address_input = root.display().to_string();
+    let mut harness = state_harness(app);
+    wait_panel_ready(&mut harness, 0);
+    let row = harness.state().panels[0]
+        .entries
+        .iter()
+        .find(|entry| entry.name == "child")
+        .expect("real folder row")
+        .clone();
+    assert_eq!(row.created, expected_created);
+    assert_eq!(row.folders, Some(1));
+    assert_eq!(row.files, Some(2));
+    harness.run();
+    if let Some(created) = expected_created {
+        harness
+            .root()
+            .get_by_label(&format_time(created, TimeDisplay::Second));
+    }
+    harness.root().get_by_label("1");
+    harness.root().get_by_label("2");
+}
+
+#[test]
+fn archive_rows_have_no_created_value_and_count_only_real_children() {
+    let mut app = archive_panel_app();
+    app.panel_count = 1;
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    harness.state_mut().dispatch(Command::OpenPanelEntry {
+        panel: 0,
+        name: "arc.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| {
+        !app.panels[0].archives.is_empty() && !app.panels[0].entries.is_empty()
+    });
+    let entries = harness.state().panels[0].entries.clone();
+    assert!(entries.iter().all(|entry| entry.created.is_none()));
+    let folder = entries
+        .iter()
+        .find(|entry| entry.name == "dir")
+        .expect("folder row");
+    assert_eq!((folder.folders, folder.files), (Some(0), Some(1)));
+    let file = entries
+        .iter()
+        .find(|entry| entry.name == "hello.txt")
+        .expect("file row");
+    assert_eq!((file.folders, file.files), (None, None));
+    harness.run();
+    harness.root().get_by_label("Created");
+    harness.root().get_by_label("Comment");
 }
 
 fn engine_recorder() -> (App, Arc<Mutex<Vec<Op>>>, mpsc::Sender<()>) {

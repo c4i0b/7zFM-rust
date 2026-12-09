@@ -1,4 +1,4 @@
-use crate::{Entry, FileInfo, Str, slt_timestamp};
+use crate::{Entry, FileInfo, Str, child_entries, slt_timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -8,6 +8,9 @@ pub struct FsEntry {
     pub is_dir: bool,
     pub size: Option<u64>,
     pub modified: Option<u64>,
+    pub created: Option<u64>,
+    pub folders: Option<usize>,
+    pub files: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,15 +39,66 @@ pub enum Column {
     Name,
     Size,
     Modified,
+    Created,
+    Comment,
+    Folders,
+    Files,
 }
 
 impl Column {
+    pub const ALL: [Column; 7] = [
+        Column::Name,
+        Column::Size,
+        Column::Modified,
+        Column::Created,
+        Column::Comment,
+        Column::Folders,
+        Column::Files,
+    ];
+
     pub fn header(self) -> Str {
         match self {
             Column::Name => Str::ColumnName,
             Column::Size => Str::ColumnSize,
             Column::Modified => Str::ColumnModified,
+            Column::Created => Str::ColumnCreated,
+            Column::Comment => Str::ColumnComment,
+            Column::Folders => Str::ColumnFolders,
+            Column::Files => Str::ColumnFiles,
         }
+    }
+
+    pub fn sort_key(self) -> Option<SortKey> {
+        match self {
+            Column::Name => Some(SortKey::Name),
+            Column::Size => Some(SortKey::Size),
+            Column::Modified => Some(SortKey::Modified),
+            Column::Created | Column::Comment | Column::Folders | Column::Files => None,
+        }
+    }
+}
+
+pub fn column_value(entry: &FsEntry, column: Column, time: TimeDisplay) -> String {
+    match column {
+        Column::Name => entry.name.clone(),
+        Column::Size => entry.size.map(|size| size.to_string()).unwrap_or_default(),
+        Column::Modified => entry
+            .modified
+            .map(|secs| format_time(secs, time))
+            .unwrap_or_default(),
+        Column::Created => entry
+            .created
+            .map(|secs| format_time(secs, time))
+            .unwrap_or_default(),
+        Column::Comment => String::new(),
+        Column::Folders => entry
+            .folders
+            .map(|count| count.to_string())
+            .unwrap_or_default(),
+        Column::Files => entry
+            .files
+            .map(|count| count.to_string())
+            .unwrap_or_default(),
     }
 }
 
@@ -53,6 +107,10 @@ pub struct ColumnVisibility {
     pub name: bool,
     pub size: bool,
     pub modified: bool,
+    pub created: bool,
+    pub comment: bool,
+    pub folders: bool,
+    pub files: bool,
 }
 
 impl Default for ColumnVisibility {
@@ -61,6 +119,10 @@ impl Default for ColumnVisibility {
             name: true,
             size: true,
             modified: true,
+            created: true,
+            comment: true,
+            folders: true,
+            files: true,
         }
     }
 }
@@ -71,6 +133,10 @@ impl ColumnVisibility {
             Column::Name => self.name,
             Column::Size => self.size,
             Column::Modified => self.modified,
+            Column::Created => self.created,
+            Column::Comment => self.comment,
+            Column::Folders => self.folders,
+            Column::Files => self.files,
         }
     }
 
@@ -79,11 +145,15 @@ impl ColumnVisibility {
             Column::Name => {}
             Column::Size => self.size = !self.size,
             Column::Modified => self.modified = !self.modified,
+            Column::Created => self.created = !self.created,
+            Column::Comment => self.comment = !self.comment,
+            Column::Folders => self.folders = !self.folders,
+            Column::Files => self.files = !self.files,
         }
     }
 
     pub fn columns(self) -> Vec<Column> {
-        [Column::Name, Column::Size, Column::Modified]
+        Column::ALL
             .into_iter()
             .filter(|column| self.visible(*column))
             .collect()
@@ -414,7 +484,16 @@ pub fn archive_entry_to_fs(entry: &Entry) -> FsEntry {
         is_dir: entry.is_dir(),
         size: entry.size,
         modified: entry.modified.as_deref().and_then(slt_timestamp),
+        created: None,
+        folders: None,
+        files: None,
     }
+}
+
+pub fn archive_child_counts(entries: &[Entry], parent: &str) -> (Option<usize>, Option<usize>) {
+    let children = child_entries(entries, parent);
+    let folders = children.iter().filter(|child| child.is_dir()).count();
+    (Some(folders), Some(children.len() - folders))
 }
 
 pub fn virtual_display(logical: &str, inner: &str) -> String {
@@ -620,6 +699,9 @@ mod tests {
             is_dir,
             size,
             modified,
+            created: None,
+            folders: None,
+            files: None,
         }
     }
 
@@ -796,25 +878,30 @@ mod tests {
     }
 
     #[test]
-    fn column_visibility_hides_and_restores_the_non_first_columns() {
+    fn seven_upstream_columns_are_visible_by_default_and_hide_independently() {
         let mut columns = ColumnVisibility::default();
-        assert_eq!(
-            columns.columns(),
-            [Column::Name, Column::Size, Column::Modified]
-        );
+        let all = [
+            Column::Name,
+            Column::Size,
+            Column::Modified,
+            Column::Created,
+            Column::Comment,
+            Column::Folders,
+            Column::Files,
+        ];
+        assert_eq!(columns.columns(), all);
         columns.toggle(Column::Name);
         assert!(columns.visible(Column::Name));
-        columns.toggle(Column::Size);
-        assert!(!columns.visible(Column::Size));
-        assert_eq!(columns.columns(), [Column::Name, Column::Modified]);
-        columns.toggle(Column::Modified);
-        assert_eq!(columns.columns(), [Column::Name]);
-        columns.toggle(Column::Size);
-        columns.toggle(Column::Modified);
-        assert_eq!(
-            columns.columns(),
-            [Column::Name, Column::Size, Column::Modified]
-        );
+        assert_eq!(columns.columns(), all);
+        for column in all.into_iter().skip(1) {
+            columns.toggle(column);
+            assert!(!columns.visible(column));
+            assert_eq!(columns.columns().len(), all.len() - 1);
+            assert!(!columns.columns().contains(&column));
+            columns.toggle(column);
+            assert!(columns.visible(column));
+            assert_eq!(columns.columns(), all);
+        }
     }
 
     #[test]
@@ -1341,5 +1428,88 @@ mod tests {
         move_focus(&rows, -1, true, &mut selection);
         assert_eq!(selection.focused_row.as_deref(), Some(".."));
         assert!(!selection.selected.contains(".."));
+    }
+
+    #[test]
+    fn added_column_headers_use_the_upstream_property_captions() {
+        assert_eq!(Column::Created.header(), Str::ColumnCreated);
+        assert_eq!(Column::Comment.header(), Str::ColumnComment);
+        assert_eq!(Column::Folders.header(), Str::ColumnFolders);
+        assert_eq!(Column::Files.header(), Str::ColumnFiles);
+        assert_eq!(Str::ColumnCreated.text(crate::Locale::En), "Created");
+        assert_eq!(Str::ColumnComment.text(crate::Locale::En), "Comment");
+        assert_eq!(Str::ColumnFolders.text(crate::Locale::En), "Folders");
+        assert_eq!(Str::ColumnFiles.text(crate::Locale::En), "Files");
+    }
+
+    #[test]
+    fn added_column_cells_show_only_values_carried_by_the_row() {
+        let stamp = slt_timestamp("2026-12-08 10:56:26").expect("fixture timestamp");
+        let folder = FsEntry {
+            created: Some(stamp),
+            folders: Some(2),
+            files: Some(3),
+            ..entry("sub", true, None, Some(stamp))
+        };
+        assert_eq!(
+            column_value(&folder, Column::Created, TimeDisplay::Second),
+            "2026-12-08 10:56:26"
+        );
+        assert_eq!(
+            column_value(&folder, Column::Created, TimeDisplay::Day),
+            "2026-12-08"
+        );
+        assert_eq!(
+            column_value(&folder, Column::Comment, TimeDisplay::Second),
+            ""
+        );
+        assert_eq!(
+            column_value(&folder, Column::Folders, TimeDisplay::Second),
+            "2"
+        );
+        assert_eq!(
+            column_value(&folder, Column::Files, TimeDisplay::Second),
+            "3"
+        );
+        let unknown = entry("hello.txt", false, None, None);
+        assert_eq!(
+            column_value(&unknown, Column::Created, TimeDisplay::Second),
+            ""
+        );
+        assert_eq!(
+            column_value(&unknown, Column::Comment, TimeDisplay::Second),
+            ""
+        );
+        assert_eq!(
+            column_value(&unknown, Column::Folders, TimeDisplay::Second),
+            ""
+        );
+        assert_eq!(
+            column_value(&unknown, Column::Files, TimeDisplay::Second),
+            ""
+        );
+    }
+
+    #[test]
+    fn archive_child_counts_use_immediate_paths_and_entry_kinds() {
+        let entries = parse_slt(FIXTURE);
+        assert_eq!(archive_child_counts(&entries, ""), (Some(2), Some(4)));
+        assert_eq!(archive_child_counts(&entries, "dir"), (Some(0), Some(1)));
+        assert_eq!(archive_child_counts(&entries, "empty"), (Some(0), Some(0)));
+    }
+
+    #[test]
+    fn archive_entry_mapping_leaves_unavailable_columns_unset() {
+        let source = crate::Entry {
+            path: "dir".to_owned(),
+            size: Some(0),
+            packed_size: None,
+            attributes: Some("D".to_owned()),
+            modified: Some("2026-12-08 10:56:26".to_owned()),
+        };
+        let mapped = archive_entry_to_fs(&source);
+        assert_eq!(mapped.created, None);
+        assert_eq!(mapped.folders, None);
+        assert_eq!(mapped.files, None);
     }
 }

@@ -1,8 +1,9 @@
 use eframe::egui;
 use sevenz_fm_core::{
     Column, ColumnVisibility, Entry, FsEntry, HashAlgorithm, PARENT_NAME, PanelTree, Selection,
-    SortKey, SortState, ancestor_paths, apply_sort, archive_entry_to_fs, child_path, format_time,
-    is_hidden_name, parent_path, sorted_entries, tree_node_name, virtual_display, visible_entries,
+    SortKey, SortState, ancestor_paths, apply_sort, archive_child_counts, archive_entry_to_fs,
+    child_path, column_value, is_hidden_name, parent_path, sorted_entries, tree_node_name,
+    virtual_display, visible_entries,
 };
 use std::io;
 use std::path::PathBuf;
@@ -35,16 +36,41 @@ pub fn real_fs_lister() -> FsListerProvider {
                 .ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs());
-            let (is_dir, size) = if meta.is_dir() {
-                (true, None)
+            let created = meta
+                .created()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs());
+            let (is_dir, size, folders, files) = if meta.is_dir() {
+                let counts = std::fs::read_dir(item.path()).ok().map(|children| {
+                    let mut folders = 0usize;
+                    let mut files = 0usize;
+                    for child in children.flatten() {
+                        match child.file_type() {
+                            Ok(kind) if kind.is_dir() => folders += 1,
+                            Ok(_) => files += 1,
+                            Err(_) => {}
+                        }
+                    }
+                    (folders, files)
+                });
+                (
+                    true,
+                    None,
+                    counts.map(|count| count.0),
+                    counts.map(|count| count.1),
+                )
             } else {
-                (false, Some(meta.len()))
+                (false, Some(meta.len()), None, None)
             };
             entries.push(FsEntry {
                 name,
                 is_dir,
                 size,
                 modified,
+                created,
+                folders,
+                files,
             });
         }
         Ok(entries)
@@ -118,7 +144,23 @@ impl Panel {
     pub fn apply_archive_frame(&mut self) {
         if let Some(frame) = self.archives.last() {
             let children = sevenz_fm_core::child_entries(&frame.entries, &frame.inner);
-            self.entries = children.iter().map(archive_entry_to_fs).collect();
+            self.entries = children
+                .iter()
+                .map(|child| {
+                    let mut row = archive_entry_to_fs(child);
+                    if row.is_dir {
+                        let parent = if frame.inner.is_empty() {
+                            child.path.clone()
+                        } else {
+                            format!("{}/{}", frame.inner, child.path)
+                        };
+                        let (folders, files) = archive_child_counts(&frame.entries, &parent);
+                        row.folders = folders;
+                        row.files = files;
+                    }
+                    row
+                })
+                .collect();
             self.path = virtual_display(&frame.logical, &frame.inner);
             self.address_input = self.path.clone();
         }
@@ -255,6 +297,9 @@ pub fn show(
                                 is_dir: true,
                                 size: None,
                                 modified: None,
+                                created: None,
+                                folders: None,
+                                files: None,
                             };
                             let rows: Vec<FsEntry> =
                                 if options.show_dots && parent_path(&panel.path).is_some() {
@@ -283,35 +328,26 @@ pub fn show(
                                 });
                                 return;
                             }
+                            let columns = panel.columns.columns();
                             egui::Grid::new(format!("panel-grid-{index}"))
                                 .striped(options.show_grid)
-                                .num_columns(if details {
-                                    panel.columns.columns().len()
-                                } else {
-                                    1
-                                })
+                                .num_columns(if details { columns.len() } else { 1 })
                                 .show(ui, |ui| {
                                     if details {
-                                        for column in [Column::Name, Column::Size, Column::Modified]
-                                        {
-                                            if !panel.columns.visible(column) {
-                                                continue;
-                                            }
+                                        for column in &columns {
                                             let label = column.header().text(locale);
                                             let response = ui.button(label);
                                             if response.clicked() {
                                                 commands.push(Command::FocusPanel { panel: index });
-                                                commands.push(Command::SortPanel {
-                                                    panel: index,
-                                                    key: match column {
-                                                        Column::Name => SortKey::Name,
-                                                        Column::Size => SortKey::Size,
-                                                        Column::Modified => SortKey::Modified,
-                                                    },
-                                                });
+                                                if let Some(key) = column.sort_key() {
+                                                    commands.push(Command::SortPanel {
+                                                        panel: index,
+                                                        key,
+                                                    });
+                                                }
                                             }
                                             show_column_menu(
-                                                ui, &response, panel, index, column, commands,
+                                                ui, &response, panel, index, *column, commands,
                                                 locale,
                                             );
                                         }
@@ -325,23 +361,12 @@ pub fn show(
                                             ui, &response, panel, index, entry, commands, locale,
                                         );
                                         if details {
-                                            if panel.columns.visible(Column::Size) {
-                                                ui.label(
-                                                    entry
-                                                        .size
-                                                        .map(|s| s.to_string())
-                                                        .unwrap_or_default(),
-                                                );
-                                            }
-                                            if panel.columns.visible(Column::Modified) {
-                                                ui.label(
-                                                    entry
-                                                        .modified
-                                                        .map(|secs| {
-                                                            format_time(secs, options.time_display)
-                                                        })
-                                                        .unwrap_or_default(),
-                                                );
+                                            for column in columns.iter().skip(1) {
+                                                ui.label(column_value(
+                                                    entry,
+                                                    *column,
+                                                    options.time_display,
+                                                ));
                                             }
                                         }
                                         ui.end_row();
@@ -403,15 +428,11 @@ fn show_column_menu(
     commands: &mut Vec<Command>,
     locale: Locale,
 ) {
-    let salt = match column {
-        Column::Name => 0,
-        Column::Size => 1,
-        Column::Modified => 2,
-    };
+    let salt = column as usize;
     egui::Popup::context_menu(response)
         .id(ui.scope_id().with(egui::IdSalt::new((index, salt))))
         .show(|ui| {
-            for column in [Column::Name, Column::Size, Column::Modified] {
+            for column in Column::ALL {
                 let label = column.header().text(locale);
                 let button = egui::Button::new(label).selected(panel.columns.visible(column));
                 let response = if column == Column::Name {
