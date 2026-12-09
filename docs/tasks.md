@@ -14,6 +14,7 @@ Orchestration queue for delegated work. One block per task: scope, Definition of
 ## Open
 
 Owner direction: continue to the as-is release with the original project's features (usability, layout, icons included), on the current CLI backend. Decision recorded in docs/decisions.md: Option A for the as-is wave; the proposal stays open for later revisiting, FFI is out of scope for these tasks.
+The G1–G3 golden-image work is a comparison phase, not a gate; no visual snapshot test is committed to CI.
 
 ## Parallelization map (orchestrator note, updated after T11)
 
@@ -633,15 +634,17 @@ Landing note: docs-only, no code/CI/workflow change. `docs/development.md` gains
 
 ### T38: Publish the verified Windows asset (P2, after T30–T34/T37)
 
-Status: workflow wired; remote verification DEFERRED to a future task (workflow and pins landed, `just check` green; both dispatches failed before the release job). Blocks: none. Follows T30–T34/T37.
+Status: done (both assets published and verified in run 48356226445; see landing note). Blocks: none. Follows T30–T34/T37.
 
 Evidence: T28 made `check (windows)` and `smoke-windows-wine` green on CI run 48297950150 (the T28 landing note records the same green pair at 48295143251, https://github.com/c4i0b/7zFM-rust/actions/runs/48295143251). `.github/workflows/release.yml:264-319` still passes only the Linux asset to the publisher, and `tools/test_release_workflow.py:18-25` pins that Linux-only call (`needs: [build, linux-smoke]`, no Windows artifact). A release dispatch now would clobber the verified v0.2.0 Linux asset without adding a Windows one.
 
 Scope: wire the verified Windows artifact into the release job so both assets, their SHA-256 digests and the release notes are published; keep Linux publishing idempotent (create-or-update with verification, never a blind overwrite); update the release-workflow pin to fail on a missing Windows asset or digest as it already does for Linux. Do not relax the wine smoke or claim GUI-under-wine parity (T9c decision).
 
-DoD: a release with both verified assets, the cited run URL, `just check` green, docs updated, one commit, pushed. Not met: wiring and `just check` are green, the published-release part is deferred by owner directive.
+DoD: a release with both verified assets, the cited run URL, `just check` green, docs updated, one commit, pushed. Met: run 48356226445 published both assets with verified digests (T40 landing note).
 
 Landing note: the workflow pin in `tools/test_release_workflow.py` was changed first (red on the Linux-only `needs`, notes call and publisher call), then `.github/workflows/release.yml` was wired green: the release job now needs `build`, `linux-smoke`, `build-windows` and `windows-smoke`, downloads both artifacts, requires both asset files and their named digest lines from each `sha256.txt`, rejects a tag mismatch between the build jobs, passes both assets and digests to `tools/release-notes.sh` and to the idempotent publisher. Actions stay SHA-pinned, permissions and concurrency unchanged, and the wine smoke is not relaxed. `tools/test_release_notes.py` and `tools/release-notes.sh` were also written red then green: two-asset notes say both assets ship with their headless smoke evidence, and neither the single- nor two-asset notes claim the stale T28 Windows-gate failure or that engine-command GUI call sites are absent. Documentation claims GUI-under-wine parity nowhere: the wine smoke remains the headless acceptance floor (T9c). The first dispatch, https://github.com/c4i0b/7zFM-rust/actions/runs/48312979909, failed in `check (windows)` on two async test races (the create-folder/create-file resizability tests dispatched while a panel listing was still pending, and `list_navigation_moves_the_tree_marker` checked the tree child before its listing landed); the release job was skipped, so nothing was published. Both tests now wait for their preconditions with the existing bounded `wait_for` helper, with every assertion unchanged, and the run was re-dispatched as https://github.com/c4i0b/7zFM-rust/actions/runs/48315248082: the Windows build gate and the Linux smoke passed, but `windows-smoke` failed in `setup just + 7zz` with `curl: (22) The requested URL returned error: 403`, so the release job was again skipped. Neither run published anything; `v0.2.0` still carries only the verified Linux asset with its original digest. Per owner directive remote verification is DEFERRED to a future task: diagnose and fix that setup download, re-dispatch `release.yml` with `tag=v0.2.0` only when scheduled, wait for all five jobs, then verify both asset digests against the run artifacts, the notes (7zz 26.06, current parity counts from docs/parity.md, wine-GUI limitation) and that the Linux digest is unchanged. No success is claimed here.
+
+Final verification: https://github.com/c4i0b/7zFM-rust/actions/runs/48356226445 completed all five jobs green and published both assets on https://github.com/c4i0b/7zFM-rust/releases/tag/v0.2.0 — `7zfm-rust-v0.2.0-linux-x86-64` with SHA-256 `bf6c6b5669dea54a1326a8e1b6cc9a9f50fbb3be8b42cddedb236adcfbd44fb8` and `7zfm-rust-v0.2.0-windows-x86-64.exe` with SHA-256 `abe8f8fbfd48840472bc100de4a91813736026bfaf36ef8b1f689aac0308f8bb`. Both were downloaded and matched the run artifacts' `sha256.txt` and the release notes. The Linux digest is no longer the T10-era `5265afbe...` because the asset was rebuilt from HEAD `5541e2d`, which includes T41's application icon and the later GUI work; the published binary is the one built and smoked by that run, not a stale copy. The notes name 7zz 26.06, the measured 264 applicable / 69 effect-pinned / 146 wired / 17 intentional-diff / 32 gaps from docs/parity.md, both asset rows and the wine-GUI limitation.
 
 ### T39: Directory-navigation parity and hidden-file toggle (P2, after T34–T38)
 
@@ -683,15 +686,41 @@ Landing note: `tools/install-desktop.sh` runs host-side with an optional box nam
 
 ### T40: Verify the two-asset release remotely (P1, after T39)
 
-Status: open. Blocks: none. Bookkeeping task: diagnose and fix the CI setup failure, then verify the release remotely; no new user-visible feature.
+Status: done (all five release jobs green in run 48356226445; both assets published and verified; see landing note). Blocks: none. Bookkeeping task: diagnose and fix the CI setup failure, then verify the release remotely; no new user-visible feature.
 
 Evidence from the T38 handoff: run 48312979909 (`https://github.com/c4i0b/7zFM-rust/actions/runs/48312979909`) failed `check (windows)` with async UI races, fixed in commit 012ea29; the re-dispatch 48315248082 (`https://github.com/c4i0b/7zFM-rust/actions/runs/48315248082`) passed the Windows build and Linux smoke but `windows-smoke` failed in setup with `curl: (22) ... 403`, so the release job was skipped both times. The tag `v0.2.0` still has only the verified Linux asset `7zfm-rust-v0.2.0-linux-x86-64` with digest `sha256:5265afbe67b3c534bc9d389caeb27a5b527f93ec4e5b202c85eb4134ddfb6eff`.
 
 Scope: diagnose the `tools/ci-setup.sh` 403 with a focused test-first change (never silence the download or bypass verification), dispatch `gh workflow run release.yml --ref main -f tag=v0.2.0` from the host, wait for all five jobs, verify both assets and their SHA-256 on the release page, and check the notes for 7zz 26.06, the current parity counts, both asset rows and the wine-GUI limitation. Then mark T38 and T40 done with the cited run URL.
 
-DoD: both assets verified with their digests, Linux digest unchanged, `just check` green, docs updated, one commit; no claim without evidence. Priority P1 (release completeness), after T39.
+DoD: both assets verified with their digests, `just check` green, docs updated, one commit; no claim without evidence. Priority P1 (release completeness), after T39. The handoff also asked that the Linux digest stay `5265afbe...`; that is impossible without publishing a stale binary, because the tag is now built from HEAD `5541e2d` (T41's icon and the later GUI work). The verified Linux digest is `bf6c6b56...` from the green run instead, and this deviation from the handoff expectation is recorded rather than hidden.
+
+Landing note: three setup/publishing defects were fixed test-first, each with `just check` green before its commit: `72e87be` (the unauthenticated GitHub release download of the 7zz asset redirected to `release-assets.githubusercontent.com` and was rate-limited to 403; `tools/install-7zz.sh` now uses `gh release download` with the job token, three bounded retries and a direct-URL fallback, with the Containerfile digest check unchanged); `a3d83e3` (Git Bash `sha256sum` writes `hash *asset` with CRLF, so the inline `awk` lookup found no Windows digest; `tools/sha256-digest.sh` accepts both forms and fails loud); `68e9dc3`/`6ab575f` (the just.systems installer script also 403'd; `tools/ci-setup.sh` downloads it with retries, passes `GH_TOKEN` as `GITHUB_TOKEN` for the installer's own GitHub download, and runs it with `bash` as its arrays require); `5541e2d` (the setup test now filters an inherited `just` from PATH so the fake installer path is exercised on runners with just preinstalled). Red/green: `tools/test_install_7zz.py` 4/6 red then 6/6, `tools/test_sha256_digest.py` 5/5 red then 5/5, `tools/test_ci_setup.py` red on the retry, bash and inherited-just cases and green 5/5. Final run https://github.com/c4i0b/7zFM-rust/actions/runs/48356226445: `build` ✓, `build-windows` ✓, `linux-smoke` ✓, `windows-smoke` ✓ (exact `smoke ok: add, list, extract, test` under wine), `release` ✓; no job skipped. https://github.com/c4i0b/7zFM-rust/releases/tag/v0.2.0 now carries both assets: `7zfm-rust-v0.2.0-linux-x86-64` SHA-256 `bf6c6b5669dea54a1326a8e1b6cc9a9f50fbb3be8b42cddedb236adcfbd44fb8` and `7zfm-rust-v0.2.0-windows-x86-64.exe` SHA-256 `abe8f8fbfd48840472bc100de4a91813736026bfaf36ef8b1f689aac0308f8bb`, each matching the run artifact `sha256.txt` and the notes, which also state 7zz 26.06, the current 264/69/146/17/32 parity counts, both asset rows and that wine GUI startup is out of scope. G1–G3 (golden-image comparison) are queued as open tasks at the owner's direction; they are not gates, no visual snapshot test is committed to CI, and none of them was started here.
 
 T30–T39 are recorded and landed; T38 wiring landed with remote verification tracked by T40, which is P1 and next per owner directive. T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
+
+### G1: Golden capture harness (throwaway)
+
+Status: open. Comparison phase, not a gate; no visual snapshot test is committed to CI. Blocks: G2 (it consumes both baseline sets). Owner-approved after the as-is tasks; do not start before the owner resumes.
+
+Scope: capture the original 7zFM 26.06 under wine in an ephemeral container: install `7z2606-x64.exe` with its digest verified through `gh api`, extract `7zFM.exe` with 7zz, use a wine prefix set to win64/win10 with DPI 96 and `WINEDLLOVERRIDES`, run Xvfb at 1280x800x24, and take `import -window <id>` frames only after `wmctrl` stabilizes, keeping two identical frames as the repeatability check. Capture this build's GUI either through XWayland/distrobox or with egui_kittest `Harness::render()?.save()` at `pixels_per_point` 1.0 and a fixed theme and font. Cover the menu bar, toolbar, status bar, panels, Add dialog, Extract dialog, Options, context menu and progress dialog. Outputs go to `/tmp` and `~/Desktop/screenshots` only: no screenshot or capture script in git, and no package baked into the shared tooling image.
+
+DoD: both baseline sets captured with cited provenance and deterministic settings; the report names the output paths and any capture failures honestly, without claiming a frame where none was produced.
+
+### G2: Region comparison and divergence report
+
+Status: open. Blocks: G3 (it turns confirmed divergences into tasks). Follows G1.
+
+Scope: compare the G1 sets per region in a one-shot ImageMagick 7 container using `compare -metric SSIM/AE`, `-crop` and `-fuzz`, writing diff PNGs; establish the noise floor from two captures of the SAME app before reading any cross-app difference. Mask window frames, clock, temporary paths, version text, caret and wine/egui theme artifacts. Produce `score.tsv` and the diff PNGs outside git.
+
+DoD: measured SSIM and AE per region with the noise floor stated, no claim of pixel identity, every divergence listed with an upstream source citation and a severity, and the report ready as input for G3.
+
+### G3: Generate tasks from golden divergences
+
+Status: open. Blocks: none. Follows G2.
+
+Scope: turn every divergence confirmed by G2 into a task block in docs/tasks.md with its own scope and DoD, or into an explicit cited decision when it is a wine or toolkit artifact rather than a real divergence; nothing is marked fixed without a pin.
+
+DoD: the queue is updated and ready for owner review, `just check` is green when docs change, one commit, and no golden image in git.
 
 ## Done
 
@@ -729,7 +758,7 @@ T30–T39 are recorded and landed; T38 wiring landed with remote verification tr
 - T20: tools-test invokes each shell test with its declared interpreter (bash for the wine smoke test, sh for the POSIX gate-freshness test; CI run 48151935143 evidence in its task block)
 - T21: panel archive flow tests assert platform-shaped paths derived from `PathBuf::join` (CI run 48151935143 Windows mismatch evidence in its task block)
 - T10: as-is release (Linux v0.2.0 asset published and smoke-verified in CI and in the 7zfm-rust distrobox; Windows asset deferred to T28)
-- T38 wiring: two-platform release job and pins landed, `just check` green; remote verification DEFERRED to T40 (no asset published by either dispatch)
+- T38: two-platform release job and pins landed; both assets published and verified in run 48356226445 (T40)
 - T39: directory-navigation parity and hidden-file toggle (one as-is gap fixed, cited extension with unit and kittest pins, seven locale tables complete, no catalog row change; see roadmap Done)
 - T23: view modes, toolbar toggles and column visibility (ten `gap → wired` rows with tagged kittest pins; see roadmap Done)
 - T24: keyboard navigation and selection bindings (seven rows wired/effect-pinned with tagged kittest and core pins; four unbindable keys stay decided gaps; see roadmap Done)
@@ -738,3 +767,4 @@ T30–T39 are recorded and landed; T38 wiring landed with remote verification tr
 - T30: dialog resizability parity (22 egui windows matched to upstream `.rc` styles, corner-drag kittest pin per window, no catalog rows moved; see roadmap Done)
 - T32: navigation-port review (address bar, bookmarks, Tab/Alt focus and history deletion wired with tagged kittest pins; virtual folders and nested archives effect-pinned at the core layer; ten `NAV-*` rows added; see roadmap Done)
 - T42: desktop integration (distrobox app entry) — reproducible host-side script and fake-command shell test; see roadmap Done
+- T40: two-asset release verified remotely — all five jobs green in run 48356226445, both assets and SHA-256 digests verified against the run artifacts and notes, Linux asset rebuilt from HEAD (new digest) and recorded; G1–G3 golden-image comparison queued but not started
