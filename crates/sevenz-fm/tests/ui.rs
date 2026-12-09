@@ -4939,7 +4939,14 @@ fn view_menu_refresh_and_ctrl_r_restart_the_panel_listing_parity_m_view_refresh(
     });
     let mut harness = state_harness(app);
     harness.run();
-    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    wait_for(&mut harness, |app| {
+        !app.panels[0].entries.is_empty()
+            && app
+                .panels
+                .iter()
+                .take(app.panel_count)
+                .all(|p| p.list_rx.is_none())
+    });
     let before = calls.load(Ordering::SeqCst);
     open_top_menu(&mut harness, "View");
     click_menu_entry(&harness, "Refresh");
