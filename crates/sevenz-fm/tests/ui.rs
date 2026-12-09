@@ -1,3 +1,4 @@
+use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use sevenz_fm::{
@@ -6687,4 +6688,361 @@ fn archive_edit_operations_report_errors_without_a_password_prompt_parity_cli_d_
     assert!(!harness.state().password_prompt.open);
     assert!(!harness.state().overwrite_prompt.open);
     assert!(harness.state().status.is_none());
+}
+
+fn resizable_harness(app: App) -> Harness<'static, App> {
+    Harness::builder()
+        .with_size([900.0, 700.0])
+        .with_max_steps(16)
+        .build_ui_state(|ui, app: &mut App| app.render(ui), app)
+}
+
+fn assert_window_resizable(harness: &mut Harness<'static, App>, title: &str, expected: bool) {
+    harness.step();
+    harness.step();
+    let before = harness
+        .root()
+        .get_by_role_and_label(Role::Window, title)
+        .rect();
+    let corner = before.max - egui::vec2(4.0, 4.0);
+    harness.hover_at(corner);
+    harness.step();
+    harness.drag_at(corner);
+    harness.step();
+    let target = corner + egui::vec2(40.0, 0.0);
+    harness.hover_at(target);
+    harness.step();
+    harness.drop_at(target);
+    harness.run();
+    let after = harness
+        .root()
+        .get_by_role_and_label(Role::Window, title)
+        .rect();
+    let grew = after.width() > before.width() + 1.0;
+    assert_eq!(
+        grew,
+        expected,
+        "{title} width {:.1} -> {:.1}",
+        before.width(),
+        after.width()
+    );
+}
+
+#[test]
+fn about_window_cannot_be_resized_by_dragging_its_corner() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::ShowAbout);
+    harness.run();
+    harness.root().get_by_label("About 7-Zip");
+    assert_window_resizable(&mut harness, "About 7-Zip", false);
+}
+
+#[test]
+fn progress_window_resizes_when_dragged() {
+    let (release, gate) = mpsc::channel::<()>();
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = emit_then_complete(Vec::new(), Some(gate), Arc::new(AtomicBool::new(false)));
+    let mut harness = resizable_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    assert_window_resizable(&mut harness, "Progress", true);
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("extracted")
+    });
+}
+
+#[test]
+fn file_operation_progress_window_resizes_when_dragged() {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let mut app = default_panel_app();
+    app.fs_ops = Arc::new(move |_op, _control| {
+        let _ = gate.lock().unwrap().recv();
+        Ok(OpOutcome::Completed)
+    });
+    let mut harness = resizable_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestDelete { panel: 0 });
+    harness.run();
+    harness.root().get_by_label("Yes").click();
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("deleting 1 items")
+    });
+    assert_window_resizable(&mut harness, "Progress", true);
+    let _ = release.send(());
+    wait_for(&mut harness, |app| app.status.as_deref() == Some("deleted"));
+}
+
+#[test]
+fn cancel_confirmation_window_cannot_be_resized_by_dragging_its_corner() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = cancelable(vec!["working".to_owned()], cancelled.clone());
+    let mut harness = resizable_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    harness.root().get_by_label("Cancel").click();
+    harness.run();
+    let question = Str::ProgressAskCancel.text(Locale::En);
+    wait_for_rendered(&mut harness, question);
+    assert_window_resizable(&mut harness, question, false);
+    harness.root().get_by_label("Yes").click();
+    harness.run();
+    wait_for(&mut harness, |_| cancelled.load(Ordering::SeqCst));
+}
+
+#[test]
+fn password_prompt_cannot_be_resized_by_dragging_its_corner() {
+    let mut app = App::from_entries(None, Vec::new());
+    app.lister = Arc::new(|_path, password| {
+        if password.is_none() {
+            Err(password_required_error())
+        } else {
+            Ok(Vec::new())
+        }
+    });
+    let mut harness = resizable_harness(app);
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "enc.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| app.password_prompt.open);
+    assert_window_resizable(&mut harness, "Enter password", false);
+    harness.state_mut().dispatch(Command::CancelPassword);
+    harness.run();
+}
+
+#[test]
+fn archive_overwrite_prompt_cannot_be_resized_by_dragging_its_corner() {
+    let mut app = app();
+    app.dest = "/tmp/sevenz-fm-ui-extract".to_owned();
+    app.op_runner = Arc::new(|_op, _control| Err(destination_exists_error()));
+    let mut harness = resizable_harness(app);
+    harness.run();
+    start_extract(&mut harness);
+    wait_for(&mut harness, |app| app.overwrite_prompt.open);
+    assert_window_resizable(&mut harness, "Confirm File Replace", false);
+    harness.state_mut().dispatch(Command::CancelOverwrite);
+    harness.run();
+}
+
+#[test]
+fn file_overwrite_prompt_cannot_be_resized_by_dragging_its_corner() {
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let mut harness = resizable_harness(default_panel_app());
+    harness.state_mut().fs_ops = recording_fs_ops(&records, 1);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::F5);
+    harness.root().get_by_label("OK").click();
+    wait_for(&mut harness, |app| app.file_overwrite_prompt.open);
+    assert_window_resizable(&mut harness, "Confirm File Replace", false);
+    harness.state_mut().dispatch(Command::SubmitFileOverwrite {
+        choice: FileOverwrite::Cancel,
+    });
+    harness.run();
+}
+
+#[test]
+fn copy_dialog_resizes_when_dragged() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestCopy { panel: 0 });
+    harness.run();
+    assert_window_resizable(&mut harness, "Copy", true);
+}
+
+#[test]
+fn delete_confirmation_cannot_be_resized_by_dragging_its_corner() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::RequestDelete { panel: 0 });
+    harness.run();
+    assert_window_resizable(&mut harness, "Confirm File Delete", false);
+    harness.state_mut().dispatch(Command::CancelDelete);
+    harness.run();
+}
+
+#[test]
+fn create_folder_dialog_resizes_when_dragged() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::OpenNewFolder { panel: 0 });
+    harness.run();
+    assert_window_resizable(&mut harness, "Create Folder", true);
+}
+
+#[test]
+fn create_file_dialog_resizes_when_dragged() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::OpenCreateFile { panel: 0 });
+    harness.run();
+    assert_window_resizable(&mut harness, "Create File", true);
+}
+
+#[test]
+fn rename_prompt_cannot_be_resized_by_dragging_its_corner() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "alpha.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    harness
+        .state_mut()
+        .dispatch(Command::OpenRename { panel: 0 });
+    harness.run();
+    assert_window_resizable(&mut harness, "Rename", false);
+    harness.state_mut().dispatch(Command::CancelRename);
+    harness.run();
+}
+
+#[test]
+fn selection_dialog_resizes_when_dragged() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenSelectionDialog {
+        panel: 0,
+        select: true,
+    });
+    harness.run();
+    assert_window_resizable(&mut harness, "Select...", true);
+}
+
+#[test]
+fn folders_history_window_resizes_when_dragged() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenFoldersHistory);
+    harness.run();
+    assert_window_resizable(&mut harness, "Folders History", true);
+}
+
+#[test]
+fn options_window_cannot_be_resized_by_dragging_its_corner() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenOptions);
+    harness.run();
+    assert_window_resizable(&mut harness, "Options", false);
+    harness.state_mut().dispatch(Command::CloseOptions);
+    harness.run();
+}
+
+#[test]
+fn messages_window_resizes_when_dragged() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::ShowMessages);
+    harness.run();
+    assert_window_resizable(&mut harness, "7-Zip: Diagnostic messages", true);
+}
+
+#[test]
+fn benchmark_dialog_resizes_when_dragged() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenBenchmark);
+    harness.run();
+    assert_window_resizable(&mut harness, "Benchmark", true);
+}
+
+#[test]
+fn archive_edit_prompt_cannot_be_resized_by_dragging_its_corner() {
+    let mut app = app();
+    app.archive_edit.open = true;
+    let mut harness = resizable_harness(app);
+    harness.run();
+    assert_window_resizable(&mut harness, "Delete files from archive", false);
+}
+
+#[test]
+fn checksum_result_window_cannot_be_resized_by_dragging_its_corner() {
+    let mut app = app();
+    app.engine_output.open = true;
+    app.engine_output.title = "Checksum information".to_owned();
+    let mut harness = resizable_harness(app);
+    harness.run();
+    assert_window_resizable(&mut harness, "Checksum information", false);
+    harness.state_mut().dispatch(Command::CloseEngineOutput);
+    harness.run();
+}
+
+#[test]
+fn properties_window_resizes_when_dragged() {
+    let mut app = app();
+    app.info_dialog.open = true;
+    app.info_dialog.title = "Properties".to_owned();
+    let mut harness = resizable_harness(app);
+    harness.run();
+    assert_window_resizable(&mut harness, "Properties", true);
+}
+
+#[test]
+fn add_dialog_cannot_be_resized_by_dragging_its_corner() {
+    let mut harness = resizable_harness(default_panel_app());
+    harness.run();
+    harness.state_mut().dispatch(Command::OpenAddDialog);
+    harness.run();
+    assert_window_resizable(&mut harness, "Add to archive", false);
+}
+
+#[test]
+fn extract_dialog_cannot_be_resized_by_dragging_its_corner() {
+    let mut app = app();
+    app.extract.open = true;
+    app.extract.archive = "sample.7z".to_owned();
+    let mut harness = resizable_harness(app);
+    harness.run();
+    assert_window_resizable(&mut harness, "Extract : sample.7z", false);
 }

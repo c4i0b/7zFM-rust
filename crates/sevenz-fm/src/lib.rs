@@ -3945,6 +3945,7 @@ impl App {
                 let counts = op.counts;
                 egui::Window::new(title)
                     .id(egui::Id::unique(id))
+                    .resizable(true)
                     .collapsible(false)
                     .show(ctx, |ui| {
                         render_progress_body(ui, &description, &lines, counts, locale, &mut cancel);
@@ -3956,6 +3957,7 @@ impl App {
             let lines = op.lines.clone();
             egui::Window::new(Str::Progress.text(locale))
                 .id(egui::Id::unique("progress-file"))
+                .resizable(true)
                 .collapsible(false)
                 .show(ctx, |ui| {
                     render_progress_body(
@@ -3976,6 +3978,7 @@ impl App {
             let mut dismiss = false;
             egui::Window::new(Str::ProgressAskCancel.text(locale))
                 .id(egui::Id::unique("progress-cancel-confirm"))
+                .resizable(false)
                 .collapsible(false)
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
@@ -4003,6 +4006,7 @@ impl App {
         let mut cancel = false;
         let message = self.password_prompt.message.clone();
         egui::Window::new(Str::EnterPasswordWindow.text(locale))
+            .resizable(false)
             .collapsible(false)
             .show(ctx, |ui| {
                 if let Some(message) = &message {
@@ -4045,6 +4049,7 @@ impl App {
         let mut cancel = false;
         let message = self.overwrite_prompt.message.clone();
         egui::Window::new(Str::ConfirmFileReplace.text(locale))
+            .resizable(false)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.strong(Str::DestinationContains.text(locale));
@@ -4101,29 +4106,32 @@ impl App {
         } else {
             Str::CopyTo.text(locale)
         };
-        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong(static_text);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.copy_prompt.dest)
-                        .hint_text(Str::DestinationFolder.text(locale))
-                        .desired_width(240.0),
-                );
-                if ui.button("...").clicked() {
-                    browse = true;
-                }
+        egui::Window::new(title)
+            .resizable(true)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(static_text);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.copy_prompt.dest)
+                            .hint_text(Str::DestinationFolder.text(locale))
+                            .desired_width(240.0),
+                    );
+                    if ui.button("...").clicked() {
+                        browse = true;
+                    }
+                });
+                ui.add_space(4.0);
+                ui.monospace(&self.copy_prompt.info);
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Ok.text(locale)).clicked() {
+                        submit = true;
+                    }
+                    if ui.button(Str::Cancel.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                });
             });
-            ui.add_space(4.0);
-            ui.monospace(&self.copy_prompt.info);
-            ui.horizontal(|ui| {
-                if ui.button(Str::Ok.text(locale)).clicked() {
-                    submit = true;
-                }
-                if ui.button(Str::Cancel.text(locale)).clicked() {
-                    cancel = true;
-                }
-            });
-        });
         if browse {
             self.dispatch(Command::RequestDialog {
                 kind: DialogKind::CopyDestination,
@@ -4144,6 +4152,7 @@ impl App {
         let question = self.file_overwrite_prompt.question.clone();
         let mut choice = None;
         egui::Window::new(Str::ConfirmFileReplace.text(locale))
+            .resizable(false)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.strong(Str::DestinationContains.text(locale));
@@ -4207,20 +4216,23 @@ impl App {
         let mut cancel = false;
         let title = self.delete_prompt.title.clone();
         let message = self.delete_prompt.message.clone();
-        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
-            ui.label(message);
-            ui.horizontal(|ui| {
-                if ui.button(Str::Yes.text(locale)).clicked() {
-                    confirm = true;
-                }
-                if ui.button(Str::No.text(locale)).clicked() {
-                    cancel = true;
-                }
-                if ui.button(Str::Cancel.text(locale)).clicked() {
-                    cancel = true;
-                }
+        egui::Window::new(title)
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.label(message);
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Yes.text(locale)).clicked() {
+                        confirm = true;
+                    }
+                    if ui.button(Str::No.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                    if ui.button(Str::Cancel.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                });
             });
-        });
         if confirm {
             self.dispatch(Command::ConfirmDelete);
         } else if cancel {
@@ -4235,6 +4247,7 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         egui::Window::new(Str::CreateFolder.text(locale))
+            .resizable(true)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -4269,6 +4282,7 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         egui::Window::new(Str::MenuCreateFile.text(locale))
+            .resizable(true)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -4303,6 +4317,7 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         egui::Window::new(Str::RenameTitle.text(locale))
+            .resizable(false)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -4342,6 +4357,7 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         egui::Window::new(title.text(locale))
+            .resizable(true)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -4378,6 +4394,7 @@ impl App {
         let paths = self.folder_history.clone();
         egui::Window::new(Str::FoldersHistoryTitle.text(locale))
             .open(&mut open)
+            .resizable(true)
             .collapsible(false)
             .show(ctx, |ui| {
                 for path in paths {
@@ -4405,6 +4422,7 @@ impl App {
         let mut close = false;
         egui::Window::new(Str::AboutTitle.text(locale))
             .open(&mut open)
+            .resizable(false)
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.label(Str::AboutVersion.text(locale));
@@ -4446,6 +4464,7 @@ impl App {
         let current_page = self.options.page;
         egui::Window::new(Str::Options.text(locale))
             .open(&mut open)
+            .resizable(false)
             .default_width(360.0)
             .min_width(360.0)
             .collapsible(false)
@@ -4580,6 +4599,7 @@ impl App {
         let messages = self.messages.clone();
         egui::Window::new(Str::MessagesTitle.text(locale))
             .open(&mut open)
+            .resizable(true)
             .collapsible(false)
             .show(ctx, |ui| {
                 egui::Grid::new("diagnostic-messages")
@@ -4615,6 +4635,7 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         egui::Window::new(Str::MenuBenchmark.text(locale))
+            .resizable(true)
             .collapsible(false)
             .show(ctx, |ui| {
                 for (label, value) in [
@@ -4660,35 +4681,38 @@ impl App {
         } else {
             Str::MenuDeleteFromArchive.text(locale)
         };
-        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
-            ui.monospace(&self.archive_edit.archive);
-            ui.horizontal(|ui| {
-                ui.label(Str::EntryName.text(locale));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.archive_edit.entry)
-                        .hint_text(Str::PathHint.text(locale))
-                        .desired_width(220.0),
-                );
-            });
-            if rename {
+        egui::Window::new(title)
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.monospace(&self.archive_edit.archive);
                 ui.horizontal(|ui| {
-                    ui.label(Str::RenameLabel.text(locale));
+                    ui.label(Str::EntryName.text(locale));
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.archive_edit.new_name)
-                            .hint_text(Str::FileNameHint.text(locale))
+                        egui::TextEdit::singleline(&mut self.archive_edit.entry)
+                            .hint_text(Str::PathHint.text(locale))
                             .desired_width(220.0),
                     );
                 });
-            }
-            ui.horizontal(|ui| {
-                if ui.button(Str::Ok.text(locale)).clicked() {
-                    submit = true;
+                if rename {
+                    ui.horizontal(|ui| {
+                        ui.label(Str::RenameLabel.text(locale));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.archive_edit.new_name)
+                                .hint_text(Str::FileNameHint.text(locale))
+                                .desired_width(220.0),
+                        );
+                    });
                 }
-                if ui.button(Str::Cancel.text(locale)).clicked() {
-                    cancel = true;
-                }
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Ok.text(locale)).clicked() {
+                        submit = true;
+                    }
+                    if ui.button(Str::Cancel.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                });
             });
-        });
         if submit {
             self.dispatch(Command::SubmitArchiveEdit);
         } else if cancel {
@@ -4704,22 +4728,25 @@ impl App {
         let title = self.engine_output.title.clone();
         let lines = self.engine_output.lines.clone();
         let checksum = self.engine_output.checksum;
-        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
-            if checksum {
-                ui.label(Str::ChecksumCrcData.text(locale));
-            }
-            egui::ScrollArea::vertical()
-                .max_height(200.0)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for line in &lines {
-                        ui.monospace(line);
-                    }
-                });
-            if ui.button(Str::Close.text(locale)).clicked() {
-                close = true;
-            }
-        });
+        egui::Window::new(title)
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                if checksum {
+                    ui.label(Str::ChecksumCrcData.text(locale));
+                }
+                egui::ScrollArea::vertical()
+                    .max_height(200.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for line in &lines {
+                            ui.monospace(line);
+                        }
+                    });
+                if ui.button(Str::Close.text(locale)).clicked() {
+                    close = true;
+                }
+            });
         if close {
             self.dispatch(Command::CloseEngineOutput);
         }
@@ -4734,6 +4761,7 @@ impl App {
         let mut close = false;
         egui::Window::new(title)
             .open(&mut open)
+            .resizable(true)
             .collapsible(false)
             .show(ctx, |ui| {
                 egui::Grid::new("info-grid")
@@ -4761,6 +4789,7 @@ impl App {
         let mut open = self.add.open;
         egui::Window::new(Str::AddToArchive.text(locale))
             .open(&mut open)
+            .resizable(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.strong(Str::ArchivePath.text(locale));
@@ -4938,36 +4967,39 @@ impl App {
         let mut cancel = false;
         let mut browse = false;
         let title = Str::ExtractTitle.fmt(locale, &[("{archive}", &self.extract.archive)]);
-        egui::Window::new(title).collapsible(false).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong(Str::ExtractTo.text(locale));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.extract.dest)
-                        .hint_text(Str::DestinationFolder.text(locale))
-                        .desired_width(240.0),
+        egui::Window::new(title)
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(Str::ExtractTo.text(locale));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.extract.dest)
+                            .hint_text(Str::DestinationFolder.text(locale))
+                            .desired_width(240.0),
+                    );
+                    if ui.button("...").clicked() {
+                        browse = true;
+                    }
+                });
+                ui.separator();
+                ui.strong(Str::SelectedItems.text(locale));
+                for item in &self.extract.items {
+                    ui.monospace(item);
+                }
+                ui.checkbox(
+                    &mut self.extract.full_paths,
+                    Str::StoreFullPaths.text(locale),
                 );
-                if ui.button("...").clicked() {
-                    browse = true;
-                }
+                ui.horizontal(|ui| {
+                    if ui.button(Str::Ok.text(locale)).clicked() {
+                        submit = true;
+                    }
+                    if ui.button(Str::Cancel.text(locale)).clicked() {
+                        cancel = true;
+                    }
+                });
             });
-            ui.separator();
-            ui.strong(Str::SelectedItems.text(locale));
-            for item in &self.extract.items {
-                ui.monospace(item);
-            }
-            ui.checkbox(
-                &mut self.extract.full_paths,
-                Str::StoreFullPaths.text(locale),
-            );
-            ui.horizontal(|ui| {
-                if ui.button(Str::Ok.text(locale)).clicked() {
-                    submit = true;
-                }
-                if ui.button(Str::Cancel.text(locale)).clicked() {
-                    cancel = true;
-                }
-            });
-        });
         if browse {
             self.dispatch(Command::RequestDialog {
                 kind: DialogKind::PanelExtractDestination,

@@ -469,7 +469,7 @@ DoD: release tag published with verified Linux asset and accurate notes, docs tr
 
 ## Post-pause parity tasks (DO NOT START until the owner resumes)
 
-Queued from the parity catalog after T12; T23, T24 and T25 have landed, T26 onward stay parked until the owner schedules them. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
+Queued from the parity catalog after T12; T23–T30, T35 and T36 have landed, T31–T34, T37 and T38 stay parked until the owner schedules them. Gaps requiring in-process APIs (raw split/combine, external viewer/editor, Win32 reparse points, dynamic Shell verbs, registry/shell pages) stay decided in docs/gaps.md — reopening them needs an explicit owner decision.
 
 ### T23: View modes, toolbar toggles and column visibility (P1)
 
@@ -549,11 +549,13 @@ DoD: kittest pins for Part A (plain `.txt` and archive candidate), manual XWayla
 
 ### T30: Dialog resizability parity (P2, after T28)
 
-Status: open. Blocks: none. Recorded but not started; it follows T23–T28 in priority.
+Status: done (22 egui windows reviewed, each pinned by a corner-drag kittest; no catalog rows moved). Blocks: none. Landed after T28.
 
 Scope: read the upstream dialog `.rc` styles (fixed dialogs lack `WS_THICKFRAME`) and compare them with this build's egui windows. Set `resizable(false)` where upstream is fixed (About, Properties, Options children and prompts), keep genuinely resizable ones (main window and tree/list-heavy views) as upstream, and cite every upstream file:line used for a decision.
 
 DoD: every reviewed dialog has a cited decision and a kittest pin of its resizable flag; no dead window option; docs updated; `just check` green; one commit.
+
+Landing note: upstream's two style macros are `MY_MODAL_DIALOG_STYLE` (`DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU`, no `WS_THICKFRAME`, `CPP/7zip/GuiCommon.rc:56`) and `MY_MODAL_RESIZE_DIALOG_STYLE` (`GuiCommon.rc:57`, adds `WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SIZEBOX | WS_THICKFRAME`); property-sheet child pages use `MY_PAGE_STYLE` (`WS_CHILD | WS_DISABLED | WS_CAPTION`, `GuiCommon.rc:59,69-70`). The main frame is `WS_OVERLAPPEDWINDOW` (`FM.cpp:292`) and stays resizable. Fixed here: About (`AboutDialog.rc:16`), password (`PasswordDialog.rc:11`), both Confirm File Replace prompts (`OverwriteDialog.rc:21,66`) including the cancel confirmation (a Win32 `MessageBoxW` with `MB_YESNOCANCEL`, `ProgressDialog2.cpp:1260`) and the delete confirmation (`PanelOperations.cpp:247`), Add (`GUI/CompressDialog.rc:58,162`), Extract (`GUI/ExtractDialog.rc:28,78`), this build's own rename (`PanelOperations.cpp:478` renames in place, no upstream dialog), archive-edit and checksum-result prompts (no FileManager dialog for the CLI-only commands; captions from `resourceGui.rc:11-13`), and Options (`OptionsDialog.cpp:64` → `PropertyPage.cpp:139-146`, with child pages at `GuiCommon.rc:59,69-70`). Resizable here: operation and file-operation progress (`ProgressDialog2.rc:10` includes `ProgressDialog2a.rc:43` with the resize style; `resource.rc:288` picks this dialog, not the fixed `ProgressDialog.rc:7`), Copy/Move (`CopyDialog.rc:9`), Properties (`ListViewDialog.rc:7`, used for both single and multi selection at `PanelMenu.cpp:183`), Create Folder (`BrowseDialog.cpp:1121-1128` → `ComboDialog.rc:7`), Create File (`PanelOperations.cpp:426-442` → `ComboDialog.rc:7`), Select/Deselect (`PanelSelect.cpp:154-160` → `ComboDialog.rc:7`), Folders History (`PanelFolderChange.cpp:866-871` → `ListViewDialog.rc:7`), Messages (`MessagesDialog.rc:7`) and Benchmark (`GUI/BenchmarkDialog.rc:66`; the small-screen fixed variant at `:219` is documented in gaps.md). Twenty-two kittest tests in `crates/sevenz-fm/tests/ui.rs` drag each window's bottom-right corner and assert the width grows only for the resizable set; each window is located by its `Role::Window` label so no other widget can satisfy the pin. No catalog row moved: counts stay 240 applicable / 136 wired / 67 effect-pinned / 12 intentional-diff / 25 gaps, and `just parity` regenerates a byte-identical checklist.
 
 ### T31: Context menu completeness review (P2, after T28)
 
@@ -619,7 +621,17 @@ Scope: add a short "Development workflow" section in `docs/development.md` with 
 
 DoD: `docs/development.md` and `docs/tasks.md` updated, no code/CI changes, `just check` green, one commit, pushed.
 
-T30–T37 are recorded but not started except T35 and T36. T37 is P2. T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
+### T38: Publish the verified Windows asset (P2, after T30–T34/T37)
+
+Status: open. Blocks: none. Bookkeeping task recorded with T30; no implementation yet.
+
+Evidence: T28 made `check (windows)` and `smoke-windows-wine` green on CI run 48297950150 (the T28 landing note records the same green pair at 48295143251, https://github.com/c4i0b/7zFM-rust/actions/runs/48295143251). `.github/workflows/release.yml:264-319` still passes only the Linux asset to the publisher, and `tools/test_release_workflow.py:18-25` pins that Linux-only call (`needs: [build, linux-smoke]`, no Windows artifact). A release dispatch now would clobber the verified v0.2.0 Linux asset without adding a Windows one.
+
+Scope: wire the verified Windows artifact into the release job so both assets, their SHA-256 digests and the release notes are published; keep Linux publishing idempotent (create-or-update with verification, never a blind overwrite); update the release-workflow pin to fail on a missing Windows asset or digest as it already does for Linux. Do not relax the wine smoke or claim GUI-under-wine parity (T9c decision).
+
+DoD: a release with both verified assets, the cited run URL, `just check` green, docs updated, one commit, pushed.
+
+T30–T38 are recorded; T35, T36 and T30 have landed. T37 and T38 are P2. T29, T35 and T36 landed; T35 was P1 (released-user-visible bug) and preceded T25–T28. No CI/build consolidation is planned: the build and workflows stay unchanged (T37 is doc-only).
 
 ## Done
 
@@ -661,3 +673,4 @@ T30–T37 are recorded but not started except T35 and T36. T37 is P2. T29, T35 a
 - T24: keyboard navigation and selection bindings (seven rows wired/effect-pinned with tagged kittest and core pins; four unbindable keys stay decided gaps; see roadmap Done)
 - T35: Test-operation parity (panel selection/multi/focused/mounted-entry targets, upstream `IDS_SELECT_FILES` error and `IDS_PROGRESS_TESTING` title, no context-menu entry; `S-SELECT-FILES` wired, 236→237 applicable denominator; see roadmap Done)
 - T36: Progress dialog parity (derived file/error counts and status line, upstream-exact cancel confirmation in all seven locales, cited non-derivable fields and Pause/Background decision; `S-PROGRESS-ASK-CANCEL` wired, 237→238 applicable denominator; see roadmap Done)
+- T30: dialog resizability parity (22 egui windows matched to upstream `.rc` styles, corner-drag kittest pin per window, no catalog rows moved; see roadmap Done)
