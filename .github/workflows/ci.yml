@@ -24,6 +24,8 @@ jobs:
         with:
           components: clippy, rustfmt
       - name: Setup
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/ci-setup.sh
       - name: Regenerate and validate parity evidence
         run: just parity
@@ -49,6 +51,8 @@ jobs:
         with:
           components: clippy, rustfmt
       - name: Setup
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/ci-setup.sh
       - name: Full gate
         run: just check
@@ -105,6 +109,8 @@ jobs:
             tools
             Containerfile
       - name: Setup just + 7zz
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/ci-setup.sh
       - name: Download the Windows artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093

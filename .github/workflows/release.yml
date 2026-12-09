@@ -69,6 +69,8 @@ jobs:
           components: clippy, rustfmt
 
       - name: "setup just + 7zz"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/ci-setup.sh
 
       - name: "full gate"
@@ -140,6 +142,8 @@ jobs:
             tools
 
       - name: "setup just + 7zz"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/ci-setup.sh
 
       - name: "download the linux artifact"
@@ -246,6 +250,8 @@ jobs:
             Containerfile
 
       - name: "setup just + 7zz"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/ci-setup.sh
 
       - name: "download the windows artifact"
