@@ -55,6 +55,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 - engine command and switch surface (T18, GUI call sites in T26) — `core::command` also builds `b`, `d`, `h`, `i` and `rn` with `-scrc` for every algorithm 7zz 26.06 accepts, all real-7zz effect-pinned; File > CRC, Tools > Benchmark, Tools > Show information about supported formats and File > Delete/Rename files in archive dispatch those runners through the registry and the shared progress/cancel pipeline, with upstream checksum captions in all seven tables; combine, comment, external viewer/editor and the upstream-only dialog details stay cited differences
 - CI tooling interpreters (T20) — the wine smoke test is invoked with bash and the POSIX gate-freshness test with sh; a stdlib pin compares the recipe's interpreter with each script's shebang, so CI run 48151935143's `Bad substitution` / exit 127 failure cannot return
 - cross-platform panel flows (T21) — the Add/Extract kittest fixtures derive expected child paths and the dialog title from `PathBuf::join`, so the same assertions hold on Linux and Windows and CI run 48151935143's eight separator mismatches cannot return
+- Windows UI path-neutral assertions (T22) — every fake panel, tree, lister, mount, dialog and error path in `crates/sevenz-fm/tests/ui.rs` comes from one `PathBuf::join` helper, so the same assertions hold on Linux and Windows; the 27/29/31 separator failures in CI runs 48155913504/48162418234/48175211747 cannot return, with no test deleted or weakened and all `parity_<row id>` tags intact
 - dialog and toolbar detail (T16) — the About window uses upstream's caption, version/date/copyright, free-software line and OK/homepage order (`AboutDialog.rc:17,20-25`); multi-item Properties shows the aggregated List-view rows (`ListViewDialog.rc:8-13`, `PanelMenu.cpp:268-295`); all seven toolbar icons are 24x24 upstream bitmaps in `g_ArchiveButtons`/`g_StandardButtons` order with numeric icon and `Rect`-gap pins; create-folder failures use upstream's `IDS_CANNOT_CREATE_FOLDER`; Edit, Link, LangPage, Messages, Split and three strings stay decided gaps with citations in docs/gaps.md
 
 - settings and Messages pages (T17) — Tools > Options opens the upstream window and its Folders, Settings and Language child pages with upstream captions and button order (`OptionsDialog.cpp:31-64`, `FoldersPage2.rc:1-10`, `SettingsPage2.rc:8-15`, `LangPage.rc:9-15`); the working folder feeds nested-mount temp paths, the view toggles change panel rows and the Language page switches the locale for the session; the Messages dialog shows numbered real operation errors with the upstream caption and Close button (`MessagesDialog.rc:7-13`, `MessagesDialog.cpp:17-24,40-52`); System, Menu and Edit pages stay cited gaps for Windows registry/shell and external-tool state
@@ -75,9 +76,8 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Planned (in order, after hardening)
 
-1. T22: Windows UI path-neutral assertions (bookkeeping, owner follow-up; CI run 48155913504 failed 27 UI tests in `crates/sevenz-fm/tests/ui.rs`; Linux stays first plan but the Windows gate must be green)
-2. T37: development workflow speed (P2, docs-only; no CI/build change)
-3. Windows second plan (T28, post-pause): publish the Windows asset only after the Windows gate and wine smoke pass; the Linux as-is release (T10) is already done
+1. T37: development workflow speed (P2, docs-only; no CI/build change)
+2. Windows second plan (T28, post-pause): publish the Windows asset only after the Windows gate and wine smoke pass; the Linux as-is release (T10) is already done
 
 ## Owner decisions revisited by T11
 

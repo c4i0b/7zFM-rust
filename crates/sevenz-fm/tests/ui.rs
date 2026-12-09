@@ -43,6 +43,29 @@ fn cjk_harness(app: App) -> Harness<'static, App> {
     builder.build_ui_state(|ui, app: &mut App| app.render(ui), app)
 }
 
+fn fake_path(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .fold(PathBuf::from("/fake"), |path, name| path.join(name))
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[test]
+fn fake_paths_follow_the_native_separator_used_by_panel_joins() {
+    assert_eq!(
+        fake_path(&["root", "sub"]),
+        sevenz_fm_core::child_path(&fake_path(&["root"]), "sub")
+    );
+    assert_eq!(
+        fake_path(&["root", "arc.7z"]),
+        Path::new("/fake")
+            .join("root")
+            .join("arc.7z")
+            .to_string_lossy()
+    );
+}
+
 fn wait_for(harness: &mut Harness<'static, App>, predicate: impl Fn(&App) -> bool) {
     for _ in 0..500 {
         harness.run();
@@ -1259,7 +1282,7 @@ fn test_panel_app() -> App {
     let mut app = App::new(None);
     app.fs_lister = Arc::new(|path: String| {
         Ok(match path.as_str() {
-            "/fake/root" => vec![
+            p if p == fake_path(&["root"]) => vec![
                 fs_entry("one.7z", false, Some(100), None),
                 fs_entry("two.7z", false, Some(100), None),
                 fs_entry("note.txt", false, Some(5), None),
@@ -1267,7 +1290,7 @@ fn test_panel_app() -> App {
             _ => Vec::new(),
         })
     });
-    app.panels[0].path = "/fake/root".to_owned();
+    app.panels[0].path = fake_path(&["root"]);
     app.panel_count = 1;
     app
 }
@@ -1313,11 +1336,11 @@ fn test_dispatches_every_selected_archive_from_the_focused_panel_parity_tb_test(
         &[Op::Test {
             targets: vec![
                 TestTarget {
-                    archive: "/fake/root/one.7z".to_owned(),
+                    archive: fake_path(&["root", "one.7z"]),
                     paths: Vec::new(),
                 },
                 TestTarget {
-                    archive: "/fake/root/two.7z".to_owned(),
+                    archive: fake_path(&["root", "two.7z"]),
                     paths: Vec::new(),
                 },
             ],
@@ -1348,7 +1371,7 @@ fn test_uses_the_focused_item_when_nothing_is_selected_parity_tb_test() {
         seen.lock().unwrap().as_slice(),
         &[Op::Test {
             targets: vec![TestTarget {
-                archive: "/fake/root/two.7z".to_owned(),
+                archive: fake_path(&["root", "two.7z"]),
                 paths: Vec::new(),
             }],
             password: None,
@@ -1356,7 +1379,7 @@ fn test_uses_the_focused_item_when_nothing_is_selected_parity_tb_test() {
     );
     assert_eq!(
         harness.state().status.as_deref(),
-        Some("testing /fake/root/two.7z")
+        Some(format!("testing {}", fake_path(&["root", "two.7z"])).as_str())
     );
     let _ = release.send(());
     wait_for(&mut harness, |app| {
@@ -1381,10 +1404,10 @@ fn test_tests_selected_entries_inside_a_mounted_archive_parity_cli_t() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "dir");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == "/fake/root/arc.7z/dir"
+        app.panels[0].path == fake_path(&["root", "arc.7z", "dir"])
     });
     harness.state_mut().dispatch(Command::SelectPanelRow {
         panel: 0,
@@ -1399,7 +1422,7 @@ fn test_tests_selected_entries_inside_a_mounted_archive_parity_cli_t() {
         seen.lock().unwrap().as_slice(),
         &[Op::Test {
             targets: vec![TestTarget {
-                archive: "/fake/root/arc.7z".to_owned(),
+                archive: fake_path(&["root", "arc.7z"]),
                 paths: vec!["dir/nested.txt".to_owned()],
             }],
             password: None,
@@ -1865,9 +1888,9 @@ fn fs_map() -> sevenz_fm::FsListerProvider {
                 fs_entry("root", true, None, None),
                 fs_entry("other", true, None, None),
             ],
-            "/fake/root" => root_entries(),
-            "/fake/root/sub" => sub_entries(),
-            "/fake/other" => other_entries(),
+            p if p == fake_path(&["root"]) => root_entries(),
+            p if p == fake_path(&["root", "sub"]) => sub_entries(),
+            p if p == fake_path(&["other"]) => other_entries(),
             _ => panic!("unexpected listing path: {path}"),
         })
     })
@@ -1876,8 +1899,8 @@ fn fs_map() -> sevenz_fm::FsListerProvider {
 fn default_panel_app() -> App {
     let mut app = App::new(None);
     app.fs_lister = fs_map();
-    app.panels[0].path = "/fake/root".to_owned();
-    app.panels[1].path = "/fake/other".to_owned();
+    app.panels[0].path = fake_path(&["root"]);
+    app.panels[1].path = fake_path(&["other"]);
     app
 }
 
@@ -1915,7 +1938,7 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
     let gate = Mutex::new(gate);
     let mut app = App::new(None);
     app.fs_lister = Arc::new(move |path: String| {
-        if path == "/fake/root" || path == "/fake/other" {
+        if path == fake_path(&["root"]) || path == fake_path(&["other"]) {
             let _ = gate.lock().unwrap().recv();
         }
         Ok(match path.as_str() {
@@ -1924,19 +1947,19 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
                 fs_entry("root", true, None, None),
                 fs_entry("other", true, None, None),
             ],
-            "/fake/root" => root_entries(),
-            "/fake/other" => other_entries(),
+            p if p == fake_path(&["root"]) => root_entries(),
+            p if p == fake_path(&["other"]) => other_entries(),
             _ => panic!("unexpected listing path: {path}"),
         })
     });
-    app.panels[0].path = "/fake/root".to_owned();
-    app.panels[1].path = "/fake/other".to_owned();
+    app.panels[0].path = fake_path(&["root"]);
+    app.panels[1].path = fake_path(&["other"]);
     app.panel_count = 2;
     let mut harness = state_harness(app);
     harness.run();
     let root = harness.root();
-    root.get_by_label_contains("listing /fake/root");
-    root.get_by_label_contains("listing /fake/other");
+    root.get_by_label_contains(&format!("listing {}", fake_path(&["root"])));
+    root.get_by_label_contains(&format!("listing {}", fake_path(&["other"])));
     assert!(harness.state().panels[0].entries.is_empty());
     let _ = release.send(());
     let _ = release.send(());
@@ -1945,11 +1968,11 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
     });
     let root = harness.root();
     assert_eq!(
-        root.query_all_by_label("/fake/root").count(),
+        root.query_all_by_label(&fake_path(&["root"])).count(),
         2,
         "the focused panel path appears in its header and the status bar"
     );
-    root.get_by_label("/fake/other");
+    root.get_by_label(&fake_path(&["other"]));
     root.get_by_label("alpha.txt");
     root.get_by_label("gamma.txt");
     assert_eq!(
@@ -2006,12 +2029,12 @@ fn enter_navigates_into_the_focused_directory_asynchronously() {
                 fs_entry("root", true, None, None),
                 fs_entry("other", true, None, None),
             ],
-            "/fake/root" => root_entries(),
-            "/fake/root/sub" => {
+            p if p == fake_path(&["root"]) => root_entries(),
+            p if p == fake_path(&["root", "sub"]) => {
                 let _ = gate.lock().unwrap().recv();
                 sub_entries()
             }
-            "/fake/other" => other_entries(),
+            p if p == fake_path(&["other"]) => other_entries(),
             _ => panic!("unexpected listing path: {path}"),
         })
     });
@@ -2023,16 +2046,16 @@ fn enter_navigates_into_the_focused_directory_asynchronously() {
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root/sub".to_owned()
+            path: fake_path(&["root", "sub"])
         })
     );
     harness
         .root()
-        .get_by_label_contains("listing /fake/root/sub");
+        .get_by_label_contains(&format!("listing {}", fake_path(&["root", "sub"])));
     assert!(harness.state().panels[0].entries.is_empty());
     let _ = release.send(());
     wait_for(&mut harness, |app| {
-        !app.panels[0].entries.is_empty() && app.panels[0].path == "/fake/root/sub"
+        !app.panels[0].entries.is_empty() && app.panels[0].path == fake_path(&["root", "sub"])
     });
     harness.root().get_by_label("inner.txt");
     assert!(harness.state().error.is_none());
@@ -2044,7 +2067,9 @@ fn backspace_navigates_to_the_parent_folder_parity_m_open_parent_folder_parity_k
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "sub");
-    wait_for(&mut harness, |app| app.panels[0].path == "/fake/root/sub");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root", "sub"])
+    });
     harness.key_down(egui::Key::Backspace);
     harness.key_up(egui::Key::Backspace);
     harness.run();
@@ -2052,7 +2077,7 @@ fn backspace_navigates_to_the_parent_folder_parity_m_open_parent_folder_parity_k
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root".to_owned()
+            path: fake_path(&["root"])
         })
     );
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2066,7 +2091,9 @@ fn the_parent_row_navigates_up_like_backspace() {
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
     enter_dir(&mut harness, "sub");
-    wait_for(&mut harness, |app| app.panels[0].path == "/fake/root/sub");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root", "sub"])
+    });
     harness.root().get_by_label("..").click();
     harness.run();
     harness.key_down(egui::Key::Enter);
@@ -2076,7 +2103,7 @@ fn the_parent_row_navigates_up_like_backspace() {
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root".to_owned()
+            path: fake_path(&["root"])
         })
     );
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2095,12 +2122,12 @@ fn second_navigation_while_a_panel_is_listing_is_rejected_and_the_first_lands() 
                 fs_entry("root", true, None, None),
                 fs_entry("other", true, None, None),
             ],
-            "/fake/root" => root_entries(),
-            "/fake/root/sub" => {
+            p if p == fake_path(&["root"]) => root_entries(),
+            p if p == fake_path(&["root", "sub"]) => {
                 let _ = gate.lock().unwrap().recv();
                 sub_entries()
             }
-            "/fake/other" => other_entries(),
+            p if p == fake_path(&["other"]) => other_entries(),
             _ => panic!("unexpected listing path: {path}"),
         })
     });
@@ -2111,13 +2138,13 @@ fn second_navigation_while_a_panel_is_listing_is_rejected_and_the_first_lands() 
     assert!(harness.state().panels[0].list_rx.is_some());
     harness.state_mut().dispatch(Command::NavigatePanel {
         panel: 0,
-        path: "/fake/other".to_owned(),
+        path: fake_path(&["other"]),
     });
     harness.run();
     harness
         .root()
         .get_by_label_contains("a listing is already running");
-    assert_eq!(harness.state().panels[0].path, "/fake/root/sub");
+    assert_eq!(harness.state().panels[0].path, fake_path(&["root", "sub"]));
     let _ = release.send(());
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.root().get_by_label("inner.txt");
@@ -2135,14 +2162,15 @@ fn the_tree_renders_the_ancestor_chain_and_marks_the_current_folder() {
     let root = harness.root();
     root.get_by_label("tree /");
     root.get_by_label("tree /fake");
-    root.get_by_label("tree /fake/other");
+    root.get_by_label(&format!("tree {}", fake_path(&["other"])));
     assert!(
-        tree_marked(&harness, "/fake/root"),
+        tree_marked(&harness, &fake_path(&["root"])),
         "the current folder is marked in the tree"
     );
     assert!(!tree_marked(&harness, "/fake"));
     assert!(
-        root.query_by_label("tree /fake/root/sub").is_none(),
+        root.query_by_label(&format!("tree {}", fake_path(&["root", "sub"])))
+            .is_none(),
         "the current folder's children load only when it is expanded"
     );
 }
@@ -2165,21 +2193,28 @@ fn expanding_a_tree_node_requests_only_its_folder_children() {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
     requested.lock().unwrap().clear();
-    harness.root().get_by_label("expand /fake/root").click();
+    harness
+        .root()
+        .get_by_label(&format!("expand {}", fake_path(&["root"])))
+        .click();
     harness.run();
     wait_for(&mut harness, |app| {
-        app.panels[0].tree.loaded.contains_key("/fake/root")
+        app.panels[0]
+            .tree
+            .loaded
+            .contains_key(&fake_path(&["root"]))
     });
     assert_eq!(
         requested.lock().unwrap().clone(),
-        vec!["/fake/root".to_owned()],
+        vec![fake_path(&["root"])],
         "only the expanded node's children are requested"
     );
     let root = harness.root();
-    root.get_by_label("tree /fake/root/sub");
-    root.get_by_label("tree /fake/root/zdir");
+    root.get_by_label(&format!("tree {}", fake_path(&["root", "sub"])));
+    root.get_by_label(&format!("tree {}", fake_path(&["root", "zdir"])));
     assert!(
-        root.query_by_label("tree /fake/root/alpha.txt").is_none(),
+        root.query_by_label(&format!("tree {}", fake_path(&["root", "alpha.txt"])))
+            .is_none(),
         "the tree shows folders only"
     );
 }
@@ -2193,7 +2228,7 @@ fn an_expanding_tree_node_shows_pending_until_its_children_land() {
     let mut app = panel_app();
     let base = fs_map();
     app.fs_lister = Arc::new(move |path: String| {
-        if path == "/fake/root" && gate_armed.load(Ordering::SeqCst) {
+        if path == fake_path(&["root"]) && gate_armed.load(Ordering::SeqCst) {
             let _ = gate.lock().unwrap().recv();
         }
         base(path)
@@ -2206,20 +2241,30 @@ fn an_expanding_tree_node_shows_pending_until_its_children_land() {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
     armed.store(true, Ordering::SeqCst);
-    harness.root().get_by_label("expand /fake/root").click();
+    harness
+        .root()
+        .get_by_label(&format!("expand {}", fake_path(&["root"])))
+        .click();
     harness.run();
-    harness.root().get_by_label("loading /fake/root");
+    harness
+        .root()
+        .get_by_label(&format!("loading {}", fake_path(&["root"])));
     assert!(
         harness
             .root()
-            .query_by_label("tree /fake/root/sub")
+            .query_by_label(&format!("tree {}", fake_path(&["root", "sub"])))
             .is_none()
     );
     let _ = release.send(());
     wait_for(&mut harness, |app| {
-        app.panels[0].tree.loaded.contains_key("/fake/root")
+        app.panels[0]
+            .tree
+            .loaded
+            .contains_key(&fake_path(&["root"]))
     });
-    harness.root().get_by_label("tree /fake/root/sub");
+    harness
+        .root()
+        .get_by_label(&format!("tree {}", fake_path(&["root", "sub"])));
 }
 
 #[test]
@@ -2240,38 +2285,52 @@ fn collapsing_a_tree_node_hides_children_without_re_requesting_them() {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
     requested.lock().unwrap().clear();
-    harness.root().get_by_label("expand /fake/root").click();
+    harness
+        .root()
+        .get_by_label(&format!("expand {}", fake_path(&["root"])))
+        .click();
     harness.run();
     wait_for(&mut harness, |app| {
-        app.panels[0].tree.loaded.contains_key("/fake/root")
+        app.panels[0]
+            .tree
+            .loaded
+            .contains_key(&fake_path(&["root"]))
     });
     assert_eq!(
         requested
             .lock()
             .unwrap()
             .iter()
-            .filter(|path| *path == "/fake/root")
+            .filter(|path| *path == fake_path(&["root"]).as_str())
             .count(),
         1
     );
-    harness.root().get_by_label("collapse /fake/root").click();
+    harness
+        .root()
+        .get_by_label(&format!("collapse {}", fake_path(&["root"])))
+        .click();
     harness.run();
     assert!(
         harness
             .root()
-            .query_by_label("tree /fake/root/sub")
+            .query_by_label(&format!("tree {}", fake_path(&["root", "sub"])))
             .is_none(),
         "collapsing hides the children"
     );
-    harness.root().get_by_label("expand /fake/root").click();
+    harness
+        .root()
+        .get_by_label(&format!("expand {}", fake_path(&["root"])))
+        .click();
     harness.run();
-    harness.root().get_by_label("tree /fake/root/sub");
+    harness
+        .root()
+        .get_by_label(&format!("tree {}", fake_path(&["root", "sub"])));
     assert_eq!(
         requested
             .lock()
             .unwrap()
             .iter()
-            .filter(|path| *path == "/fake/root")
+            .filter(|path| *path == fake_path(&["root"]).as_str())
             .count(),
         1,
         "re-expanding a loaded node uses the cached children"
@@ -2287,20 +2346,23 @@ fn clicking_a_tree_node_navigates_the_panel_and_the_list_follows() {
     wait_for(&mut harness, |app| {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
-    harness.root().get_by_label("tree /fake/other").click();
+    harness
+        .root()
+        .get_by_label(&format!("tree {}", fake_path(&["other"])))
+        .click();
     harness.run();
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/other".to_owned()
+            path: fake_path(&["other"])
         })
     );
     wait_for(&mut harness, |app| {
-        app.panels[0].path == "/fake/other" && !app.panels[0].entries.is_empty()
+        app.panels[0].path == fake_path(&["other"]) && !app.panels[0].entries.is_empty()
     });
     harness.root().get_by_label("gamma.txt");
-    assert!(tree_marked(&harness, "/fake/other"));
+    assert!(tree_marked(&harness, &fake_path(&["other"])));
 }
 
 #[test]
@@ -2311,18 +2373,18 @@ fn list_navigation_moves_the_tree_marker() {
     single_panel(&mut harness);
     enter_dir(&mut harness, "sub");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == "/fake/root/sub" && !app.panels[0].entries.is_empty()
+        app.panels[0].path == fake_path(&["root", "sub"]) && !app.panels[0].entries.is_empty()
     });
-    assert!(tree_marked(&harness, "/fake/root/sub"));
-    assert!(!tree_marked(&harness, "/fake/root"));
+    assert!(tree_marked(&harness, &fake_path(&["root", "sub"])));
+    assert!(!tree_marked(&harness, &fake_path(&["root"])));
     harness.key_down(egui::Key::Backspace);
     harness.key_up(egui::Key::Backspace);
     harness.run();
     wait_for(&mut harness, |app| {
-        app.panels[0].path == "/fake/root" && !app.panels[0].entries.is_empty()
+        app.panels[0].path == fake_path(&["root"]) && !app.panels[0].entries.is_empty()
     });
-    assert!(tree_marked(&harness, "/fake/root"));
-    assert!(!tree_marked(&harness, "/fake/root/sub"));
+    assert!(tree_marked(&harness, &fake_path(&["root"])));
+    assert!(!tree_marked(&harness, &fake_path(&["root", "sub"])));
 }
 
 #[test]
@@ -2337,12 +2399,12 @@ fn tree_navigation_while_the_panel_is_listing_is_rejected_visibly() {
                 fs_entry("root", true, None, None),
                 fs_entry("other", true, None, None),
             ],
-            "/fake/root" => root_entries(),
-            "/fake/root/sub" => {
+            p if p == fake_path(&["root"]) => root_entries(),
+            p if p == fake_path(&["root", "sub"]) => {
                 let _ = gate.lock().unwrap().recv();
                 sub_entries()
             }
-            "/fake/other" => other_entries(),
+            p if p == fake_path(&["other"]) => other_entries(),
             _ => panic!("unexpected listing path: {path}"),
         })
     });
@@ -2352,19 +2414,22 @@ fn tree_navigation_while_the_panel_is_listing_is_rejected_visibly() {
     single_panel(&mut harness);
     enter_dir(&mut harness, "sub");
     assert!(harness.state().panels[0].list_rx.is_some());
-    harness.root().get_by_label("tree /fake/other").click();
+    harness
+        .root()
+        .get_by_label(&format!("tree {}", fake_path(&["other"])))
+        .click();
     harness.run();
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/other".to_owned()
+            path: fake_path(&["other"])
         })
     );
     harness
         .root()
         .get_by_label_contains("a listing is already running");
-    assert_eq!(harness.state().panels[0].path, "/fake/root/sub");
+    assert_eq!(harness.state().panels[0].path, fake_path(&["root", "sub"]));
     let _ = release.send(());
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.root().get_by_label("inner.txt");
@@ -2584,7 +2649,10 @@ fn clicking_a_panel_row_makes_it_the_status_bar_selection_target() {
     assert_eq!(harness.state().focused_panel, 1);
     harness.root().get_by_label("1 object(s) selected");
     assert_eq!(
-        harness.root().query_all_by_label("/fake/other").count(),
+        harness
+            .root()
+            .query_all_by_label(&fake_path(&["other"]))
+            .count(),
         2,
         "the focused panel path appears in its header and the status bar"
     );
@@ -2596,7 +2664,7 @@ fn typing_a_path_in_the_address_bar_navigates_asynchronously() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
-    harness.state_mut().panels[0].address_input = "/fake/root/sub".to_owned();
+    harness.state_mut().panels[0].address_input = fake_path(&["root", "sub"]);
     harness.run();
     harness.root().get_by_label("Go").click();
     harness.run();
@@ -2604,7 +2672,7 @@ fn typing_a_path_in_the_address_bar_navigates_asynchronously() {
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root/sub".to_owned()
+            path: fake_path(&["root", "sub"])
         })
     );
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -2615,7 +2683,7 @@ fn typing_a_path_in_the_address_bar_navigates_asynchronously() {
 fn address_bar_navigation_errors_land_visibly() {
     let mut app = panel_app();
     app.fs_lister = Arc::new(|path: String| {
-        if path == "/fake/missing" {
+        if path == fake_path(&["missing"]) {
             Err(io::Error::other("no such directory"))
         } else {
             Ok(match path.as_str() {
@@ -2624,8 +2692,8 @@ fn address_bar_navigation_errors_land_visibly() {
                     fs_entry("root", true, None, None),
                     fs_entry("other", true, None, None),
                 ],
-                "/fake/root" => root_entries(),
-                "/fake/other" => other_entries(),
+                p if p == fake_path(&["root"]) => root_entries(),
+                p if p == fake_path(&["other"]) => other_entries(),
                 _ => panic!("unexpected listing path: {path}"),
             })
         }
@@ -2636,7 +2704,7 @@ fn address_bar_navigation_errors_land_visibly() {
     single_panel(&mut harness);
     harness.state_mut().dispatch(Command::NavigatePanel {
         panel: 0,
-        path: "/fake/missing".to_owned(),
+        path: fake_path(&["missing"]),
     });
     wait_for(&mut harness, |app| app.error.is_some());
     harness.root().get_by_label_contains("error:");
@@ -2701,13 +2769,13 @@ fn archive_fs_map() -> sevenz_fm::FsListerProvider {
                 fs_entry("root", true, None, None),
                 fs_entry("other", true, None, None),
             ],
-            "/fake/root" => vec![
+            p if p == fake_path(&["root"]) => vec![
                 fs_entry("sub", true, None, None),
                 fs_entry("arc.7z", false, Some(500), Some(1)),
                 fs_entry("readme.txt", false, Some(5), Some(1)),
             ],
-            "/fake/root/sub" => sub_entries(),
-            "/fake/other" => other_entries(),
+            p if p == fake_path(&["root", "sub"]) => sub_entries(),
+            p if p == fake_path(&["other"]) => other_entries(),
             _ => panic!("unexpected listing path: {path}"),
         })
     })
@@ -2717,8 +2785,8 @@ fn archive_panel_app() -> App {
     let mut app = App::new(None);
     app.fs_lister = archive_fs_map();
     app.mount = fake_mount();
-    app.panels[0].path = "/fake/root".to_owned();
-    app.panels[1].path = "/fake/other".to_owned();
+    app.panels[0].path = fake_path(&["root"]);
+    app.panels[1].path = fake_path(&["other"]);
     app.panel_count = 2;
     app
 }
@@ -2754,21 +2822,21 @@ fn enter_on_an_archive_mounts_it_and_lists_the_top_level_asynchronously_parity_m
     );
     harness
         .root()
-        .get_by_label_contains("listing /fake/root/arc.7z");
+        .get_by_label_contains(&format!("listing {}", fake_path(&["root", "arc.7z"])));
     assert!(harness.state().panels[0].list_rx.is_some());
     assert_eq!(
         harness.state().panels[0].path,
-        "/fake/root",
+        fake_path(&["root"]),
         "the panel keeps its folder while the mount runs"
     );
     let _ = release.send(());
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     let root = harness.root();
     root.get_by_label("hello.txt");
     root.get_by_label("dir");
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].source, "/fake/root/arc.7z");
+    assert_eq!(seen[0].source, fake_path(&["root", "arc.7z"]));
     assert!(seen[0].nested.is_none());
     assert!(harness.state().error.is_none());
 }
@@ -2786,20 +2854,23 @@ fn entering_an_archive_subfolder_renders_locally_without_remounting() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "dir");
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root/arc.7z/dir".to_owned()
+            path: fake_path(&["root", "arc.7z", "dir"])
         })
     );
     assert!(
         harness.state().panels[0].list_rx.is_none(),
         "navigating inside the archive filters the loaded listing locally"
     );
-    assert_eq!(harness.state().panels[0].path, "/fake/root/arc.7z/dir");
+    assert_eq!(
+        harness.state().panels[0].path,
+        fake_path(&["root", "arc.7z", "dir"])
+    );
     harness.root().get_by_label("nested.txt");
     assert_eq!(seen.lock().unwrap().len(), 1, "one mount, no re-listing");
     assert!(harness.state().error.is_none());
@@ -2818,10 +2889,10 @@ fn backspace_from_a_subfolder_returns_to_the_archive_root_and_then_the_real_fold
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "dir");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == "/fake/root/arc.7z/dir"
+        app.panels[0].path == fake_path(&["root", "arc.7z", "dir"])
     });
     harness.key_down(egui::Key::Backspace);
     harness.key_up(egui::Key::Backspace);
@@ -2830,10 +2901,13 @@ fn backspace_from_a_subfolder_returns_to_the_archive_root_and_then_the_real_fold
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root/arc.7z".to_owned()
+            path: fake_path(&["root", "arc.7z"])
         })
     );
-    assert_eq!(harness.state().panels[0].path, "/fake/root/arc.7z");
+    assert_eq!(
+        harness.state().panels[0].path,
+        fake_path(&["root", "arc.7z"])
+    );
     harness.root().get_by_label("hello.txt");
     assert!(harness.state().panels[0].list_rx.is_none());
     harness.key_down(egui::Key::Backspace);
@@ -2843,10 +2917,10 @@ fn backspace_from_a_subfolder_returns_to_the_archive_root_and_then_the_real_fold
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root".to_owned()
+            path: fake_path(&["root"])
         })
     );
-    wait_for_mount(&mut harness, "/fake/root");
+    wait_for_mount(&mut harness, &fake_path(&["root"]));
     assert!(
         harness.state().panels[0].archives.is_empty(),
         "leaving the archive root returns to the real folder"
@@ -2862,10 +2936,10 @@ fn the_parent_row_inside_an_archive_navigates_up_locally() {
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "dir");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == "/fake/root/arc.7z/dir"
+        app.panels[0].path == fake_path(&["root", "arc.7z", "dir"])
     });
     harness.root().get_by_label("..").click();
     harness.run();
@@ -2876,7 +2950,7 @@ fn the_parent_row_inside_an_archive_navigates_up_locally() {
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root/arc.7z".to_owned()
+            path: fake_path(&["root", "arc.7z"])
         })
     );
     harness.root().get_by_label("hello.txt");
@@ -2898,15 +2972,15 @@ fn a_navigation_while_a_virtual_mount_is_running_is_rejected() {
     assert!(harness.state().panels[0].list_rx.is_some());
     harness.state_mut().dispatch(Command::NavigatePanel {
         panel: 0,
-        path: "/fake/root/sub".to_owned(),
+        path: fake_path(&["root", "sub"]),
     });
     harness.run();
     harness
         .root()
         .get_by_label_contains("a listing is already running");
-    assert_eq!(harness.state().panels[0].path, "/fake/root");
+    assert_eq!(harness.state().panels[0].path, fake_path(&["root"]));
     let _ = release.send(());
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     harness.root().get_by_label("hello.txt");
 }
 
@@ -2933,7 +3007,7 @@ fn an_encrypted_archive_prompts_and_opens_with_the_right_password() {
     harness.state_mut().password_prompt.password = "open-sesame".to_owned();
     harness.run();
     harness.root().get_by_label("OK").click();
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     assert_eq!(
         &*seen.lock().unwrap(),
         &[None, Some("open-sesame".to_owned())]
@@ -2951,15 +3025,15 @@ fn the_status_bar_shows_the_virtual_path() {
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "dir");
     wait_for(&mut harness, |app| {
-        app.panels[0].path == "/fake/root/arc.7z/dir"
+        app.panels[0].path == fake_path(&["root", "arc.7z", "dir"])
     });
     assert_eq!(
         harness
             .root()
-            .query_all_by_label("/fake/root/arc.7z/dir")
+            .query_all_by_label(&fake_path(&["root", "arc.7z", "dir"]))
             .count(),
         2,
         "the panel header and the status bar both show the virtual path"
@@ -2979,7 +3053,7 @@ fn a_failed_mount_lands_in_the_error_banner_and_stays_in_the_previous_folder() {
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "arc.7z");
     wait_for(&mut harness, |app| app.error.is_some());
-    assert_eq!(harness.state().panels[0].path, "/fake/root");
+    assert_eq!(harness.state().panels[0].path, fake_path(&["root"]));
     assert!(
         harness.state().panels[0]
             .entries
@@ -3028,7 +3102,7 @@ fn a_nested_archive_opens_in_the_panel_and_backspace_returns_to_its_parent_archi
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     enter_dir(&mut harness, "nested.7z");
     assert_eq!(
         harness.state().last_command(),
@@ -3037,20 +3111,29 @@ fn a_nested_archive_opens_in_the_panel_and_backspace_returns_to_its_parent_archi
             name: "nested.7z".to_owned()
         })
     );
-    wait_for_mount(&mut harness, "/fake/root/arc.7z/nested.7z");
+    wait_for_mount(
+        &mut harness,
+        &format!("{}/nested.7z", fake_path(&["root", "arc.7z"])),
+    );
     harness.root().get_by_label("deep.txt");
     {
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 2);
         let nested = seen[1].nested.as_ref().expect("nested mount request");
-        assert_eq!(nested.parent_source, "/fake/root/arc.7z");
+        assert_eq!(nested.parent_source, fake_path(&["root", "arc.7z"]));
         assert_eq!(nested.entry, "nested.7z");
-        assert_eq!(seen[1].logical, "/fake/root/arc.7z/nested.7z");
+        assert_eq!(
+            seen[1].logical,
+            format!("{}/nested.7z", fake_path(&["root", "arc.7z"]))
+        );
     }
     harness.key_down(egui::Key::Backspace);
     harness.key_up(egui::Key::Backspace);
     harness.run();
-    assert_eq!(harness.state().panels[0].path, "/fake/root/arc.7z");
+    assert_eq!(
+        harness.state().panels[0].path,
+        fake_path(&["root", "arc.7z"])
+    );
     harness.root().get_by_label("nested.7z");
     assert_eq!(
         seen.lock().unwrap().len(),
@@ -3060,7 +3143,7 @@ fn a_nested_archive_opens_in_the_panel_and_backspace_returns_to_its_parent_archi
     harness.key_down(egui::Key::Backspace);
     harness.key_up(egui::Key::Backspace);
     harness.run();
-    wait_for_mount(&mut harness, "/fake/root");
+    wait_for_mount(&mut harness, &fake_path(&["root"]));
 }
 
 fn password_required_error() -> io::Error {
@@ -3738,7 +3821,7 @@ fn recording_fs_ops(
                 },
                 FsOp::Delete { paths } => sevenz_fm::ConflictInfo {
                     source: paths.first().cloned().unwrap_or_default(),
-                    destination: "/fake/other".to_owned(),
+                    destination: fake_path(&["other"]),
                     existing_size: None,
                     existing_modified: None,
                     new_size: None,
@@ -3832,8 +3915,8 @@ fn f6_dispatches_a_move_of_the_selected_sources() {
         records.lock().unwrap().clone(),
         vec![RecordedFsOp {
             op: FsOp::Copy {
-                sources: vec!["/fake/root/alpha.txt".to_owned()],
-                dest: "/fake/other".to_owned(),
+                sources: vec![fake_path(&["root", "alpha.txt"])],
+                dest: fake_path(&["other"]),
                 move_mode: true,
             },
             choices: Vec::new(),
@@ -3874,8 +3957,8 @@ fn copy_overwrite_yes_dispatches_the_choice_and_finishes() {
         records.lock().unwrap().clone(),
         vec![RecordedFsOp {
             op: FsOp::Copy {
-                sources: vec!["/fake/root/alpha.txt".to_owned()],
-                dest: "/fake/other".to_owned(),
+                sources: vec![fake_path(&["root", "alpha.txt"])],
+                dest: fake_path(&["other"]),
                 move_mode: false,
             },
             choices: vec![FileOverwrite::Yes],
@@ -4000,7 +4083,7 @@ fn delete_on_a_directory_dispatches_one_delete_for_the_folder() {
         records.lock().unwrap().clone(),
         vec![RecordedFsOp {
             op: FsOp::Delete {
-                paths: vec!["/fake/root/sub".to_owned()],
+                paths: vec![fake_path(&["root", "sub"])],
             },
             choices: Vec::new(),
         }]
@@ -4039,8 +4122,8 @@ fn multi_selection_delete_confirms_the_count_and_dispatches_every_path() {
         vec![RecordedFsOp {
             op: FsOp::Delete {
                 paths: vec![
-                    "/fake/root/alpha.txt".to_owned(),
-                    "/fake/root/beta.txt".to_owned(),
+                    fake_path(&["root", "alpha.txt"]),
+                    fake_path(&["root", "beta.txt"]),
                 ],
             },
             choices: Vec::new(),
@@ -4080,7 +4163,7 @@ fn alt_enter_opens_properties_with_the_listing_fields_parity_m_properties_parity
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     harness.root().get_by_label("hello.txt").click();
     harness.run();
     harness.key_press_modifiers(egui::Modifiers::ALT, egui::Key::Enter);
@@ -4127,7 +4210,7 @@ fn multiple_selected_items_show_aggregated_properties_rows_parity_d_listviewdial
             ("Folders".to_owned(), "1".to_owned()),
             ("Files".to_owned(), "2".to_owned()),
             ("Size".to_owned(), "150".to_owned()),
-            ("Path".to_owned(), "/fake/root".to_owned()),
+            ("Path".to_owned(), fake_path(&["root"])),
         ]
     );
     let dialog = harness.root().get_by_label("Properties");
@@ -4161,7 +4244,7 @@ fn new_folder_key_dispatches_a_create_folder_for_the_named_path_parity_d_combodi
         records.lock().unwrap().clone(),
         vec![RecordedFsOp {
             op: FsOp::CreateFolder {
-                path: "/fake/root/created".to_owned(),
+                path: fake_path(&["root", "created"]),
             },
             choices: Vec::new(),
         }]
@@ -4198,7 +4281,7 @@ fn create_file_dialog_uses_upstream_captions_and_dispatches_a_file_worker_parity
         records.lock().unwrap().clone(),
         vec![RecordedFsOp {
             op: FsOp::CreateFile {
-                path: "/fake/root/made.txt".to_owned(),
+                path: fake_path(&["root", "made.txt"]),
             },
             choices: Vec::new(),
         }]
@@ -4273,11 +4356,11 @@ fn create_folder_failure_uses_the_upstream_cannot_create_folder_string_parity_s_
     harness.run();
     harness.root().get_by_label("OK").click();
     wait_for(&mut harness, |app| app.error.is_some());
-    let expected = "Cannot create folder '/fake/root/blocked'";
+    let expected = format!("Cannot create folder '{}'", fake_path(&["root", "blocked"]));
     let error = harness.state().error.as_deref().unwrap_or_default();
-    assert!(error.starts_with(expected), "unexpected error: {error}");
-    assert!(error.contains("denied for /fake/root/blocked"));
-    harness.root().get_by_label_contains(expected);
+    assert!(error.starts_with(&expected), "unexpected error: {error}");
+    assert!(error.contains(&format!("denied for {}", fake_path(&["root", "blocked"]))));
+    harness.root().get_by_label_contains(&expected);
 }
 
 #[test]
@@ -4300,7 +4383,7 @@ fn new_folder_rejects_invalid_names_visibly() {
 fn copy_dialog_browse_sets_the_destination() {
     let mut app = panel_app();
     app.dialogs = Arc::new(|kind| match kind {
-        DialogKind::CopyDestination => Some(vec![PathBuf::from("/fake/target")]),
+        DialogKind::CopyDestination => Some(vec![PathBuf::from(fake_path(&["target"]))]),
         _ => None,
     });
     let mut harness = state_harness(app);
@@ -4318,19 +4401,20 @@ fn copy_dialog_browse_sets_the_destination() {
     wait_for(&mut harness, |app| {
         app.last_command()
             == Some(&Command::SetCopyDestination {
-                path: "/fake/target".to_owned(),
+                path: fake_path(&["target"]),
             })
     });
-    assert_eq!(harness.state().copy_prompt.dest, "/fake/target");
+    assert_eq!(harness.state().copy_prompt.dest, fake_path(&["target"]));
 }
 
 #[test]
 fn a_failed_file_operation_lands_in_the_error_banner() {
     let mut app = panel_app();
     app.fs_ops = Arc::new(|_op, _control| {
-        Err(io::Error::other(
-            "cannot delete /fake/root/alpha.txt: Permission denied (os error 13)",
-        ))
+        Err(io::Error::other(format!(
+            "cannot delete {}: Permission denied (os error 13)",
+            fake_path(&["root", "alpha.txt"])
+        )))
     });
     let mut harness = state_harness(app);
     harness.run();
@@ -4350,7 +4434,13 @@ fn a_failed_file_operation_lands_in_the_error_banner() {
     wait_for(&mut harness, |app| app.error.is_some());
     assert_eq!(
         harness.state().error.as_deref(),
-        Some("cannot delete /fake/root/alpha.txt: Permission denied (os error 13)")
+        Some(
+            format!(
+                "cannot delete {}: Permission denied (os error 13)",
+                fake_path(&["root", "alpha.txt"])
+            )
+            .as_str()
+        )
     );
     assert!(harness.state().status.is_none());
     harness
@@ -4459,7 +4549,7 @@ fn panel_operation_commands_open_their_dialogs() {
         Some(&Command::RequestCopy { panel: 0 })
     );
     assert!(harness.state().copy_prompt.open);
-    assert_eq!(harness.state().copy_prompt.dest, "/fake/other");
+    assert_eq!(harness.state().copy_prompt.dest, fake_path(&["other"]));
     harness.state_mut().dispatch(Command::CancelCopy);
     assert!(!harness.state().copy_prompt.open);
 
@@ -4512,8 +4602,8 @@ fn recording_fs_ops_records_the_dispatched_op_and_the_chosen_overwrite() {
         recorded,
         vec![RecordedFsOp {
             op: FsOp::Copy {
-                sources: vec!["/fake/root/alpha.txt".to_owned()],
-                dest: "/fake/other".to_owned(),
+                sources: vec![fake_path(&["root", "alpha.txt"])],
+                dest: fake_path(&["other"]),
                 move_mode: false,
             },
             choices: vec![FileOverwrite::YesToAll],
@@ -4697,7 +4787,7 @@ fn context_menu_open_navigates_a_directory_in_the_clicked_panel_parity_ctx_open(
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root/sub".to_owned(),
+            path: fake_path(&["root", "sub"]),
         })
     );
     assert_eq!(harness.state().focused_panel, 0);
@@ -4874,16 +4964,16 @@ fn folder_history_remembers_navigation_and_opens_a_visited_folder_parity_m_folde
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.state_mut().dispatch(Command::NavigatePanel {
         panel: 0,
-        path: "/fake/root/sub".to_owned(),
+        path: fake_path(&["root", "sub"]),
     });
     wait_for(&mut harness, |app| {
-        app.panels[0].path == "/fake/root/sub" && app.panels[0].list_rx.is_none()
+        app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
     assert!(
         harness
             .state()
             .folder_history
-            .contains(&"/fake/root".to_owned())
+            .contains(&fake_path(&["root"]))
     );
     harness.key_down_modifiers(
         egui::Modifiers {
@@ -4901,7 +4991,7 @@ fn folder_history_remembers_navigation_and_opens_a_visited_folder_parity_m_folde
     harness.root().get_by_label("Folders History");
     harness
         .root()
-        .query_all_by_label("/fake/root")
+        .query_all_by_label(&fake_path(&["root"]))
         .last()
         .expect("history entry")
         .click();
@@ -4910,7 +5000,7 @@ fn folder_history_remembers_navigation_and_opens_a_visited_folder_parity_m_folde
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root".to_owned()
+            path: fake_path(&["root"])
         })
     );
 }
@@ -4961,7 +5051,7 @@ fn rename_failure_shows_the_upstream_error_caption_parity_s_error_renaming() {
         error.starts_with("Error Renaming File or Folder"),
         "unexpected error: {error}"
     );
-    assert!(error.contains("denied for /fake/root/alpha.txt"));
+    assert!(error.contains(&format!("denied for {}", fake_path(&["root", "alpha.txt"]))));
     harness
         .root()
         .get_by_label_contains("Error Renaming File or Folder");
@@ -4980,17 +5070,19 @@ fn favorites_menu_adds_the_focused_folder_and_navigates_to_a_saved_one_parity_m_
         harness.state().last_command(),
         Some(&Command::AddFavorite { panel: 0 })
     );
-    assert!(harness.state().favorites.contains(&"/fake/root".to_owned()));
+    assert!(harness.state().favorites.contains(&fake_path(&["root"])));
     harness.root().get_by_label("folder added to Favorites");
     harness.state_mut().dispatch(Command::NavigatePanel {
         panel: 0,
-        path: "/fake/other".to_owned(),
+        path: fake_path(&["other"]),
     });
-    wait_for(&mut harness, |app| app.panels[0].path == "/fake/other");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["other"])
+    });
     open_top_menu(&mut harness, "Favorites");
     harness
         .root()
-        .query_all_by_label("/fake/root")
+        .query_all_by_label(&fake_path(&["root"]))
         .last()
         .expect("favorite entry")
         .click();
@@ -4999,7 +5091,7 @@ fn favorites_menu_adds_the_focused_folder_and_navigates_to_a_saved_one_parity_m_
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root".to_owned()
+            path: fake_path(&["root"])
         })
     );
 }
@@ -5103,7 +5195,7 @@ fn f2_renames_the_selected_item_through_the_file_worker_parity_m_rename_parity_k
         records.lock().unwrap().clone(),
         vec![RecordedFsOp {
             op: FsOp::Rename {
-                path: "/fake/root/alpha.txt".to_owned(),
+                path: fake_path(&["root", "alpha.txt"]),
                 new_name: "renamed.txt".to_owned(),
             },
             choices: Vec::new(),
@@ -5218,9 +5310,9 @@ fn flat_view_lists_nested_files_and_toggles_back_parity_m_view_flat_view() {
         recorded.lock().unwrap().push(path.clone());
         sevenz_fm_core::flat_entries(&path, |path| {
             Ok(match path {
-                "/fake/root" => root_entries(),
-                "/fake/root/sub" => sub_entries(),
-                "/fake/other" => other_entries(),
+                p if p == fake_path(&["root"]) => root_entries(),
+                p if p == fake_path(&["root", "sub"]) => sub_entries(),
+                p if p == fake_path(&["other"]) => other_entries(),
                 _ => Vec::new(),
             })
         })
@@ -5431,10 +5523,12 @@ fn alt_arrows_point_the_other_panel_at_the_focused_folder_parity_k_left_parity_k
         harness.state().last_command(),
         Some(&Command::NavigateOtherPanel {
             panel: 1,
-            path: "/fake/root/sub".to_owned(),
+            path: fake_path(&["root", "sub"]),
         })
     );
-    wait_for(&mut harness, |app| app.panels[1].path == "/fake/root/sub");
+    wait_for(&mut harness, |app| {
+        app.panels[1].path == fake_path(&["root", "sub"])
+    });
     assert_eq!(harness.state().focused_panel, 0);
     harness.state_mut().dispatch(Command::SelectPanelRow {
         panel: 0,
@@ -5450,7 +5544,7 @@ fn alt_arrows_point_the_other_panel_at_the_focused_folder_parity_k_left_parity_k
         harness.state().last_command(),
         Some(&Command::NavigateOtherPanel {
             panel: 1,
-            path: "/fake/root/sub".to_owned(),
+            path: fake_path(&["root", "sub"]),
         })
     );
 }
@@ -5513,9 +5607,11 @@ fn open_root_folder_and_up_one_level_navigate_the_focused_panel_parity_m_open_ro
     );
     harness.state_mut().dispatch(Command::NavigatePanel {
         panel: 0,
-        path: "/fake/root".to_owned(),
+        path: fake_path(&["root"]),
     });
-    wait_for(&mut harness, |app| app.panels[0].path == "/fake/root");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root"])
+    });
     open_top_menu(&mut harness, "View");
     click_menu_entry(&harness, "Up One Level");
     harness.run();
@@ -5766,7 +5862,7 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_set
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: "/fake/root/sub".to_owned()
+            path: fake_path(&["root", "sub"])
         })
     );
     harness.state_mut().dispatch(Command::OpenOptions);
@@ -6261,8 +6357,8 @@ fn crc_action_hashes_the_selected_archive_files_from_the_focused_panel_parity_cl
         &[Op::Hash(sevenz_fm_core::HashOptions {
             algorithm: HashAlgorithm::Crc32,
             paths: vec![
-                "/fake/root/one.7z".to_owned(),
-                "/fake/root/two.7z".to_owned()
+                fake_path(&["root", "one.7z"]),
+                fake_path(&["root", "two.7z"])
             ],
         })]
     );
@@ -6278,7 +6374,7 @@ fn crc_action_refuses_entries_inside_a_mounted_archive_parity_cli_h() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     harness.state_mut().dispatch(Command::RequestHash {
         algorithm: HashAlgorithm::Crc32,
     });
@@ -6405,7 +6501,7 @@ fn file_delete_from_archive_uses_selected_entries_in_a_mounted_archive_parity_cl
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     harness.state_mut().dispatch(Command::SelectPanelRow {
         panel: 0,
         name: "hello.txt".to_owned(),
@@ -6421,7 +6517,10 @@ fn file_delete_from_archive_uses_selected_entries_in_a_mounted_archive_parity_cl
         Some(&Command::RequestDeleteFromArchive { panel: 0 })
     );
     assert!(!harness.state().archive_edit.rename);
-    assert_eq!(harness.state().archive_edit.archive, "/fake/root/arc.7z");
+    assert_eq!(
+        harness.state().archive_edit.archive,
+        fake_path(&["root", "arc.7z"])
+    );
     assert_eq!(
         harness.state().archive_edit.paths,
         vec!["hello.txt".to_owned()]
@@ -6432,7 +6531,7 @@ fn file_delete_from_archive_uses_selected_entries_in_a_mounted_archive_parity_cl
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::DeleteFromArchive {
-            archive: "/fake/root/arc.7z".to_owned(),
+            archive: fake_path(&["root", "arc.7z"]),
             paths: vec!["hello.txt".to_owned()],
         }]
     );
@@ -6465,7 +6564,10 @@ fn file_delete_from_archive_uses_a_selected_archive_file_parity_cli_d() {
     open_top_menu(&mut harness, "File");
     click_menu_entry(&harness, "Delete files from archive");
     harness.run();
-    assert_eq!(harness.state().archive_edit.archive, "/fake/root/one.7z");
+    assert_eq!(
+        harness.state().archive_edit.archive,
+        fake_path(&["root", "one.7z"])
+    );
     assert!(harness.state().archive_edit.paths.is_empty());
     harness.state_mut().dispatch(Command::SetArchiveEditEntry {
         value: "-member.txt".to_owned(),
@@ -6476,7 +6578,7 @@ fn file_delete_from_archive_uses_a_selected_archive_file_parity_cli_d() {
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::DeleteFromArchive {
-            archive: "/fake/root/one.7z".to_owned(),
+            archive: fake_path(&["root", "one.7z"]),
             paths: vec!["-member.txt".to_owned()],
         }]
     );
@@ -6500,7 +6602,7 @@ fn file_rename_in_archive_collects_the_new_name_and_dispatches_parity_cli_rn() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     enter_dir(&mut harness, "arc.7z");
-    wait_for_mount(&mut harness, "/fake/root/arc.7z");
+    wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
     harness.state_mut().dispatch(Command::SelectPanelRow {
         panel: 0,
         name: "hello.txt".to_owned(),
@@ -6528,7 +6630,7 @@ fn file_rename_in_archive_collects_the_new_name_and_dispatches_parity_cli_rn() {
     assert_eq!(
         seen.lock().unwrap().as_slice(),
         &[Op::RenameInArchive {
-            archive: "/fake/root/arc.7z".to_owned(),
+            archive: fake_path(&["root", "arc.7z"]),
             pairs: vec![("hello.txt".to_owned(), "renamed.txt".to_owned())],
         }]
     );

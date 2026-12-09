@@ -360,11 +360,13 @@ Landing note: 70 Rust test functions carried `t11_` evidence tags; every one now
 
 ### T22: Windows UI path-neutral assertions (bookkeeping, owner follow-up)
 
-Status: open. Blocks: none. No implementation in T16; queued from CI evidence.
+Status: done (test assertions are platform-neutral; the remote Windows gate is verified in T28). Blocks: none. No implementation in T16; queued from CI evidence.
 
-Evidence: CI run 48155913504, job `check (windows)`, failed 27 UI tests in `crates/sevenz-fm/tests/ui.rs` (for example panel, tree and virtual-path assertions comparing POSIX `/fake/root/...` expectations with Windows separators). Linux stays the first plan, but the Windows gate must eventually be green.
+Evidence: CI run 48155913504, job `check (windows)`, failed 27 UI tests in `crates/sevenz-fm/tests/ui.rs`; runs 48162418234 (29 failures) and 48175211747 (31 failures) show the same class of POSIX expectations against Windows-joined paths — panel navigation, tree labels and lister fixture keys, recorded `FsOp` paths, mount requests, status/header labels and create-folder/rename error text. The app derives these paths with `std::path::Path::join`, so they become `/fake/root\sub` on Windows while the fixtures said `/fake/root/sub`.
 
 Scope: make those assertions platform-neutral through `PathBuf`/`std::path::MAIN_SEPARATOR` (or narrowly justified `#[cfg]` with equal coverage), covering every failing assertion in that test file. Do not delete or weaken a test, do not add a dependency, and leave existing task-label names to T12.
+
+Landing note: one `fake_path(&["root", "sub", ...])` helper folds `PathBuf::from("/fake")` through `join`, so every fake panel path, tree node, lister key, dispatched command, status/label and error expectation follows the native separator; nested archive logical paths keep the literal `/` that `open_panel_entry` uses after the platform-joined base. The new `fake_paths_follow_the_native_separator_used_by_panel_joins` pin failed to compile before the helper (red) and now agrees with `core::child_path` on both platforms. No test was deleted, no assertion weakened and no `parity_<row id>` tag changed. `cargo check --target x86_64-pc-windows-gnu --tests` passed locally; the authoritative remote gate is in T28.
 
 DoD: both platform gates pass, `just check` green, one commit, docs/tasks updated.
 
@@ -525,7 +527,7 @@ Landing note: 29 rows moved `wired → effect-pinned` with no behavior change �
 
 Status: open. Blocks: T10 (Linux release). Do not start before the owner resumes.
 
-Scope: bundle T22 (Windows UI path-neutral assertions, CI run 48155913504), remote confirmation that `check (windows)` uploads the artifact and `smoke-windows-wine` prints `smoke ok: add, list, extract, test`, and the publisher multi-asset pin for `tools/publish-release.sh:40-88` with a fake-`gh` harness. Do not add wine GUI support: T9c decided it out of scope with the winit `RegisterDragDrop` evidence in docs/decisions.md.
+Scope: bundle T22 (Windows UI path-neutral assertions, CI run 48155913504; the assertion change landed separately), remote confirmation that `check (windows)` uploads the artifact and `smoke-windows-wine` prints `smoke ok: add, list, extract, test`, and the publisher multi-asset pin for `tools/publish-release.sh:40-88` with a fake-`gh` harness. Do not add wine GUI support: T9c decided it out of scope with the winit `RegisterDragDrop` evidence in docs/decisions.md.
 
 DoD: both platform gates pass with cited CI runs; the multi-asset create/verify flow has an automated pin that fails when either asset or digest is missing; docs updated; `just check` green per sub-item; one commit per sub-item; pushed.
 
