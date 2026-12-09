@@ -20,7 +20,7 @@ if ! command -v just >/dev/null 2>&1; then
         exit 1
     fi
     GITHUB_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}" \
-        sh "$installer" --to "$HOME/.local/bin"
+        bash "$installer" --to "$HOME/.local/bin"
     rm -f "$installer"
 fi
 if [ -n "${GITHUB_PATH:-}" ]; then

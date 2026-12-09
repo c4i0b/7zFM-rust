@@ -36,8 +36,9 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$out" ] || { echo "fake curl: no -o target" >&2; exit 2; }
 cat > "$out" <<'INSTALLER'
-#!/bin/sh
-printf 'installer GITHUB_TOKEN=%s args=%s\n' "${GITHUB_TOKEN:-}" "$*" >> "$FAKE_INSTALLER_LOG"
+#!/usr/bin/env bash
+interpreter=(bash)
+printf 'installer GITHUB_TOKEN=%s args=%s interpreter=%s\n' "${GITHUB_TOKEN:-}" "$*" "${interpreter[0]}" >> "$FAKE_INSTALLER_LOG"
 cat > "$HOME/.local/bin/just" <<'JUST'
 #!/bin/sh
 echo "just 1.58.0-test"
@@ -105,7 +106,7 @@ class CiSetup(unittest.TestCase):
         self.assertEqual(len(logs["curl"]), 3, logs["curl"])
         self.assertEqual(logs["installer"],
                          ["installer GITHUB_TOKEN=fake-token args=--to "
-                          f"{self.home / '.local' / 'bin'}"])
+                          f"{self.home / '.local' / 'bin'} interpreter=bash"])
         self.assertEqual(logs["install"], ["install-7zz"])
         self.assertIn("just 1.58.0-test", result.stdout)
 
