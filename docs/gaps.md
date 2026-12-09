@@ -98,7 +98,7 @@ Upstream's panel popup is built from the File menu at `CPP/7zip/UI/FileManager/P
 | Open Inside `*` | `resource.rc:39` | `MyLoadMenu.cpp:752` | gap (`CTX-OPEN-INSIDE-ONE`): no wildcard mount command |
 | Open Inside `#` | `resource.rc:40` | `MyLoadMenu.cpp:753` | gap (`CTX-OPEN-INSIDE-PARSER`): no parser-named mount command |
 | Open Outside | `resource.rc:41` | `MyLoadMenu.cpp:755` | gap (`CTX-OPEN-OUTSIDE`): Windows shell opener, no Linux counterpart |
-| View | `resource.rc:42` | `MyLoadMenu.cpp:756` | gap (`CTX-FILE-VIEW`): external viewer through `PanelItems.cpp:1043`; see "External viewer and editor are GUI-only" |
+| View | `resource.rc:42` | `MyLoadMenu.cpp:756` | wired by T52 (`CTX-FILE-VIEW`) through `ExternalToolProvider` |
 | Edit | `resource.rc:43` | `MyLoadMenu.cpp:757` | gap (`CTX-FILE-EDIT`): external editor through the same in-process path |
 | Rename | `resource.rc:45` | `MyLoadMenu.cpp:758` | wired by T31 (`CTX-RENAME`) to `OpenRename`, the F2 worker from T14 |
 | Copy To | `resource.rc:46` | `MyLoadMenu.cpp:759` | wired by T13 (`CTX-COPY-TO`) |
@@ -129,7 +129,7 @@ Three dynamic parts of the same popup stay cited limitations, not invented menus
 - **Delete Temporary Files** (`M-TEMP-DIR`): wired by T25, not a decided gap. `MyLoadMenu.cpp:931-940` opens the Win32 `MyBrowseForTempFolder` dialog; here the same session-only working/temp folder is the Folders child page of Options (`FoldersPage2.rc:1-9`, `Working folder`/`System temp folder`/`Current`/`Specified:`), pinned by `options_folders_page_offers_the_session_temp_folder_setting_parity_m_temp_dir` and applied to nested-mount temp paths. No separate Win32-style Tools browse dialog is offered.
 - **Messages trigger** (`D-MESSAGESDIALOG`): upstream opens the numbered message list from the drag-and-drop COM message collection (`PanelDrag.cpp:1786-1790`). This build opens it from Tools with the error text of real operations collected from the existing error banner; the caption, Close button and numbered `Message` column follow `MessagesDialog.rc:7-13` and `MessagesDialog.cpp:17-24,40-52`. The Tools entry is a documented extension, not an invented message.
 
-### Raw-file Split is not a 7zz verb
+### Raw-file split and combine are native (T52)
 
 `M-SPLIT` stays a decided gap: `CPP/7zip/UI/FileManager/PanelSplitFile.cpp:242` (`CApp::Split`) splits one raw file into numbered volumes through in-process file interfaces, and `PanelSplitFile.cpp:433` (`CApp::Combine`) rejoins them. 7zz 26.06 has no raw-file split/combine verb: its `-v<size>` only splits the archives built by `a`, which is already effect-tested against real 7zz in `crates/sevenz-fm-core/tests/add_switches.rs`. Offering a File > Split menu here would promise a different artifact, so the row keeps its citation instead of a command. `M-COMBINE` is the matching `intentional-diff` decision.
 
@@ -179,11 +179,11 @@ Fixed-size frames stay fixed per T30; the reflow applies to control widths insid
 
 These rows are `intentional-diff`: the difference is understood and cited, so no task is owed. See the anchors referenced from the catalog.
 
-### Combine and comment have no 7zz verb
+### Comment has no 7zz switch (combine is native, T52)
 
 `M-COMBINE` and `M-COMMENT` are GUI archive-property operations, not CLI commands: upstream `CPP/7zip/UI/FileManager/PanelSplitFile.cpp:433` (`CApp::Combine` reassembles split volumes into a new archive) and `CPP/7zip/UI/FileManager/PanelOperations.cpp:487` (`CPanel::ChangeComment` reads/writes the `kpidComment` archive property) drive them through in-process interfaces. 7zz 26.06 (`7zz -h`) has neither a combine verb nor a comment switch, so neither can be expressed by the fixed CLI contract; both stay `intentional-diff`. Reimplementing them would require reopening the CLI decision in docs/decisions.md, not a new switch.
 
-### External viewer and editor are GUI-only
+### External viewer, editor and open-outside (T52)
 
 `K-F3`, `K-F4` and `S-CANNOT-START-EDITOR` come from upstream `CPP/7zip/UI/FileManager/PanelKey.cpp:114,123`, which call `CPanel::EditItem` (`PanelItems.cpp:1043`) to launch an external viewer/editor, with the failure string at `resource.rc:197`. 7zz 26.06 has no viewer or editor command, so these cannot be driven through `core::command`. The keys stay unbound rather than dead, and the string stays a GUI-only upstream caption.
 

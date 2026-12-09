@@ -766,7 +766,7 @@ DoD: the four-way verdict table with evidence (capture paths under ~/Desktop/scr
 
 ### T52: Context menu second pass — the entries that are now feasible
 
-Status: open. Priority P1 after T51. Owner compared the real 7zFM context menu on Windows 26.06 (build 2026-11-06) and asked what else is viable. Current menu (T13/T31/T26): Open, Open Inside, Rename, Copy To, Move To, Delete, Properties, CRC submenu (11 algorithms), Create Folder, Create File. Upstream reference (`CPP/7zip/UI/FileManager/PanelMenu.cpp:1083-1160`, `MyLoadMenu.cpp:588-739`, captions/accelerators in `resource.rc`):
+Status: done (commit dd15f27; worktree commit 60f8d76; `just check` green). Priority P1 after T51. Owner compared the real 7zFM context menu on Windows 26.06 (build 2026-11-06) and asked what else is viable. Current menu (T13/T31/T26): Open, Open Inside, Rename, Copy To, Move To, Delete, Properties, CRC submenu (11 algorithms), Create Folder, Create File. Upstream reference (`CPP/7zip/UI/FileManager/PanelMenu.cpp:1083-1160`, `MyLoadMenu.cpp:588-739`, captions/accelerators in `resource.rc`):
 
 NOW FEASIBLE (implement):
 - **View (F3), Edit (F4), Open Outside (Shift+Enter)** — the G6 external-tool provider already launches configured programs (F3/F4/Edit > Diff are bound). Wire these three entries through the same provider; they were "no command exists" in T13 and are no longer so.
@@ -927,6 +927,7 @@ Decisions already recorded, NOT reopened by G3: the tree pane + Go/Ancestor addr
 - G5: seven upstream panel columns with derived values and cited empty cells (commit 45d6bb8; see roadmap Done)
 - G8: resize and layout-reflow parity — the panel list, Name column, address bar, status-bar cells, dual-panel split and every upstream-stretched dialog field now reflow with the window size, per `FM.cpp:1183-1229`, `Panel.cpp:607-653`, `ComboDialog.cpp:42-57`, `CopyDialog.cpp:38-53` and the dialog `.rc` field widths; 14 red-then-green kittest pins at two sizes per surface; see roadmap Done
 - G6: Add/Extract/Options field parity with cited Windows-only absences (commits a10928f, 85bbd1f, 8a2d701; see roadmap Done)
+- T52: feasible context-menu entries — View/Edit/Open Outside, 7-Zip add submenu, native Split/Combine and upstream accelerators (commit dd15f27; see roadmap Done)
 - T40: two-asset release verified remotely — all five jobs green in run 48356226445, both assets and SHA-256 digests verified against the run artifacts and notes, Linux asset rebuilt from the dispatch commit (new digest) and recorded; G1–G3 golden-image comparison queued but not started
 
 ### T45: Revert the Win32-classic palette; follow the system theme
