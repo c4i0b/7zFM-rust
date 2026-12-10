@@ -42,16 +42,26 @@ pub enum PanelListing {
     },
 }
 
-fn folder_stats(path: &Path) -> (u64, usize, usize) {
+const FOLDER_STAT_BUDGET: usize = 512;
+
+fn folder_stats(path: &Path, budget: &mut usize) -> Option<(u64, usize, usize)> {
     let mut size = 0u64;
     let mut folders = 0usize;
     let mut files = 0usize;
     let mut pending = vec![path.to_path_buf()];
     while let Some(folder) = pending.pop() {
+        if *budget == 0 {
+            return None;
+        }
+        *budget -= 1;
         let Ok(children) = std::fs::read_dir(folder) else {
             continue;
         };
         for child in children.flatten() {
+            if *budget == 0 {
+                return None;
+            }
+            *budget -= 1;
             let Ok(kind) = child.file_type() else {
                 continue;
             };
@@ -66,12 +76,13 @@ fn folder_stats(path: &Path) -> (u64, usize, usize) {
             }
         }
     }
-    (size, folders, files)
+    Some((size, folders, files))
 }
 
 pub fn real_fs_lister() -> FsListerProvider {
     Arc::new(|path: String| {
         let mut entries = Vec::new();
+        let mut budget = FOLDER_STAT_BUDGET;
         for item in std::fs::read_dir(PathBuf::from(&path))? {
             let Ok(item) = item else {
                 continue;
@@ -95,8 +106,10 @@ pub fn real_fs_lister() -> FsListerProvider {
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs());
             let (size, folders, files) = if is_dir {
-                let (size, folders, files) = folder_stats(&item.path());
-                (Some(size), Some(folders), Some(files))
+                match folder_stats(&item.path(), &mut budget) {
+                    Some((size, folders, files)) => (Some(size), Some(folders), Some(files)),
+                    None => (None, None, None),
+                }
             } else if is_symlink {
                 (None, None, None)
             } else {
@@ -251,21 +264,16 @@ pub fn show(
     ui: &mut egui::Ui,
     panel: &mut Panel,
     index: usize,
-    focused: bool,
+    _focused: bool,
     commands: &mut Vec<Command>,
     view: PanelView<'_>,
 ) {
     let locale = view.locale;
     let options = view.options;
-    let panel_response = ui.scope_builder(
+    ui.scope_builder(
         egui::UiBuilder::new().scope_id(egui::Id::unique(format!("panel-{index}"))),
         |ui| {
-            let frame = if focused {
-                egui::Frame::default().stroke(egui::Stroke::new(1.0, egui::Color32::WHITE))
-            } else {
-                egui::Frame::default()
-            };
-            frame.show(ui, |ui| {
+            egui::Frame::default().show(ui, |ui| {
                 ui.set_min_height(ui.available_height());
                 let address_id = ui.scope_id().with(egui::IdSalt::new(index));
                 let focus_address = panel.focus_address;
@@ -504,7 +512,6 @@ pub fn show(
             });
         },
     );
-    crate::chrome::frame(ui, panel_response.response.rect, false);
 }
 
 fn row_interaction(

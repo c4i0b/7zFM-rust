@@ -2751,11 +2751,14 @@ fn the_parent_row_navigates_up_like_backspace() {
 }
 
 #[test]
-fn second_navigation_while_a_panel_is_listing_is_rejected_and_the_first_lands() {
+fn navigating_while_a_panel_is_listing_supersedes_the_stale_result() {
     let (release, gate) = mpsc::channel();
     let gate = Mutex::new(gate);
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let recorded = seen.clone();
     let mut app = panel_app();
     app.fs_lister = Arc::new(move |path: String| {
+        recorded.lock().unwrap().push(path.clone());
         Ok(match path.as_str() {
             "/" => vec![fs_entry("fake", true, None, None)],
             "/fake" => vec![
@@ -2774,6 +2777,7 @@ fn second_navigation_while_a_panel_is_listing_is_rejected_and_the_first_lands() 
     let mut harness = state_harness(app);
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
     enter_dir(&mut harness, "sub");
     assert!(harness.state().panels[0].list_rx.is_some());
     harness.state_mut().dispatch(Command::NavigatePanel {
@@ -2781,13 +2785,30 @@ fn second_navigation_while_a_panel_is_listing_is_rejected_and_the_first_lands() 
         path: fake_path(&["other"]),
     });
     harness.run();
-    harness
-        .root()
-        .get_by_label_contains("a listing is already running");
-    assert_eq!(harness.state().panels[0].path, fake_path(&["root", "sub"]));
+    assert!(
+        harness.state().error.is_none(),
+        "navigation must not report a pending listing as an error"
+    );
+    assert_eq!(harness.state().panels[0].path, fake_path(&["other"]));
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["other"])
+            && app.panels[0].list_rx.is_none()
+            && !app.panels[0].entries.is_empty()
+    });
+    harness.root().get_by_label("gamma.txt");
     let _ = release.send(());
-    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
-    harness.root().get_by_label("inner.txt");
+    for _ in 0..20 {
+        harness.run();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        harness.state().panels[0].entries,
+        other_entries(),
+        "the cancelled listing must not overwrite the newer folder"
+    );
+    let seen = seen.lock().unwrap();
+    assert!(seen.contains(&fake_path(&["root", "sub"])));
+    assert!(seen.contains(&fake_path(&["other"])));
 }
 
 #[test]
@@ -3040,7 +3061,7 @@ fn list_navigation_moves_the_tree_marker() {
 }
 
 #[test]
-fn tree_navigation_while_the_panel_is_listing_is_rejected_visibly() {
+fn tree_navigation_while_the_panel_is_listing_supersedes_the_stale_result() {
     let (release, gate) = mpsc::channel();
     let gate = Mutex::new(gate);
     let mut app = panel_app();
@@ -3079,13 +3100,16 @@ fn tree_navigation_while_the_panel_is_listing_is_rejected_visibly() {
             path: fake_path(&["other"])
         })
     );
-    harness
-        .root()
-        .get_by_label_contains("a listing is already running");
-    assert_eq!(harness.state().panels[0].path, fake_path(&["root", "sub"]));
+    assert!(harness.state().error.is_none());
+    assert_eq!(harness.state().panels[0].path, fake_path(&["other"]));
     let _ = release.send(());
-    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
-    harness.root().get_by_label("inner.txt");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["other"])
+            && app.panels[0].list_rx.is_none()
+            && !app.panels[0].entries.is_empty()
+    });
+    harness.root().get_by_label("gamma.txt");
+    assert!(harness.root().query_by_label("inner.txt").is_none());
 }
 
 #[test]
@@ -3616,7 +3640,7 @@ fn the_parent_row_inside_an_archive_navigates_up_locally() {
 }
 
 #[test]
-fn a_navigation_while_a_virtual_mount_is_running_is_rejected() {
+fn a_navigation_while_a_virtual_mount_is_running_supersedes_the_mount() {
     let (release, gate) = mpsc::channel();
     let gate = Mutex::new(gate);
     let mut app = archive_panel_app();
@@ -3634,13 +3658,64 @@ fn a_navigation_while_a_virtual_mount_is_running_is_rejected() {
         path: fake_path(&["root", "sub"]),
     });
     harness.run();
-    harness
-        .root()
-        .get_by_label_contains("a listing is already running");
-    assert_eq!(harness.state().panels[0].path, fake_path(&["root"]));
+    assert!(harness.state().error.is_none());
+    assert_eq!(harness.state().panels[0].path, fake_path(&["root", "sub"]));
     let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root", "sub"])
+            && app.panels[0].list_rx.is_none()
+            && !app.panels[0].entries.is_empty()
+    });
+    assert!(
+        harness.state().panels[0].archives.is_empty(),
+        "the stale mount must not frame the panel"
+    );
+    harness.root().get_by_label("inner.txt");
+    assert!(harness.root().query_by_label("hello.txt").is_none());
+}
+
+#[test]
+fn in_archive_navigation_supersedes_a_pending_nested_mount() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let mut app = archive_panel_app();
+    app.mount = Arc::new(move |request| {
+        if request.nested.is_some() {
+            let _ = gate.lock().unwrap().recv();
+        }
+        let entries = if request.nested.is_some() {
+            nested_archive_entries()
+        } else {
+            archive_entries()
+        };
+        Ok(mount_outcome(&request, entries))
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    enter_dir(&mut harness, "arc.7z");
     wait_for_mount(&mut harness, &fake_path(&["root", "arc.7z"]));
-    harness.root().get_by_label("hello.txt");
+    enter_dir(&mut harness, "nested.7z");
+    assert!(harness.state().panels[0].list_rx.is_some());
+    let inner_path = sevenz_fm_core::virtual_display(&fake_path(&["root", "arc.7z"]), "dir");
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: inner_path.clone(),
+    });
+    harness.run();
+    assert!(harness.state().error.is_none());
+    assert_eq!(harness.state().panels[0].path, inner_path);
+    assert_eq!(harness.state().panels[0].archives.len(), 1);
+    assert_eq!(harness.state().panels[0].archives[0].inner, "dir");
+    harness.root().get_by_label("nested.txt");
+    let _ = release.send(());
+    for _ in 0..20 {
+        harness.run();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(harness.state().panels[0].archives.len(), 1);
+    assert_eq!(harness.state().panels[0].archives[0].inner, "dir");
+    assert!(harness.root().query_by_label("deep.txt").is_none());
 }
 
 #[test]
@@ -8927,6 +9002,55 @@ fn address_row_up_button_navigates_to_the_parent_folder() {
 }
 
 #[test]
+fn address_dropdown_navigation_supersedes_a_pending_panel_listing() {
+    let (release, gate) = mpsc::channel();
+    let gate = Mutex::new(gate);
+    let mut app = panel_app();
+    app.fs_lister = Arc::new(move |path: String| {
+        Ok(match path.as_str() {
+            "/" => vec![fs_entry("fake", true, None, None)],
+            "/fake" => vec![
+                fs_entry("root", true, None, None),
+                fs_entry("other", true, None, None),
+            ],
+            p if p == fake_path(&["root"]) => root_entries(),
+            p if p == fake_path(&["root", "sub"]) => {
+                let _ = gate.lock().unwrap().recv();
+                sub_entries()
+            }
+            p if p == fake_path(&["other"]) => other_entries(),
+            _ => panic!("unexpected listing path: {path}"),
+        })
+    });
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "sub");
+    assert!(harness.state().panels[0].list_rx.is_some());
+    harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .click();
+    harness.run();
+    harness.root().get_by_label(&fake_path(&["root"])).click();
+    harness.run();
+    assert!(
+        harness.state().error.is_none(),
+        "the dropdown must navigate even with a listing in flight"
+    );
+    assert_eq!(harness.state().panels[0].path, fake_path(&["root"]));
+    let _ = release.send(());
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root"])
+            && app.panels[0].list_rx.is_none()
+            && !app.panels[0].entries.is_empty()
+    });
+    harness.root().get_by_label("alpha.txt");
+    assert!(harness.root().query_by_label("inner.txt").is_none());
+}
+
+#[test]
 fn alt_shift_digit_stores_the_focused_panel_in_a_bookmark_parity_nav_bookmark_set() {
     let mut harness = state_harness(panel_app());
     harness.run();
@@ -10537,6 +10661,60 @@ fn structural_borders_wrap_the_menu_panel_and_status_cells() {
         }),
         "classic must keep its raised bevel seams"
     );
+}
+
+#[test]
+fn navigation_controls_have_no_boxes_and_the_address_band_keeps_its_edges() {
+    let mut app = selected_panel_app();
+    let shapes = structural_shapes(&mut app, [900.0, 600.0]);
+    let field = shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape)
+                if shape.stroke.width == 0.0
+                    && shape.rect.width() > 500.0
+                    && shape.rect.height() > 10.0
+                    && shape.rect.height() < 40.0
+                    && shape.rect.min.y > 70.0
+                    && shape.rect.min.y < 160.0 =>
+            {
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+        .expect("the editable address field has a background");
+    let boxed = shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::Rect(shape) if shape.stroke.width > 0.0 => {
+            let rect = shape.rect;
+            rect.height() <= 40.0
+                && rect.min.y >= field.min.y - 5.0
+                && rect.max.y <= field.max.y + 5.0
+                && rect.min.x >= field.min.x - 60.0
+                && rect.max.x <= field.max.x + 40.0
+        }
+        _ => false,
+    });
+    assert!(
+        !boxed,
+        "the path field, up arrow and dropdown must not be boxed"
+    );
+    assert!(
+        !shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape) if shape.stroke.width > 0.0 => {
+                shape.rect.height() > 200.0 && shape.rect.contains(field.center())
+            }
+            _ => false,
+        }),
+        "the file-browsing surface must not be framed"
+    );
+    let edge = shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
+            if (points[0].y - points[1].y).abs() < 0.5
+                && points[0].y > field.max.y
+                && points[0].y < field.max.y + 15.0
+                && (points[0].x - points[1].x).abs() > 500.0)
+    });
+    assert!(edge, "the flat address band must keep its horizontal edge");
 }
 
 #[test]

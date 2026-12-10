@@ -109,6 +109,20 @@ These rows are `intentional-diff`: the difference is understood and cited, so no
 - **Address arrow and bad listing entries (T65)**: the combo arrow is fixed down and the popup fills the address row minus 10 px (`CPP/7zip/UI/FileManager/Panel.cpp:502-513,627,634-635`), and the up action uses a filled parent-folder arrow for `VIEW_PARENTFOLDER`/`kParentFolderID` (`:444-450`). Tree and sidebar chevrons keep their legitimate expand/collapse rotation. A broken symlink no longer aborts a real-folder listing; symlinks are shown with their own timestamps and no borrowed target size, matching upstream's icon-per-row listing (`PanelItems.cpp:857-871`). This changes no parity row or count: `M-OPEN-PARENT-FOLDER`/`K-BACK` keep their existing T27 effect pin and `NAV-ADDRESS-ANCESTORS` keeps T64's content pin; only geometry and per-entry robustness were corrected.
 - **Audit follow-up**: `core::fsops::copy_items` still rejects a selected broken symlink (`fs::metadata` follows the target, `fsops.rs:161,239`); that is a per-selection copy error rather than a listing abort and remains a documented limitation, not a T65 change.
 
+## Listing supersession, folder totals and navigation frames (T67)
+
+Read from the pinned upstream `d3296e3`. This is a behavior fix with no catalog row re-wiring, so no parity count changed.
+
+| Guard site | Decision | Reason |
+|---|---|---|
+| `navigate_panel`, `mount_panel_archive`, `toggle_flat_view` | supersede | all three start a new listing of the same panel; upstream rebinds the panel and refreshes the list on navigation (`PanelFolderChange.cpp:76-128,315-334,917-996`), so the newest path wins and the stale receiver is dropped |
+| `navigate_within_archive` | supersede before matching | an in-archive move is a local re-filter of the mounted frame; a pending worker must not later overwrite it (`PanelFolderChange.cpp:999-1014`) |
+| `open_archive_with_password` | keep | the legacy archive view has one listing slot and its `list_attempt`/password retry depends on that attempt staying alive; the second open is rejected, not superseded |
+| `open_add_dialog_for_panel`, `add_panel_to_archive`, `open_extract_dialog_for_names`, `request_copy`, `request_delete`, `show_info`, `request_split`, `request_combine` | keep | each resolves targets from the currently displayed entries (`operated_names`, `info_target`); while a listing is in flight those entries are cleared or belong to the old path, so operating on them would use the wrong files |
+| `request_new_folder`, `request_create_file`, `request_selection_dialog` | keep | they act on the displayed folder or the displayed entry set; the pending listing has not confirmed that set yet |
+
+Real-folder totals are bounded per listing at 512 visited nodes (`panel.rs::FOLDER_STAT_BUDGET`): exceeding the budget reports Size/Folders/Files as unknown instead of blocking the top-level result. Upstream leaves those properties unset until `IFolderCalcItemFullSize::CalcItemFullSize` is called for an operated folder (`FSFolder.cpp:557,627-628` unset unless `FolderStat_Defined`; `PanelItems.cpp:1047-1059` calls it only for selected/focused folders), so the listing itself never waits for a recursive walk. Archive folder sizes stay immediate from the mounted entry list (`archive_folder_size`). The address up arrow, dropdown, editable field and the panel's decorative frame/focus box are gone; upstream's rebar band has only its thin horizontal edges (`Panel.cpp:490-530,560-590`), which the `panel_header` separator keeps.
+
 ## Icon surfaces (T66)
 
 Read from the pinned upstream `d3296e3`; this is an audit plus one per-row icon restoration, not a parity re-wiring, so no catalog row or count changed.

@@ -841,7 +841,6 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
         let up = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
         up.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, up_label.to_owned()));
         crate::chrome::parent_arrow(ui, up.rect.center(), ui.visuals().text_color());
-        crate::chrome::frame(ui, up.rect, false);
         if up.clicked()
             && let Some(parent) = sevenz_fm_core::parent_path(path)
         {
@@ -866,7 +865,6 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
                 egui::WidgetInfo::labeled(egui::Role::Button, true, dropdown_label.to_owned())
             });
             crate::chrome::combo_arrow(ui, button.rect.center(), ui.visuals().text_color());
-            crate::chrome::frame(ui, button.rect, false);
             dropdown = Some(button);
             let edit = ui.add(
                 egui::TextEdit::singleline(input)
@@ -874,7 +872,6 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
                     .hint_text(hint)
                     .desired_width(ui.available_width()),
             );
-            crate::chrome::frame(ui, edit.rect, true);
             if (edit.has_focus() || edit.lost_focus())
                 && ui.input(|i| i.key_pressed(egui::Key::Enter))
             {

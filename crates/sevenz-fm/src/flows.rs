@@ -30,11 +30,14 @@ impl App {
         });
     }
 
+    fn cancel_panel_listing(&mut self, index: usize) {
+        let panel = &mut self.panels[index];
+        panel.list_rx = None;
+        panel.pending_path = None;
+    }
+
     pub(crate) fn navigate_panel(&mut self, index: usize, path: &str) {
-        if self.panels[index].list_rx.is_some() {
-            self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
-            return;
-        }
+        self.cancel_panel_listing(index);
         if self.navigate_within_archive(index, path) {
             self.error = None;
             return;
@@ -63,6 +66,7 @@ impl App {
     }
 
     pub(crate) fn navigate_within_archive(&mut self, index: usize, path: &str) -> bool {
+        self.cancel_panel_listing(index);
         let mut matched = None;
         {
             let panel = &self.panels[index];
@@ -133,11 +137,8 @@ impl App {
     }
 
     pub(crate) fn mount_panel_archive(&mut self, index: usize, mut request: MountRequest) {
+        self.cancel_panel_listing(index);
         request.temp_base = self.work_folder.temp_base(&self.panels[index].path);
-        if self.panels[index].list_rx.is_some() {
-            self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
-            return;
-        }
         self.error = None;
         let pending = sevenz_fm_core::virtual_display(&request.logical, &request.inner);
         {
@@ -168,6 +169,7 @@ impl App {
             panel.address_input = path.to_owned();
             panel.selection.clear();
             panel.entries.clear();
+            panel.pending_path = None;
             panel.list_rx = Some(rx);
         }
         let requests = self.panels[index].tree.reveal(path);
@@ -1543,10 +1545,7 @@ impl App {
             self.error = Some(Str::CreateFolderInsideArchive.text(self.locale).to_owned());
             return;
         }
-        if self.panels[panel].list_rx.is_some() {
-            self.error = Some(Str::ListingAlready.text(self.locale).to_owned());
-            return;
-        }
+        self.cancel_panel_listing(panel);
         self.panels[panel].flat = !self.panels[panel].flat;
         let path = self.panels[panel].path.clone();
         self.error = None;

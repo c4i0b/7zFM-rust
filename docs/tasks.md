@@ -95,6 +95,7 @@ Workflow rules and worktree/gate conventions live in docs/development.md, Develo
 | T64 | Realign the address dropdown with the upstream path combo | done | P0 | [T64](tasks/T64.md) |
 | T65 | Address-row chevron, full-width combo and parent-navigation robustness | done | P0 | [T65](tasks/T65.md) |
 | T66 | Restore file/folder icons in the list and verify the application icon | done | P0 | [T66](tasks/T66.md) |
+| T67 | Supersede pending listings, unblock folder sizes and remove navigation frames | done | P0 | [T67](tasks/T67.md) |
 | T40 | Verify the two-asset release remotely (P1, after T39) | done | P1 | [T40](tasks/T40.md) |
 | G1 | Golden capture harness (throwaway) | done | — | [G1](tasks/G1.md) |
 | G2 | Region comparison and divergence report | done | — | [G2](tasks/G2.md) |
