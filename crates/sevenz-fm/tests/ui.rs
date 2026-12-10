@@ -5565,6 +5565,23 @@ fn right_click_row(harness: &mut Harness<'static, App>, label: &str) {
     harness.run();
 }
 
+fn right_click_at(harness: &mut Harness<'static, App>, pos: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(pos));
+    harness.event(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.event(egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run();
+}
+
 fn click_context_entry(harness: &Harness<'static, App>, label: &str) {
     harness
         .root()
@@ -5642,6 +5659,207 @@ fn right_clicking_a_panel_row_opens_the_upstream_file_entries_parity_ctx_open_in
             root.query_all_by_label(label).count(),
             count,
             "{label} has no command here and must not be offered"
+        );
+    }
+}
+
+#[test]
+fn right_clicking_an_unselected_row_selects_it_and_opens_its_file_menu() {
+    let mut harness = state_harness(context_menu_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "sub".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    assert_eq!(harness.state().focused_panel, 0);
+
+    right_click_row(&mut harness, "readme.txt");
+
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectPanelRow {
+            panel: 0,
+            name: "readme.txt".to_owned(),
+            ctrl: false,
+            shift: false,
+        })
+    );
+    let selection = &harness.state().panels[0].selection;
+    assert!(selection.selected.contains("readme.txt"));
+    assert!(!selection.selected.contains("sub"));
+    harness.root().get_by_label("Copy To…");
+    click_context_entry(&harness, "7-Zip");
+    harness.run();
+    harness.root().get_by_label("Add to \"readme.7z\"");
+}
+
+#[test]
+fn right_clicking_a_value_cell_opens_the_same_file_menu_and_selects_its_row() {
+    let mut harness = state_harness(context_menu_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    let name = harness.root().get_by_label("arc.7z").rect();
+    let value = harness.root().get_by_label("500").rect();
+    assert!(
+        value.min.x >= name.max.x,
+        "500 must be a value cell outside the name cell: {name:?} {value:?}"
+    );
+    let before = harness.root().query_all_by_label("Copy To…").count();
+
+    harness.root().get_by_label("500").click_secondary();
+    harness.run();
+
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectPanelRow {
+            panel: 0,
+            name: "arc.7z".to_owned(),
+            ctrl: false,
+            shift: false,
+        })
+    );
+    assert!(
+        harness.state().panels[0]
+            .selection
+            .selected
+            .contains("arc.7z")
+    );
+    assert_eq!(
+        harness.root().query_all_by_label("Copy To…").count(),
+        before + 1,
+        "the whole-row right-click must open the file menu"
+    );
+    click_context_entry(&harness, "7-Zip");
+    harness.run();
+    harness.root().get_by_label("Add to \"arc.7z\"");
+}
+
+#[test]
+fn right_clicking_empty_space_opens_no_file_menu_and_keeps_the_selection() {
+    let mut harness = tall_harness(context_menu_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "readme.txt".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    let before = harness.state().last_command().cloned();
+    let row = harness.root().get_by_label("readme.txt").rect();
+    let status = harness
+        .root()
+        .get_by_label_contains("object(s) selected")
+        .rect();
+    let pos = egui::pos2(row.center().x, (row.max.y + status.min.y) / 2.0);
+    assert!(pos.y > row.max.y + 4.0);
+    let file_entries = harness.root().query_all_by_label("Copy To…").count();
+
+    right_click_at(&mut harness, pos);
+
+    assert_eq!(
+        harness.root().query_all_by_label("Copy To…").count(),
+        file_entries,
+        "empty space must not open the file menu"
+    );
+    assert_eq!(harness.state().panels[0].selection.selected.len(), 1);
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn right_clicking_a_header_keeps_only_the_column_menu_and_leaves_selection_alone() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    let before = harness.state().last_command().cloned();
+
+    harness.root().get_by_label("Name").click_secondary();
+    harness.run();
+
+    assert!(
+        harness.root().query_all_by_label("Created").count() > 1,
+        "the column popup must still open on a header right-click"
+    );
+    assert_eq!(harness.root().query_all_by_label("Copy To…").count(), 0);
+    assert!(harness.state().panels[0].selection.selected.is_empty());
+    assert_eq!(harness.state().last_command(), before.as_ref());
+}
+
+#[test]
+fn ctrl_and_shift_right_click_use_the_same_selection_modes_as_left_click() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+
+    harness
+        .root()
+        .get_by_label("alpha.txt")
+        .click_modifiers(egui::Modifiers::CTRL);
+    harness.run();
+    harness.root().get_by_label("beta.txt").click();
+    harness.run();
+    assert_eq!(harness.state().panels[0].selection.selected.len(), 1);
+    harness
+        .root()
+        .get_by_label("middle.txt")
+        .click_button_modifiers(egui::PointerButton::Secondary, egui::Modifiers::CTRL);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectPanelRow {
+            panel: 0,
+            name: "middle.txt".to_owned(),
+            ctrl: true,
+            shift: false,
+        })
+    );
+    assert_eq!(harness.state().panels[0].selection.selected.len(), 2);
+
+    press_key(&mut harness, egui::Key::Escape);
+    harness
+        .root()
+        .get_by_label("sub")
+        .click_button_modifiers(egui::PointerButton::Secondary, egui::Modifiers::SHIFT);
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SelectPanelRow {
+            panel: 0,
+            name: "sub".to_owned(),
+            ctrl: false,
+            shift: true,
+        })
+    );
+}
+
+#[test]
+fn right_clicking_selects_the_row_in_every_icon_and_list_view() {
+    for mode in [ViewMode::LargeIcons, ViewMode::SmallIcons, ViewMode::List] {
+        let mut harness = icon_mode_harness(mode);
+        assert!(harness.state().panels[0].selection.selected.is_empty());
+
+        harness.root().get_by_label("beta.txt").click_secondary();
+        harness.run();
+
+        assert_eq!(
+            harness.state().last_command(),
+            Some(&Command::SelectPanelRow {
+                panel: 0,
+                name: "beta.txt".to_owned(),
+                ctrl: false,
+                shift: false,
+            }),
+            "{mode:?}"
+        );
+        assert!(
+            harness.state().panels[0]
+                .selection
+                .selected
+                .contains("beta.txt"),
+            "{mode:?} right-click must select the row"
         );
     }
 }
@@ -6053,7 +6271,7 @@ fn context_menu_combine_reports_a_file_it_cannot_detect_as_a_split_volume_parity
 }
 
 #[test]
-fn dismissing_the_context_menu_keeps_focus_selection_and_no_command() {
+fn dismissing_the_context_menu_keeps_the_right_click_selection_and_adds_no_command() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
     let mut app = archive_panel_app();
@@ -6071,25 +6289,25 @@ fn dismissing_the_context_menu_keeps_focus_selection_and_no_command() {
     harness
         .state_mut()
         .dispatch(Command::FocusPanel { panel: 1 });
-    let before = harness.state().last_command().cloned();
 
     right_click_row(&mut harness, "readme.txt");
     assert!(
         harness.root().query_by_label("Create Folder").is_some(),
         "the menu should be open before dismissal"
     );
+    assert_eq!(harness.state().focused_panel, 0);
+    let selected = harness.state().panels[0].selection.selected.clone();
+    assert!(selected.contains("readme.txt"));
+    assert!(!selected.contains("alpha.txt"));
+    let before = harness.state().last_command().cloned();
     press_key(&mut harness, egui::Key::Escape);
 
     assert!(
         harness.root().query_by_label("Create Folder").is_none(),
         "Escape should dismiss the menu"
     );
-    assert_eq!(harness.state().focused_panel, 1);
-    assert_eq!(
-        harness.state().panels[0].selection.selected.len(),
-        1,
-        "right-click must not change the selection"
-    );
+    assert_eq!(harness.state().focused_panel, 0);
+    assert_eq!(harness.state().panels[0].selection.selected, selected);
     assert_eq!(harness.state().last_command(), before.as_ref());
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
@@ -9527,7 +9745,7 @@ fn crc_submenu_closes_on_outside_click_without_dispatching_a_hash() {
 }
 
 #[test]
-fn context_menu_outside_click_keeps_focus_selection_and_no_command() {
+fn context_menu_outside_click_keeps_the_right_click_selection_and_adds_no_command() {
     let mut harness = tall_harness(archive_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -9538,10 +9756,14 @@ fn context_menu_outside_click_keeps_focus_selection_and_no_command() {
     harness
         .state_mut()
         .dispatch(Command::FocusPanel { panel: 1 });
-    let before = harness.state().last_command().cloned();
 
     right_click_row(&mut harness, "readme.txt");
     harness.root().get_by_label("Create Folder");
+    assert_eq!(harness.state().focused_panel, 0);
+    let selected = harness.state().panels[0].selection.selected.clone();
+    assert!(selected.contains("readme.txt"));
+    assert!(!selected.contains("alpha.txt"));
+    let before = harness.state().last_command().cloned();
 
     outside_menu_click(&harness);
     harness.run();
@@ -9550,8 +9772,8 @@ fn context_menu_outside_click_keeps_focus_selection_and_no_command() {
         harness.root().query_by_label("Create Folder").is_none(),
         "an outside click must close the panel context menu"
     );
-    assert_eq!(harness.state().focused_panel, 1);
-    assert_eq!(harness.state().panels[0].selection.selected.len(), 1);
+    assert_eq!(harness.state().focused_panel, 0);
+    assert_eq!(harness.state().panels[0].selection.selected, selected);
     assert_eq!(harness.state().last_command(), before.as_ref());
 }
 
@@ -9691,12 +9913,12 @@ fn context_menu_crc_submenu_closes_on_escape_without_dispatching() {
     let mut harness = state_harness(archive_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
-    let before = harness.state().last_command().cloned();
     right_click_row(&mut harness, "gamma.txt");
     click_context_entry(&harness, "CRC");
     harness.run();
     harness.run();
     harness.root().get_by_label("CRC-32");
+    let before = harness.state().last_command().cloned();
 
     press_key(&mut harness, egui::Key::Escape);
 
@@ -9716,12 +9938,12 @@ fn context_menu_crc_submenu_closes_on_outside_click_without_dispatching() {
     let mut harness = state_harness(archive_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
-    let before = harness.state().last_command().cloned();
     right_click_row(&mut harness, "gamma.txt");
     click_context_entry(&harness, "CRC");
     harness.run();
     harness.run();
     harness.root().get_by_label("CRC-32");
+    let before = harness.state().last_command().cloned();
 
     let outside = fake_path(&["root"]);
     harness

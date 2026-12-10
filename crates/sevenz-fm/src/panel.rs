@@ -465,7 +465,9 @@ pub fn show(
                                     let row = ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 0.0;
                                         let response = if details {
-                                            let response = ui_kit::detail_row(
+                                            let full_rect =
+                                                ui_kit::detail_band(ui, name_width + fixed_sum);
+                                            ui_kit::detail_row(
                                                 ui,
                                                 ui_kit::DetailRow {
                                                     entry,
@@ -476,6 +478,15 @@ pub fn show(
                                                     numeric_columns: ui_kit::DETAIL_NUMERIC_COLUMNS,
                                                     selected,
                                                 },
+                                            );
+                                            let response = ui.interact(
+                                                full_rect,
+                                                ui.scope_id().with(egui::IdSalt::new((
+                                                    index,
+                                                    &entry.name,
+                                                    "row",
+                                                ))),
+                                                egui::Sense::click_and_drag(),
                                             );
                                             row_interaction(
                                                 ui, &response, panel, index, entry, commands,
@@ -534,14 +545,15 @@ fn row_interaction(
     options: &ViewOptions,
 ) {
     let modifiers = ui.input(|i| i.modifiers);
-    if response.clicked() {
+    if response.clicked() || response.secondary_clicked() {
         commands.push(Command::SelectPanelRow {
             panel: index,
             name: entry.name.clone(),
             ctrl: modifiers.ctrl,
             shift: modifiers.shift,
         });
-        if options.single_click
+        if response.clicked()
+            && options.single_click
             && !modifiers.ctrl
             && !modifiers.shift
             && let Some(command) =
