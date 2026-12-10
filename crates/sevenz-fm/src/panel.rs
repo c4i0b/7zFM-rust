@@ -370,7 +370,7 @@ pub fn show(
                                             entry,
                                             commands,
                                             options,
-                                            Some(egui::vec2(icon_size, icon_size)),
+                                            egui::vec2(icon_size, icon_size),
                                         );
                                         show_context_menu(
                                             ui, &response, panel, index, entry, commands, view,
@@ -491,10 +491,10 @@ pub fn show(
                                                 entry,
                                                 commands,
                                                 options,
-                                                Some(egui::vec2(
+                                                egui::vec2(
                                                     ui.available_width(),
                                                     ui_kit::DETAIL_ROW_HEIGHT,
-                                                )),
+                                                ),
                                             )
                                         };
                                         show_context_menu(
@@ -567,15 +567,23 @@ fn show_row(
     entry: &FsEntry,
     commands: &mut Vec<Command>,
     options: &ViewOptions,
-    min_size: Option<egui::Vec2>,
+    min_size: egui::Vec2,
 ) -> egui::Response {
     let selected = panel.selection.selected.contains(&entry.name);
-    let mut button =
-        egui::Button::selectable(selected, &entry.name).sense(egui::Sense::click_and_drag());
-    if let Some(size) = min_size {
-        button = button.min_size(size);
-    }
-    let response = ui.add(button);
+    let layout = match panel.view_mode {
+        ViewMode::LargeIcons => ui_kit::IconRowLayout::Large,
+        ViewMode::SmallIcons => ui_kit::IconRowLayout::Small,
+        ViewMode::Details | ViewMode::List => ui_kit::IconRowLayout::List,
+    };
+    let response = ui_kit::icon_row(
+        ui,
+        ui_kit::IconRow {
+            entry,
+            selected,
+            layout,
+            min_size,
+        },
+    );
     row_interaction(ui, &response, panel, index, entry, commands, options);
     response
 }

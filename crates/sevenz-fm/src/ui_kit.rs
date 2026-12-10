@@ -327,6 +327,102 @@ pub fn detail_name_cell(
     response
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconRowLayout {
+    Large,
+    Small,
+    List,
+}
+
+pub struct IconRow<'a> {
+    pub entry: &'a FsEntry,
+    pub selected: bool,
+    pub layout: IconRowLayout,
+    pub min_size: egui::Vec2,
+}
+
+pub fn icon_row(ui: &mut egui::Ui, row: IconRow<'_>) -> egui::Response {
+    let IconRow {
+        entry,
+        selected,
+        layout,
+        min_size,
+    } = row;
+    let response = ui.add(
+        egui::Button::selectable(selected, "")
+            .sense(egui::Sense::click_and_drag())
+            .min_size(min_size),
+    );
+    let rect = response.rect;
+    let mut font = ui
+        .style_of(if ui.visuals().dark_mode {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        })
+        .text_styles
+        .get(&egui::TextStyle::Small)
+        .cloned()
+        .unwrap_or_else(|| egui::FontId::proportional(11.5));
+    let color = cell_color(ui, selected);
+    let kind = crate::chrome::entry_icon(entry);
+    if layout == IconRowLayout::Small {
+        font.size = 9.0;
+    }
+    let (icon_rect, text_pos, align) = match layout {
+        IconRowLayout::Large | IconRowLayout::Small => {
+            let size = if layout == IconRowLayout::Large {
+                32.0
+            } else {
+                DETAIL_ICON_SIZE
+            };
+            let top = if layout == IconRowLayout::Large {
+                4.0
+            } else {
+                3.0
+            };
+            let gap = if layout == IconRowLayout::Large {
+                10.0
+            } else {
+                4.0
+            };
+            let icon_rect = egui::Rect::from_min_size(
+                egui::pos2(rect.center().x - size / 2.0, rect.min.y + top),
+                egui::vec2(size, size),
+            );
+            let text_pos = egui::pos2(rect.center().x, icon_rect.max.y + gap + font.size / 2.0);
+            (icon_rect, text_pos, egui::Align2::CENTER_CENTER)
+        }
+        IconRowLayout::List => (
+            egui::Rect::from_min_size(
+                egui::pos2(
+                    rect.min.x + DETAIL_ICON_PAD,
+                    rect.center().y - DETAIL_ICON_SIZE / 2.0,
+                ),
+                egui::vec2(DETAIL_ICON_SIZE, DETAIL_ICON_SIZE),
+            ),
+            egui::pos2(
+                rect.min.x + DETAIL_ICON_PAD + DETAIL_ICON_SIZE + DETAIL_ICON_GAP,
+                rect.center().y,
+            ),
+            egui::Align2::LEFT_CENTER,
+        ),
+    };
+    let mut icon_ui = ui.new_child(egui::UiBuilder::new().max_rect(icon_rect));
+    let image = icon_ui.allocate_rect(icon_rect, egui::Sense::hover());
+    crate::chrome::icon(&icon_ui, kind, icon_rect, color, false);
+    image.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Image, true, kind.label().to_owned())
+    });
+    ui.painter()
+        .with_clip_rect(rect)
+        .text(text_pos, align, &entry.name, font, color);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, entry.name.clone())
+    });
+    response
+}
+
 pub fn detail_value_cell(
     ui: &mut egui::Ui,
     label: &str,

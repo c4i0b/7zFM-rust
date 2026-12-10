@@ -11145,6 +11145,187 @@ fn panel_harness_at(size: [f32; 2]) -> Harness<'static, App> {
     listed_panel_harness(size, app)
 }
 
+fn icon_mode_harness(mode: ViewMode) -> Harness<'static, App> {
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    app.panels[0].view_mode = mode;
+    listed_panel_harness([1280.0, 800.0], app)
+}
+
+fn row_glyph_rects(
+    harness: &Harness<'static, App>,
+    row: egui::Rect,
+    label: &str,
+) -> Vec<egui::Rect> {
+    harness
+        .root()
+        .query_all_by_role_and_label(Role::Image, label)
+        .map(|node| node.rect())
+        .filter(|icon| row.contains(icon.center()))
+        .collect()
+}
+
+fn row_text_shape<'a>(
+    harness: &'a Harness<'static, App>,
+    row: egui::Rect,
+    name: &str,
+) -> &'a egui::epaint::TextShape {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => Some(shape),
+            _ => None,
+        })
+        .find(|shape| shape.galley.job.text == name && row.contains(shape.pos))
+        .unwrap_or_else(|| panic!("{name} must render its label inside {row:?}"))
+}
+
+#[test]
+fn icon_rows_keep_selection_and_context_menu_paths() {
+    for mode in [ViewMode::LargeIcons, ViewMode::SmallIcons, ViewMode::List] {
+        let mut harness = icon_mode_harness(mode);
+        let row = harness.root().get_by_label("sub").rect();
+        let glyph = harness
+            .root()
+            .query_all_by_role_and_label(Role::Image, "folder icon")
+            .find(|node| row.contains(node.rect().center()))
+            .unwrap_or_else(|| panic!("{mode:?} must expose the folder glyph"))
+            .rect();
+        harness
+            .root()
+            .query_all_by_role_and_label(Role::Image, "folder icon")
+            .find(|node| node.rect() == glyph)
+            .expect("the glyph must remain clickable")
+            .click();
+        harness.run();
+        assert!(
+            harness.state().panels[0].selection.selected.contains("sub"),
+            "clicking the glyph must select its row in {mode:?}"
+        );
+        let menu_entries = harness.root().query_all_by_label("Copy To…").count();
+        right_click_row(&mut harness, "sub");
+        assert!(
+            harness.root().query_all_by_label("Copy To…").count() > menu_entries,
+            "the row context menu must still open in {mode:?}"
+        );
+    }
+}
+
+#[test]
+fn large_icon_rows_paint_a_large_glyph_above_the_label() {
+    let harness = icon_mode_harness(ViewMode::LargeIcons);
+    for name in ["sub", "zdir", "alpha.txt", "beta.txt", "middle.txt"] {
+        let row = harness.root().get_by_label(name).rect();
+        assert!(
+            (row.width() - 80.0).abs() <= 0.5 && (row.height() - 80.0).abs() <= 0.5,
+            "the 80px large-icon cell must stay intact: {row:?}"
+        );
+        let label = if name.ends_with(".txt") {
+            "document icon"
+        } else {
+            "folder icon"
+        };
+        let glyphs = row_glyph_rects(&harness, row, label);
+        assert_eq!(glyphs.len(), 1, "{name} must paint one {label}: {glyphs:?}");
+        let glyph = glyphs[0];
+        assert!(
+            (glyph.width() - 32.0).abs() <= 0.5 && (glyph.height() - 32.0).abs() <= 0.5,
+            "the large-icon glyph must be 32px: {glyph:?}"
+        );
+        assert!(
+            glyph.min.x >= row.min.x && glyph.max.x <= row.max.x && glyph.min.y >= row.min.y,
+            "the glyph must sit inside the cell: {glyph:?} {row:?}"
+        );
+        let text = row_text_shape(&harness, row, name);
+        assert!(
+            text.pos.y >= glyph.max.y + 2.0 && text.pos.y + text.galley.rect.height() <= row.max.y,
+            "the label must sit below the glyph without overlap: {glyph:?} {text:?}"
+        );
+        assert!(
+            text.pos.x >= row.min.x - 0.5
+                && text.pos.x + text.galley.rect.width() <= row.max.x + 0.5,
+            "the label must fit the 80px cell: {name} {row:?}"
+        );
+    }
+}
+
+#[test]
+fn small_icon_rows_paint_a_small_glyph_above_the_label() {
+    let harness = icon_mode_harness(ViewMode::SmallIcons);
+    for name in ["sub", "zdir", "alpha.txt", "beta.txt", "middle.txt"] {
+        let row = harness.root().get_by_label(name).rect();
+        assert!(
+            (40.0..=54.0).contains(&row.width()) && (40.0..=54.0).contains(&row.height()),
+            "the 44px small-icon cell must stay intact: {row:?}"
+        );
+        let label = if name.ends_with(".txt") {
+            "document icon"
+        } else {
+            "folder icon"
+        };
+        let glyphs = row_glyph_rects(&harness, row, label);
+        assert_eq!(glyphs.len(), 1, "{name} must paint one {label}: {glyphs:?}");
+        let glyph = glyphs[0];
+        assert!(
+            (glyph.width() - 16.0).abs() <= 0.5 && (glyph.height() - 16.0).abs() <= 0.5,
+            "the small-icon glyph must stay 16px: {glyph:?}"
+        );
+        assert!(
+            glyph.min.x >= row.min.x && glyph.max.x <= row.max.x && glyph.min.y >= row.min.y,
+            "the glyph must sit inside the cell: {glyph:?} {row:?}"
+        );
+        let text = row_text_shape(&harness, row, name);
+        assert!(
+            text.pos.y >= glyph.max.y + 2.0 && text.pos.y + text.galley.rect.height() <= row.max.y,
+            "the label must sit below the glyph without overlap: {glyph:?} {text:?}"
+        );
+        assert!(
+            text.pos.x >= row.min.x - 0.5
+                && text.pos.x + text.galley.rect.width() <= row.max.x + 0.5,
+            "the label must fit the 44px cell: {name} {row:?}"
+        );
+    }
+}
+
+#[test]
+fn list_rows_paint_a_small_glyph_before_the_label() {
+    let harness = icon_mode_harness(ViewMode::List);
+    for name in ["sub", "zdir", "alpha.txt", "beta.txt", "middle.txt"] {
+        let row = harness.root().get_by_label(name).rect();
+        assert!(
+            (16.0..=28.0).contains(&row.height()),
+            "the list row must keep its compact cell: {row:?}"
+        );
+        let label = if name.ends_with(".txt") {
+            "document icon"
+        } else {
+            "folder icon"
+        };
+        let glyphs = row_glyph_rects(&harness, row, label);
+        assert_eq!(glyphs.len(), 1, "{name} must paint one {label}: {glyphs:?}");
+        let glyph = glyphs[0];
+        assert!(
+            (glyph.width() - 16.0).abs() <= 0.5 && (glyph.height() - 16.0).abs() <= 0.5,
+            "the list glyph must stay 16px: {glyph:?}"
+        );
+        assert!(
+            glyph.min.x >= row.min.x && glyph.max.x <= row.min.x + 20.0,
+            "the glyph must lead the name cell: {glyph:?} {row:?}"
+        );
+        let text = row_text_shape(&harness, row, name);
+        assert!(
+            (text.pos.x - row.min.x - 20.0).abs() <= 0.5 && text.pos.x >= glyph.max.x,
+            "the label must start after the glyph without overlap: {glyph:?} {text:?} {row:?}"
+        );
+        assert!(
+            (text.pos.y + text.galley.rect.height() / 2.0 - row.center().y).abs() <= 1.0,
+            "the glyph and label must share the row center: {text:?} {row:?}"
+        );
+    }
+}
+
 #[test]
 fn detail_rows_have_upstream_pitch_at_two_viewports() {
     for size in [[1000.0, 700.0], [1280.0, 800.0]] {

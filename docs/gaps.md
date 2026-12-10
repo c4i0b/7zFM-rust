@@ -144,7 +144,7 @@ Read from the pinned upstream `d3296e3`; this is an audit plus one per-row icon 
 | Breadcrumb | no breadcrumb; the address is a combo (`Panel.cpp:502-513`) | removed by T64, no breadcrumb surface | no icon to restore |
 | Address row / path-combo entries | combo with a shell folder icon (`Panel.cpp:502-526`, `PanelFolderChange.cpp:627-821`) | folder/drive glyphs in `address_row`/`path_choice` | ours, upstream-shaped layout, already icon-bearing |
 | Dialogs | dialog `.rc` templates carry no per-row icons | none | no gap |
-| Icon / List view rows | the same shell image list as Details (`Panel.cpp:424-425`) | label-only buttons in `show_row` | remaining difference; adding glyphs there would change T23's 80/44 px row metrics, so T66 did not touch it |
+| Icon / List view rows | the same shell image list as Details (`Panel.cpp:424-425`, `:46`, `:871-882`) | T66 glyph in every non-details cell: 32px above the label in 80px Large Icons, 16px above the label in 44px Small Icons (9px label), 16px before the label in List; T23 metrics and interactions unchanged | intentional difference (vector categories replace shell bitmaps); no catalog row or count changed (T77) |
 
 The window/taskbar icon is upstream's `IDI_ICON`/`FM.ico` (`resource.rc:164`), converted once to `assets/fm48.rgba` and pinned as 48x48 with 1496 non-transparent pixels; the owner's "project icon" report was the row-icon absence, since this path decoded and applied correctly.
 
