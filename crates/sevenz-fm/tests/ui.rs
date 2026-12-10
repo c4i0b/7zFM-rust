@@ -11756,6 +11756,139 @@ fn dragging_a_header_reorders_columns_but_keeps_name_first() {
     );
 }
 
+fn header_captions_in_order(harness: &Harness<'static, App>) -> Vec<&'static str> {
+    let mut rects: Vec<(&'static str, egui::Rect)> = [
+        "Name", "Size", "Modified", "Created", "Comment", "Folders", "Files",
+    ]
+    .into_iter()
+    .map(|caption| (caption, harness.root().get_by_label(caption).rect()))
+    .collect();
+    rects.sort_by(|left, right| left.1.min.x.total_cmp(&right.1.min.x));
+    rects.into_iter().map(|(caption, _)| caption).collect()
+}
+
+fn assert_no_header_overlap(harness: &Harness<'static, App>, context: &str) {
+    let mut rects: Vec<egui::Rect> = [
+        "Name", "Size", "Modified", "Created", "Comment", "Folders", "Files",
+    ]
+    .into_iter()
+    .map(|caption| harness.root().get_by_label(caption).rect())
+    .collect();
+    rects.sort_by(|left, right| left.min.x.total_cmp(&right.min.x));
+    for pair in rects.windows(2) {
+        assert!(
+            pair[1].min.x >= pair[0].max.x - 1.0,
+            "{context}: headers overlap: {rects:?}"
+        );
+    }
+}
+
+#[test]
+fn a_header_drag_commits_on_release_and_shifts_the_intervening_columns() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let initial = header_captions_in_order(&harness);
+    assert_no_header_overlap(&harness, "before the drag");
+    let size = harness.root().get_by_label("Size").rect().center();
+    let created = harness.root().get_by_label("Created").rect().center();
+
+    harness.hover_at(size);
+    harness.step();
+    harness.drag_at(size);
+    harness.step();
+    harness.hover_at(created);
+    harness.step();
+    harness.step();
+    assert_eq!(
+        header_captions_in_order(&harness),
+        initial,
+        "the order must not change while the header is held down"
+    );
+    assert_no_header_overlap(&harness, "during the drag");
+
+    harness.drop_at(created);
+    harness.run();
+    let expected = vec![
+        Column::Name,
+        Column::Modified,
+        Column::Created,
+        Column::Size,
+        Column::Comment,
+        Column::Folders,
+        Column::Files,
+    ];
+    let state = harness.state();
+    let panel = &state.panels[0];
+    assert_eq!(
+        panel.fs_layout.ordered(&panel.columns.columns()),
+        expected,
+        "the drop must insert at the target, shifting the intervening columns and never duplicating one"
+    );
+    assert_eq!(
+        header_captions_in_order(&harness),
+        vec![
+            "Name", "Modified", "Created", "Size", "Comment", "Folders", "Files"
+        ],
+        "the header rects must follow the committed order"
+    );
+    assert_no_header_overlap(&harness, "after the drop");
+    let value = harness.root().get_by_label("100").rect();
+    let date = harness
+        .root()
+        .get_by_label(&format_time(100, TimeDisplay::Minute))
+        .rect();
+    assert!(
+        date.max.x <= value.min.x + 1.0,
+        "row cells must follow the committed order: {date:?} / {value:?}"
+    );
+}
+
+#[test]
+fn dragging_a_header_left_shifts_the_intervening_columns_right() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let initial = header_captions_in_order(&harness);
+    let files = harness.root().get_by_label("Files").rect().center();
+    let modified = harness.root().get_by_label("Modified").rect().center();
+
+    harness.hover_at(files);
+    harness.step();
+    harness.drag_at(files);
+    harness.step();
+    harness.hover_at(modified);
+    harness.step();
+    harness.step();
+    assert_eq!(
+        header_captions_in_order(&harness),
+        initial,
+        "the order must not change while the header is held down"
+    );
+    assert_no_header_overlap(&harness, "during the leftward drag");
+
+    harness.drop_at(modified);
+    harness.run();
+    let state = harness.state();
+    let panel = &state.panels[0];
+    assert_eq!(
+        panel.fs_layout.ordered(&panel.columns.columns()),
+        vec![
+            Column::Name,
+            Column::Size,
+            Column::Files,
+            Column::Modified,
+            Column::Created,
+            Column::Comment,
+            Column::Folders,
+        ],
+        "a leftward drop must insert at the target and shift every intervening column right"
+    );
+    assert_eq!(
+        header_captions_in_order(&harness),
+        vec![
+            "Name", "Size", "Files", "Modified", "Created", "Comment", "Folders"
+        ]
+    );
+    assert_no_header_overlap(&harness, "after the leftward drop");
+}
+
 #[test]
 fn a_resized_column_layout_survives_panel_navigation() {
     let mut harness = panel_harness_at([1280.0, 800.0]);

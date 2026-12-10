@@ -983,16 +983,13 @@ impl ColumnLayout {
         }
     }
 
-    fn reorder(&mut self, source: Column, target: Column) {
-        if source == Column::Name || target == Column::Name || source == target {
+    fn move_to(&mut self, source: Column, index: usize) {
+        if source == Column::Name {
             return;
         }
-        if let (Some(from), Some(to)) = (
-            self.order.iter().position(|column| *column == source),
-            self.order.iter().position(|column| *column == target),
-        ) {
+        if let Some(from) = self.order.iter().position(|column| *column == source) {
             let column = self.order.remove(from);
-            self.order.insert(to, column);
+            self.order.insert(index.min(self.order.len()), column);
         }
     }
 
@@ -1196,18 +1193,29 @@ pub fn detail_header(ui: &mut egui::Ui, header: DetailHeader<'_>) -> Vec<(Column
             }
         }
     }
-    if let Some(source) = headers
-        .iter()
-        .find(|(column, response)| *column != Column::Name && response.dragged())
-        .map(|(column, _)| *column)
-        && let Some(target) = headers
-            .iter()
-            .find(|(column, response)| {
-                *column != source && *column != Column::Name && response.contains_pointer()
-            })
-            .map(|(column, _)| *column)
-    {
-        layout.reorder(source, target);
+    let source_id = id.with("header-drag-source");
+    for (column, response) in &headers {
+        if *column != Column::Name && response.drag_started() {
+            ui.ctx()
+                .memory_mut(|memory| memory.data.insert_temp(source_id, *column));
+        }
+    }
+    if headers.iter().any(|(_, response)| response.drag_stopped()) {
+        let source = ui
+            .ctx()
+            .memory(|memory| memory.data.get_temp::<Column>(source_id));
+        ui.ctx()
+            .memory_mut(|memory| memory.data.remove::<Column>(source_id));
+        if let (Some(source), Some(pointer)) = (source, ui.ctx().pointer_interact_pos()) {
+            let index = headers
+                .iter()
+                .zip(rects.iter())
+                .filter(|((column, _), rect)| {
+                    *column != Column::Name && rect.center().x < pointer.x
+                })
+                .count();
+            layout.move_to(source, index);
+        }
     }
     headers
 }
