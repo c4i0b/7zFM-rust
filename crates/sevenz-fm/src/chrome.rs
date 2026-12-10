@@ -83,12 +83,13 @@ pub fn entry_icon(entry: &FsEntry) -> Icon {
         .rsplit_once('.')
         .map(|(_, ext)| ext)
         .unwrap_or("");
+    if sevenz_fm_core::is_archive_candidate(&entry.name) {
+        return Icon::Archive;
+    }
     if !extension.is_empty() && extension.bytes().all(|byte| byte.is_ascii_digit()) {
         return Icon::Archive;
     }
     match extension.to_ascii_lowercase().as_str() {
-        "7z" | "zip" | "zipx" | "rar" | "tar" | "gz" | "bz2" | "xz" | "tgz" | "tbz2" | "txz"
-        | "iso" | "cab" | "jar" | "lzh" | "arj" | "z" => Icon::Archive,
         "txt" | "text" | "md" | "markdown" | "log" | "csv" | "tsv" | "rtf" | "doc" | "docx"
         | "odt" | "pdf" | "xls" | "xlsx" | "ods" | "ppt" | "pptx" | "odp" | "tex" | "epub" => {
             Icon::Document

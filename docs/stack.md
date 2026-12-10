@@ -24,14 +24,9 @@ Hard-won API notes for the current line (older examples do not compile as-is):
 
 eframe, egui_kittest (lockstep), and rfd are 0.x dependencies, so `cargo update` does not cross their minor versions. These updates are deliberate manual changes performed in lockstep and gated by `just check`.
 
-## egui_extras
+## File list (no egui_extras)
 
-Extra widgets for egui, maintained in the same repository and released in lockstep.
-
-What we use it for: the file list. `TableBuilder` gives virtualized rows (large archives), resizable columns and striped rows. Plain `Grid` does not virtualize, so it only suits small lists.
-
-- API docs: https://docs.rs/egui_extras (TableBuilder and Column are the entry points)
-- Table needs no cargo feature. When adding the dependency, `default-features = false` keeps the image loaders out
+There is no `egui_extras` dependency in `Cargo.toml`/`Cargo.lock` and no `TableBuilder`: the file list is hand-rolled from `egui::ScrollArea::vertical()` plus `ui_kit::detail_widths`/`detail_header`/`detail_row`, with `ColumnLayout` holding the interactive widths and order (T68). `egui::Grid` is used for the key/value grids, not the file list; neither `Grid` nor this table virtualizes rows. `ScrollArea::show_rows` is a real egui API for virtualization but is deferred as T70 because it would rewrite the detail-row pins; the verified citations are in docs/gaps.md.
 
 ## egui_kittest
 

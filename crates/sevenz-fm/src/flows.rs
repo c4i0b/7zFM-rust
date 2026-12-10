@@ -105,11 +105,7 @@ impl App {
             )
         });
         let request = if let Some((source, inner, password)) = current {
-            let entry = if inner.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{inner}/{name}")
-            };
+            let entry = sevenz_fm_core::archive_member_path(&inner, name);
             MountRequest {
                 source: String::new(),
                 logical: format!("{}/{name}", self.panels[index].path),
@@ -330,13 +326,9 @@ impl App {
         base: String,
         password: Option<String>,
     ) {
-        let archive_name = Path::new(&archive)
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| archive.clone());
         let dest = sevenz_fm_core::child_path(
             &base,
-            &sevenz_fm_core::extract_destination_name(&archive_name),
+            &sevenz_fm_core::extract_destination_name(&sevenz_fm_core::tree_node_name(&archive)),
         );
         self.error = None;
         self.extract = ExtractDialog {
@@ -493,10 +485,7 @@ impl App {
             .iter()
             .map(|name| sevenz_fm_core::child_path(&self.panels[panel].path, name))
             .collect();
-        let extension = match format {
-            Format::SevenZ => "7z",
-            Format::Zip => "zip",
-        };
+        let extension = crate::command::format_extension(format);
         let archive_path = sevenz_fm_core::child_path(
             &self.panels[panel].path,
             &sevenz_fm_core::add_archive_name(&paths, extension),
@@ -733,13 +722,7 @@ impl App {
             let inner = frame.inner.clone();
             let paths = names
                 .iter()
-                .map(|name| {
-                    if inner.is_empty() {
-                        name.clone()
-                    } else {
-                        format!("{inner}/{name}")
-                    }
-                })
+                .map(|name| sevenz_fm_core::archive_member_path(&inner, name))
                 .collect();
             let source = frame.source.clone();
             let password = frame.password.clone();
@@ -1341,11 +1324,7 @@ impl App {
             return;
         };
         if let Some(frame) = self.panels[panel].archives.last() {
-            let entry_path = if frame.inner.is_empty() {
-                name.clone()
-            } else {
-                format!("{}/{}", frame.inner, name)
-            };
+            let entry_path = sevenz_fm_core::archive_member_path(&frame.inner, &name);
             let entry = frame.entries.iter().find(|entry| entry.path == entry_path);
             let full_path = sevenz_fm_core::child_path(&self.panels[panel].path, &name);
             let rows = match entry {

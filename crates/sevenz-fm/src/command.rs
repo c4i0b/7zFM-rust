@@ -1,6 +1,27 @@
 use sevenz_fm_core::{
-    Column, FileOverwrite, Format, HashAlgorithm, Locale, OverwriteMode, SortKey, TimeDisplay,
+    Column, FileOverwrite, Format, HashAlgorithm, Locale, OverwriteMode, SortKey, Str, TimeDisplay,
 };
+
+pub const HASH_ALGORITHMS: [(Str, HashAlgorithm); 11] = [
+    (Str::MenuHashCrc32, HashAlgorithm::Crc32),
+    (Str::MenuHashCrc64, HashAlgorithm::Crc64),
+    (Str::MenuHashXxh64, HashAlgorithm::Xxh64),
+    (Str::MenuHashMd5, HashAlgorithm::Md5),
+    (Str::MenuHashSha1, HashAlgorithm::Sha1),
+    (Str::MenuHashSha256, HashAlgorithm::Sha256),
+    (Str::MenuHashSha384, HashAlgorithm::Sha384),
+    (Str::MenuHashSha512, HashAlgorithm::Sha512),
+    (Str::MenuHashSha3_256, HashAlgorithm::Sha3_256),
+    (Str::MenuHashBlake2Sp, HashAlgorithm::Blake2Sp),
+    (Str::MenuHashAll, HashAlgorithm::All),
+];
+
+pub fn format_extension(format: Format) -> &'static str {
+    match format {
+        Format::SevenZ => "7z",
+        Format::Zip => "zip",
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {

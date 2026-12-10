@@ -2,7 +2,8 @@ use crate::*;
 
 use eframe::egui;
 use sevenz_fm_core::{
-    AddOptions, Entry, Format, Level, Method, OverwriteMode, PathMode, ProgressCounts, UpdateMode,
+    AddOptions, Entry, ExtractOptions, Format, Level, Method, OverwriteMode, PathMode,
+    ProgressCounts, UpdateMode,
 };
 use std::fmt;
 use std::io;
@@ -658,24 +659,25 @@ impl fmt::Debug for AddDialog {
 
 impl Default for AddDialog {
     fn default() -> Self {
+        let defaults = AddOptions::default();
         Self {
             open: false,
             archive_path: String::new(),
             paths: Vec::new(),
-            format: Format::SevenZ,
-            level: Level::Normal,
-            method: None,
+            format: defaults.format,
+            level: defaults.level,
+            method: defaults.method,
             dict_mb: String::new(),
             threads: String::new(),
-            update: UpdateMode::AddAndReplace,
+            update: defaults.update,
             password: String::new(),
             password_repeat: String::new(),
             show_password: false,
-            encrypt_filenames: false,
-            solid: false,
+            encrypt_filenames: defaults.encrypt_filenames,
+            solid: defaults.solid,
             split: String::new(),
-            compress_shared: false,
-            delete_after: false,
+            compress_shared: defaults.compress_shared,
+            delete_after: defaults.delete_after,
             parameters: String::new(),
         }
     }
@@ -714,6 +716,7 @@ impl fmt::Debug for ExtractDialog {
 
 impl Default for ExtractDialog {
     fn default() -> Self {
+        let defaults = ExtractOptions::default();
         Self {
             open: false,
             archive: String::new(),
@@ -722,9 +725,9 @@ impl Default for ExtractDialog {
             dest: String::new(),
             password: None,
             show_password: false,
-            full_paths: true,
+            full_paths: defaults.path_mode == PathMode::Full,
             eliminate_dup: true,
-            overwrite: None,
+            overwrite: defaults.overwrite,
         }
     }
 }

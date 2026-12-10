@@ -1,7 +1,7 @@
 use eframe::egui;
 use sevenz_fm_core::{
-    Column, ColumnVisibility, Entry, FsEntry, HashAlgorithm, PARENT_NAME, PanelTree, Selection,
-    SortKey, SortState, ancestor_paths, apply_sort, archive_child_counts, archive_entry_to_fs,
+    Column, ColumnVisibility, Entry, Format, FsEntry, PARENT_NAME, PanelTree, Selection, SortKey,
+    SortState, ancestor_paths, apply_sort, archive_child_counts, archive_entry_to_fs,
     archive_folder_size, child_path, is_hidden_name, parent_path, sorted_entries, tree_node_name,
     virtual_display, visible_entries,
 };
@@ -206,11 +206,7 @@ impl Panel {
                 .map(|child| {
                     let mut row = archive_entry_to_fs(child);
                     if row.is_dir {
-                        let parent = if frame.inner.is_empty() {
-                            child.path.clone()
-                        } else {
-                            format!("{}/{}", frame.inner, child.path)
-                        };
+                        let parent = sevenz_fm_core::archive_member_path(&frame.inner, &child.path);
                         let (folders, files) = archive_child_counts(&frame.entries, &parent);
                         row.folders = folders;
                         row.files = files;
@@ -546,13 +542,15 @@ fn row_interaction(
         if options.single_click
             && !modifiers.ctrl
             && !modifiers.shift
-            && let Some(command) = open_entry_command(index, &panel.path, entry)
+            && let Some(command) =
+                open_entry_command(index, &panel.path, &entry.name, entry.is_dir, true)
         {
             commands.push(command);
         }
     }
     if response.double_clicked()
-        && let Some(command) = open_entry_command(index, &panel.path, entry)
+        && let Some(command) =
+            open_entry_command(index, &panel.path, &entry.name, entry.is_dir, true)
     {
         commands.push(command);
     }
@@ -602,18 +600,29 @@ fn show_column_menu(
     }
 }
 
-fn open_entry_command(index: usize, path: &str, entry: &FsEntry) -> Option<Command> {
-    if entry.is_dir || entry.name == PARENT_NAME {
-        let target = if entry.name == PARENT_NAME {
-            parent_path(path)
-        } else {
-            Some(child_path(path, &entry.name))
-        };
-        target.map(|path| Command::NavigatePanel { panel: index, path })
-    } else if sevenz_fm_core::is_archive_candidate(&entry.name) {
+pub(crate) fn entry_navigation_target(path: &str, name: &str, is_dir: bool) -> Option<String> {
+    if name == PARENT_NAME {
+        parent_path(path)
+    } else if is_dir {
+        Some(child_path(path, name))
+    } else {
+        None
+    }
+}
+
+pub(crate) fn open_entry_command(
+    index: usize,
+    path: &str,
+    name: &str,
+    is_dir: bool,
+    allow_archive: bool,
+) -> Option<Command> {
+    if let Some(path) = entry_navigation_target(path, name, is_dir) {
+        Some(Command::NavigatePanel { panel: index, path })
+    } else if allow_archive && sevenz_fm_core::is_archive_candidate(name) {
         Some(Command::OpenPanelEntry {
             panel: index,
-            name: entry.name.clone(),
+            name: name.to_owned(),
         })
     } else {
         None
@@ -671,21 +680,7 @@ fn show_context_menu(
             let all_files = panel.archives.is_empty()
                 && !targets.is_empty()
                 && targets.iter().all(|name| target_is_file(panel, name));
-            let open = if entry.name == PARENT_NAME {
-                parent_path(&panel.path).map(|path| Command::NavigatePanel { panel: index, path })
-            } else if entry.is_dir {
-                Some(Command::NavigatePanel {
-                    panel: index,
-                    path: child_path(&panel.path, &entry.name),
-                })
-            } else if sevenz_fm_core::is_archive_candidate(&entry.name) {
-                Some(Command::OpenPanelEntry {
-                    panel: index,
-                    name: entry.name.clone(),
-                })
-            } else {
-                None
-            };
+            let open = open_entry_command(index, &panel.path, &entry.name, entry.is_dir, true);
             if let Some(command) = open
                 && ui_kit::menu_entry(ui, Str::MenuOpen, locale, true).clicked()
             {
@@ -758,19 +753,7 @@ fn show_context_menu(
                 commands.push(Command::ShowInfo { panel: index });
             }
             egui::menu::SubMenuButton::new(Str::MenuCrc.text(locale)).ui(ui, |ui| {
-                for (label, algorithm) in [
-                    (Str::MenuHashCrc32, HashAlgorithm::Crc32),
-                    (Str::MenuHashCrc64, HashAlgorithm::Crc64),
-                    (Str::MenuHashXxh64, HashAlgorithm::Xxh64),
-                    (Str::MenuHashMd5, HashAlgorithm::Md5),
-                    (Str::MenuHashSha1, HashAlgorithm::Sha1),
-                    (Str::MenuHashSha256, HashAlgorithm::Sha256),
-                    (Str::MenuHashSha384, HashAlgorithm::Sha384),
-                    (Str::MenuHashSha512, HashAlgorithm::Sha512),
-                    (Str::MenuHashSha3_256, HashAlgorithm::Sha3_256),
-                    (Str::MenuHashBlake2Sp, HashAlgorithm::Blake2Sp),
-                    (Str::MenuHashAll, HashAlgorithm::All),
-                ] {
+                for (label, algorithm) in crate::command::HASH_ALGORITHMS {
                     if ui.button(label.text(locale)).clicked() {
                         commands.push(Command::RequestHash { algorithm });
                     }
@@ -796,11 +779,11 @@ fn show_context_menu(
                     .iter()
                     .map(|name| child_path(&panel.path, name))
                     .collect();
-                for (format, extension) in [
-                    (sevenz_fm_core::Format::SevenZ, "7z"),
-                    (sevenz_fm_core::Format::Zip, "zip"),
-                ] {
-                    let name = sevenz_fm_core::add_archive_name(&paths, extension);
+                for format in [Format::SevenZ, Format::Zip] {
+                    let name = sevenz_fm_core::add_archive_name(
+                        &paths,
+                        crate::command::format_extension(format),
+                    );
                     let label = Str::MenuAddTo.fmt(locale, &[("{name}", &name)]);
                     if ui_kit::plain_menu_entry(ui, &label, can_add).clicked() {
                         select_target(commands, panel, index, entry);

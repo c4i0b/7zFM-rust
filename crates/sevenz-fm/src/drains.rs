@@ -606,24 +606,14 @@ impl App {
                     && !i.modifiers.shift
             }) {
                 panel.selection.focused_row.as_deref().and_then(|name| {
-                    if name == sevenz_fm_core::PARENT_NAME {
-                        sevenz_fm_core::parent_path(&panel.path)
-                            .map(|path| Command::NavigatePanel { panel: index, path })
-                    } else {
-                        match panel.entries.iter().find(|e| e.name == name) {
-                            Some(entry) if entry.is_dir => Some(Command::NavigatePanel {
-                                panel: index,
-                                path: sevenz_fm_core::child_path(&panel.path, name),
-                            }),
-                            Some(_) if sevenz_fm_core::is_archive_candidate(name) => {
-                                Some(Command::OpenPanelEntry {
-                                    panel: index,
-                                    name: name.to_owned(),
-                                })
-                            }
-                            _ => None,
-                        }
-                    }
+                    let entry = panel.entries.iter().find(|entry| entry.name == name);
+                    crate::panel::open_entry_command(
+                        index,
+                        &panel.path,
+                        name,
+                        entry.is_some_and(|entry| entry.is_dir),
+                        entry.is_some(),
+                    )
                 })
             } else if ctx.input(|i| {
                 i.key_pressed(egui::Key::PageDown)
@@ -631,12 +621,14 @@ impl App {
                     && !i.modifiers.alt
                     && !i.modifiers.shift
             }) {
-                panel.selection.focused_row.as_deref().and_then(|name| {
-                    sevenz_fm_core::is_archive_candidate(name).then(|| Command::OpenPanelEntry {
-                        panel: index,
-                        name: name.to_owned(),
+                panel
+                    .selection
+                    .focused_row
+                    .as_deref()
+                    .filter(|name| sevenz_fm_core::is_archive_candidate(name))
+                    .and_then(|name| {
+                        crate::panel::open_entry_command(index, &panel.path, name, false, true)
                     })
-                })
             } else if ctx.input(|i| {
                 i.key_pressed(egui::Key::Enter)
                     && i.modifiers.shift
@@ -817,18 +809,12 @@ impl App {
                     .focused_row
                     .as_deref()
                     .and_then(|name| {
-                        if name == sevenz_fm_core::PARENT_NAME {
-                            sevenz_fm_core::parent_path(&panel.path)
-                        } else if panel
+                        let is_dir = panel
                             .entries
                             .iter()
                             .find(|entry| entry.name == name)
-                            .is_some_and(|entry| entry.is_dir)
-                        {
-                            Some(sevenz_fm_core::child_path(&panel.path, name))
-                        } else {
-                            None
-                        }
+                            .is_some_and(|entry| entry.is_dir);
+                        crate::panel::entry_navigation_target(&panel.path, name, is_dir)
                     })
                     .map(|path| Command::NavigateOtherPanel {
                         panel: 1 - index,

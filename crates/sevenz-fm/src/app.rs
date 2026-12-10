@@ -837,19 +837,7 @@ impl App {
                         });
                     }
                     egui::menu::SubMenuButton::new(Str::MenuCrc.text(locale)).ui(ui, |ui| {
-                        for (label, algorithm) in [
-                            (Str::MenuHashCrc32, HashAlgorithm::Crc32),
-                            (Str::MenuHashCrc64, HashAlgorithm::Crc64),
-                            (Str::MenuHashXxh64, HashAlgorithm::Xxh64),
-                            (Str::MenuHashMd5, HashAlgorithm::Md5),
-                            (Str::MenuHashSha1, HashAlgorithm::Sha1),
-                            (Str::MenuHashSha256, HashAlgorithm::Sha256),
-                            (Str::MenuHashSha384, HashAlgorithm::Sha384),
-                            (Str::MenuHashSha512, HashAlgorithm::Sha512),
-                            (Str::MenuHashSha3_256, HashAlgorithm::Sha3_256),
-                            (Str::MenuHashBlake2Sp, HashAlgorithm::Blake2Sp),
-                            (Str::MenuHashAll, HashAlgorithm::All),
-                        ] {
+                        for (label, algorithm) in crate::command::HASH_ALGORITHMS {
                             if ui.button(label.text(locale)).clicked() {
                                 command = Some(Command::RequestHash { algorithm });
                             }
@@ -947,12 +935,10 @@ impl App {
                         });
                     }
                     let sort = self.panels[panel].sort.key;
-                    for (label, key) in [
-                        (Str::MenuViewArangeByType, SortKey::Type),
-                        (Str::MenuViewArangeNoSort, SortKey::Unsorted),
-                    ] {
-                        let response =
-                            ui.add(egui::Button::new(label.text(locale)).selected(sort == key));
+                    for key in [SortKey::Type, SortKey::Unsorted] {
+                        let response = ui.add(
+                            egui::Button::new(key.header().text(locale)).selected(sort == key),
+                        );
                         if response.clicked() {
                             command = Some(Command::SortPanel { panel, key });
                         }

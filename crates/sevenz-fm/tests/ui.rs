@@ -11101,6 +11101,43 @@ fn detail_rows_derive_file_icons_from_extensions() {
 }
 
 #[test]
+fn detail_rows_use_the_core_archive_candidate_set_for_archive_icons() {
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    app.panels[0].entries = vec![
+        fs_entry("movie.wim", false, Some(12), None),
+        fs_entry("photo.zipx", false, Some(12), None),
+        fs_entry("volume.002", false, Some(12), None),
+    ];
+    app.panels[0].listed_once = true;
+    let mut harness = state_harness(app);
+    harness.run();
+    for (name, label) in [
+        ("movie.wim", "archive icon"),
+        ("photo.zipx", "file icon"),
+        ("volume.002", "archive icon"),
+    ] {
+        let row = harness.root().get_by_label(name).rect();
+        let icons: Vec<egui::Rect> = harness
+            .root()
+            .query_all_by_role_and_label(Role::Image, label)
+            .map(|node| node.rect())
+            .filter(|icon| {
+                icon.min.x >= row.min.x
+                    && icon.max.x <= row.min.x + 20.0
+                    && icon.min.y >= row.min.y
+                    && icon.max.y <= row.max.y
+            })
+            .collect();
+        assert_eq!(
+            icons.len(),
+            1,
+            "{name} must paint one {label} in its row: {icons:?}"
+        );
+    }
+}
+
+#[test]
 fn clicking_a_row_icon_selects_that_row() {
     let mut harness = panel_harness_at([1280.0, 800.0]);
     harness
