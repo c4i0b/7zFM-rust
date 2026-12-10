@@ -1153,28 +1153,20 @@ fn fit_widths(widths: &mut [f32], budget: f32) {
 }
 
 fn redistribute_widths(widths: &mut [f32], index: usize, target: f32) {
+    let last = widths.len() - 1;
     let floor = |position: usize| if position == 0 { 60.0 } else { 24.0 };
-    let chain: Vec<usize> = (index + 1..widths.len()).chain(0..index).collect();
-    let capacity: f32 = chain
-        .iter()
-        .map(|&position| widths[position] - floor(position))
-        .sum();
+    let absorber = if index == last { 0 } else { last };
+    let capacity = (widths[absorber] - floor(absorber)).max(0.0);
     let upper = widths[index] + capacity;
     let new_width = target.clamp(floor(index), upper.max(floor(index)));
     let delta = new_width - widths[index];
-    widths[index] = new_width;
-    let mut remaining = delta;
-    if remaining > 0.0 {
-        for &position in &chain {
-            let taken = remaining.min(widths[position] - floor(position));
-            widths[position] -= taken;
-            remaining -= taken;
-            if remaining <= 0.0 {
-                break;
-            }
-        }
-    } else if remaining < 0.0 {
-        widths[chain[0]] -= remaining;
+    if index > 0 && index < last {
+        widths[index] = new_width;
+    }
+    if index == last {
+        widths[last] = new_width;
+    } else {
+        widths[last] -= delta;
     }
 }
 

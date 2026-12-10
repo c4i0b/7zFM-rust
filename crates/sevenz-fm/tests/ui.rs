@@ -11796,24 +11796,60 @@ fn double_click_at(harness: &mut Harness<'static, App>, pos: egui::Pos2) {
     harness.run();
 }
 
+fn column_geometry(harness: &Harness<'static, App>, captions: &[&str]) -> Vec<(f32, f32)> {
+    captions
+        .iter()
+        .map(|caption| {
+            let rect = harness.root().get_by_label(caption).rect();
+            (rect.min.x, rect.width())
+        })
+        .collect()
+}
+
+fn assert_shifted_with_unchanged_widths(
+    before: &[(f32, f32)],
+    after: &[(f32, f32)],
+    delta: f32,
+    context: &str,
+) {
+    for (index, ((x0, w0), (x1, w1))) in before.iter().zip(after).enumerate() {
+        assert!(
+            (w1 - w0).abs() <= 2.0,
+            "{context}: column {index} width {w0} -> {w1} must stay unchanged"
+        );
+        assert!(
+            (x1 - x0 - delta).abs() <= 2.0,
+            "{context}: column {index} min.x {x0} -> {x1} must shift by {delta}"
+        );
+    }
+}
+
 #[test]
-fn dragging_a_column_divider_resizes_the_header_and_its_value_cells() {
+fn dragging_a_column_divider_shifts_later_columns_without_resizing_them() {
     let mut harness = panel_harness_at([1280.0, 800.0]);
+    let name = harness.root().get_by_label("Name").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(name.max.x, name.center().y),
+        egui::pos2(name.max.x - 100.0, name.center().y),
+    );
     let size_before = harness.root().get_by_label("Size").rect();
     let name_before = harness.root().get_by_label("Name").rect();
-    let modified_before = harness.root().get_by_label("Modified").rect();
     let value_before = harness.root().get_by_label("100").rect();
+    let later_before = column_geometry(
+        &harness,
+        &["Modified", "Created", "Comment", "Folders", "Files"],
+    );
     assert!((value_before.width() - size_before.width()).abs() < 1.0);
 
     let divider = egui::pos2(size_before.max.x, size_before.center().y);
     drag_between(&mut harness, divider, divider + egui::vec2(40.0, 0.0));
 
     let size_after = harness.root().get_by_label("Size").rect();
-    let modified_after = harness.root().get_by_label("Modified").rect();
     let value_after = harness.root().get_by_label("100").rect();
     assert!(
-        size_after.width() > size_before.width() + 30.0,
-        "dragging the divider must widen the column: {size_before:?} -> {size_after:?}"
+        (size_after.width() - size_before.width() - 40.0).abs() <= 2.0,
+        "dragging the divider must widen only the column: {size_before:?} -> {size_after:?}"
     );
     assert!(
         (value_after.width() - size_after.width()).abs() < 1.0,
@@ -11821,23 +11857,26 @@ fn dragging_a_column_divider_resizes_the_header_and_its_value_cells() {
     );
     let name_after = harness.root().get_by_label("Name").rect();
     assert!(
-        (name_after.width() - name_before.width()).abs() < 1.0,
+        (name_after.width() - name_before.width()).abs() <= 2.0,
         "a non-Name resize must leave Name alone: {name_before:?} -> {name_after:?}"
     );
-    assert!(
-        modified_before.width() > modified_after.width() + 30.0,
-        "the extra width comes out of the right neighbour, not unused space: {modified_before:?} -> {modified_after:?}"
+    let later_after = column_geometry(
+        &harness,
+        &["Modified", "Created", "Comment", "Folders", "Files"],
     );
-
-    let divider = egui::pos2(size_after.max.x, size_after.center().y);
-    drag_between(&mut harness, divider, divider - egui::vec2(500.0, 0.0));
-    let floored = harness.root().get_by_label("Size").rect();
-    assert!(
-        (23.0..=25.0).contains(&floored.width()),
-        "the column must stop at the 24px floor: {floored:?}"
+    assert_shifted_with_unchanged_widths(
+        &later_before[..4],
+        &later_after[..4],
+        40.0,
+        "after widening Size",
     );
-    let value_floored = harness.root().get_by_label("100").rect();
-    assert!((value_floored.width() - floored.width()).abs() < 1.0);
+    assert!(
+        (later_after[4].1 - later_before[4].1 + 40.0).abs() <= 2.0,
+        "the last column must absorb the opposite delta: {:?} -> {:?}",
+        later_before[4],
+        later_after[4]
+    );
+    assert_columns_fill_row(&harness, "after widening Size");
 }
 
 #[test]
@@ -12074,6 +12113,12 @@ fn dragging_a_header_left_shifts_the_intervening_columns_right() {
 fn a_resized_column_layout_survives_panel_navigation() {
     let mut harness = panel_harness_at([1280.0, 800.0]);
     wait_panel_ready(&mut harness, 0);
+    let name = harness.root().get_by_label("Name").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(name.max.x, name.center().y),
+        egui::pos2(name.max.x - 100.0, name.center().y),
+    );
     let before = harness.root().get_by_label("Size").rect();
     let divider = egui::pos2(before.max.x, before.center().y);
     drag_between(&mut harness, divider, divider + egui::vec2(60.0, 0.0));
@@ -12382,10 +12427,14 @@ fn resizing_any_divider_keeps_the_columns_filling_the_row() {
 }
 
 #[test]
-fn resizing_a_divider_transfers_the_delta_to_the_neighbour_column() {
+fn shrinking_name_shifts_later_columns_left_with_unchanged_widths() {
     let mut harness = panel_harness_at([1280.0, 800.0]);
     let name_before = harness.root().get_by_label("Name").rect().width();
-    let size_before = harness.root().get_by_label("Size").rect().width();
+    let middle_before = column_geometry(
+        &harness,
+        &["Size", "Modified", "Created", "Comment", "Folders"],
+    );
+    let files_before = harness.root().get_by_label("Files").rect().width();
     let name = harness.root().get_by_label("Name").rect();
     drag_between(
         &mut harness,
@@ -12393,58 +12442,160 @@ fn resizing_a_divider_transfers_the_delta_to_the_neighbour_column() {
         egui::pos2(name.max.x - 100.0, name.center().y),
     );
     let name_after = harness.root().get_by_label("Name").rect().width();
-    let size_after = harness.root().get_by_label("Size").rect().width();
     assert!(
         (name_before - name_after - 100.0).abs() <= 2.0,
         "Name must take the full delta: {name_before} -> {name_after}"
     );
-    assert!(
-        (size_after - size_before - 100.0).abs() <= 2.0,
-        "Name's delta must go to Size, not to unused space: {size_before} -> {size_after}"
+    let middle_after = column_geometry(
+        &harness,
+        &["Size", "Modified", "Created", "Comment", "Folders"],
     );
-    assert_columns_fill_row(&harness, "after dragging Name");
+    assert_shifted_with_unchanged_widths(
+        &middle_before,
+        &middle_after,
+        -100.0,
+        "after shrinking Name",
+    );
+    let files_after = harness.root().get_by_label("Files").rect().width();
+    assert!(
+        (files_after - files_before - 100.0).abs() <= 2.0,
+        "the last column must absorb the opposite delta: {files_before} -> {files_after}"
+    );
+    assert_columns_fill_row(&harness, "after dragging Name left");
 
     let modified_before = harness.root().get_by_label("Modified").rect().width();
     let name_now = harness.root().get_by_label("Name").rect().width();
+    let size_before = harness.root().get_by_label("Size").rect().width();
     let size = harness.root().get_by_label("Size").rect();
+    let later_before = column_geometry(
+        &harness,
+        &["Modified", "Created", "Comment", "Folders", "Files"],
+    );
     drag_between(
         &mut harness,
         egui::pos2(size.max.x, size.center().y),
         egui::pos2(size.max.x + 50.0, size.center().y),
     );
-    let modified_after = harness.root().get_by_label("Modified").rect().width();
-    let name_still = harness.root().get_by_label("Name").rect().width();
+    let size_after = harness.root().get_by_label("Size").rect().width();
     assert!(
-        (modified_before - modified_after - 50.0).abs() <= 2.0,
-        "Size's delta must come from its right neighbour: {modified_before} -> {modified_after}"
+        (size_after - size_before - 50.0).abs() <= 2.0,
+        "only Size takes the +50 delta: {size_before} -> {size_after}"
     );
     assert!(
-        (name_now - name_still).abs() <= 2.0,
-        "a non-Name resize must leave Name alone: {name_now} -> {name_still}"
+        (harness.root().get_by_label("Modified").rect().width() - modified_before).abs() <= 2.0
+            && (harness.root().get_by_label("Name").rect().width() - name_now).abs() <= 2.0,
+        "a non-Name resize must leave Modified and Name widths alone"
     );
-    assert_columns_fill_row(&harness, "after dragging Size");
+    let later_after = column_geometry(
+        &harness,
+        &["Modified", "Created", "Comment", "Folders", "Files"],
+    );
+    assert_shifted_with_unchanged_widths(
+        &later_before[..4],
+        &later_after[..4],
+        50.0,
+        "after widening Size",
+    );
+    assert!(
+        (later_after[4].1 - later_before[4].1 + 50.0).abs() <= 2.0,
+        "the last column must absorb -50: {:?} -> {:?}",
+        later_before[4],
+        later_after[4]
+    );
+    assert_columns_fill_row(&harness, "after dragging Size right");
 }
 
 #[test]
-fn dragging_name_all_the_way_down_to_its_floor_still_fills_the_row() {
+fn growing_name_shifts_later_columns_right_with_unchanged_widths() {
     let mut harness = panel_harness_at([1280.0, 800.0]);
     let name = harness.root().get_by_label("Name").rect();
     drag_between(
         &mut harness,
         egui::pos2(name.max.x, name.center().y),
-        egui::pos2(name.max.x - 1200.0, name.center().y),
+        egui::pos2(name.max.x - 200.0, name.center().y),
+    );
+    let name_before = harness.root().get_by_label("Name").rect().width();
+    let middle_before = column_geometry(
+        &harness,
+        &["Size", "Modified", "Created", "Comment", "Folders"],
+    );
+    let files_before = harness.root().get_by_label("Files").rect().width();
+    let name = harness.root().get_by_label("Name").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(name.max.x, name.center().y),
+        egui::pos2(name.max.x + 100.0, name.center().y),
+    );
+    let name_after = harness.root().get_by_label("Name").rect().width();
+    assert!(
+        (name_after - name_before - 100.0).abs() <= 2.0,
+        "Name must take the full +100 delta: {name_before} -> {name_after}"
+    );
+    let middle_after = column_geometry(
+        &harness,
+        &["Size", "Modified", "Created", "Comment", "Folders"],
+    );
+    assert_shifted_with_unchanged_widths(
+        &middle_before,
+        &middle_after,
+        100.0,
+        "after growing Name",
+    );
+    let files_after = harness.root().get_by_label("Files").rect().width();
+    assert!(
+        (files_before - files_after - 100.0).abs() <= 2.0,
+        "the last column must shrink by the Name delta: {files_before} -> {files_after}"
+    );
+    assert_columns_fill_row(&harness, "after dragging Name right");
+}
+
+#[test]
+fn dragging_name_all_the_way_down_to_its_floor_still_fills_the_row() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let name_before = harness.root().get_by_label("Name").rect();
+    let middle_before = column_geometry(
+        &harness,
+        &["Size", "Modified", "Created", "Comment", "Folders"],
+    );
+    let files_before = harness.root().get_by_label("Files").rect().width();
+    drag_between(
+        &mut harness,
+        egui::pos2(name_before.max.x, name_before.center().y),
+        egui::pos2(name_before.max.x - 1200.0, name_before.center().y),
     );
     let shrunk = harness.root().get_by_label("Name").rect();
     assert!(
         (shrunk.width() - 60.0).abs() <= 2.0,
         "Name must reach the 60px floor on a large drag: {shrunk:?}"
     );
+    let delta = shrunk.width() - name_before.width();
+    let middle_after = column_geometry(
+        &harness,
+        &["Size", "Modified", "Created", "Comment", "Folders"],
+    );
+    assert_shifted_with_unchanged_widths(
+        &middle_before,
+        &middle_after,
+        delta,
+        "after a large Name drag",
+    );
+    let files_after = harness.root().get_by_label("Files").rect().width();
+    assert!(
+        (files_after - files_before + delta).abs() <= 2.0,
+        "the last column absorbs the clamped Name delta: {files_before} -> {files_after}"
+    );
     assert_columns_fill_row(&harness, "after a large Name drag");
 }
 
 #[test]
-fn a_column_at_its_floor_passes_the_resize_delta_to_the_next_column() {
+fn resizing_next_to_a_floored_column_shifts_later_columns_without_resizing_them() {
     let mut harness = panel_harness_at([1280.0, 800.0]);
+    let name = harness.root().get_by_label("Name").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(name.max.x, name.center().y),
+        egui::pos2(name.max.x - 500.0, name.center().y),
+    );
     let modified = harness.root().get_by_label("Modified").rect();
     drag_between(
         &mut harness,
@@ -12456,19 +12607,130 @@ fn a_column_at_its_floor_passes_the_resize_delta_to_the_next_column() {
         (modified.width() - 24.0).abs() <= 1.0,
         "Modified must stop at the 24px floor: {modified:?}"
     );
-    let created_before = harness.root().get_by_label("Created").rect().width();
+    let size_before = harness.root().get_by_label("Size").rect().width();
+    let later_before = column_geometry(&harness, &["Created", "Comment", "Folders", "Files"]);
     let size = harness.root().get_by_label("Size").rect();
     drag_between(
         &mut harness,
         egui::pos2(size.max.x, size.center().y),
         egui::pos2(size.max.x + 60.0, size.center().y),
     );
-    let created_after = harness.root().get_by_label("Created").rect().width();
+    let size_after = harness.root().get_by_label("Size").rect().width();
     assert!(
-        created_before - created_after > 40.0,
-        "a floored neighbour must pass the delta to the next column: {created_before} -> {created_after}"
+        (size_after - size_before - 60.0).abs() <= 2.0,
+        "Size must take the full +60: {size_before} -> {size_after}"
+    );
+    let later_after = column_geometry(&harness, &["Created", "Comment", "Folders", "Files"]);
+    assert_shifted_with_unchanged_widths(
+        &later_before[..3],
+        &later_after[..3],
+        60.0,
+        "after widening Size beside a floored column",
+    );
+    assert!(
+        (later_after[3].1 - later_before[3].1 + 60.0).abs() <= 2.0,
+        "the last column absorbs -60: {:?} -> {:?}",
+        later_before[3],
+        later_after[3]
+    );
+    assert!(
+        (harness.root().get_by_label("Modified").rect().width() - 24.0).abs() <= 1.0,
+        "the floored column keeps its width"
     );
     assert_columns_fill_row(&harness, "after passing a floored neighbour");
+}
+
+#[test]
+fn the_last_column_floor_clamps_a_name_resize() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let files_before = harness.root().get_by_label("Files").rect().width();
+    let name_before = harness.root().get_by_label("Name").rect().width();
+    let middle_before = column_geometry(
+        &harness,
+        &["Size", "Modified", "Created", "Comment", "Folders"],
+    );
+    let name = harness.root().get_by_label("Name").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(name.max.x, name.center().y),
+        egui::pos2(name.max.x + 1000.0, name.center().y),
+    );
+    let files_after = harness.root().get_by_label("Files").rect();
+    assert!(
+        (files_after.width() - 24.0).abs() <= 1.0,
+        "the last column must stop at its 24px floor: {files_after:?}"
+    );
+    let delta = files_before - files_after.width();
+    let name_after = harness.root().get_by_label("Name").rect().width();
+    assert!(
+        (name_after - name_before - delta).abs() <= 2.0,
+        "Name grows only by the absorber's spare width: {name_before} -> {name_after}"
+    );
+    let middle_after = column_geometry(
+        &harness,
+        &["Size", "Modified", "Created", "Comment", "Folders"],
+    );
+    assert_shifted_with_unchanged_widths(
+        &middle_before,
+        &middle_after,
+        delta,
+        "after clamping at the last column floor",
+    );
+    assert_columns_fill_row(&harness, "after clamping at the last column floor");
+}
+
+#[test]
+fn double_clicking_a_divider_fits_only_the_hit_column_and_shifts_the_rest() {
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    let mut harness = Harness::builder()
+        .with_size([1280.0, 800.0])
+        .with_step_dt(1.0 / 120.0)
+        .with_max_steps(64)
+        .build_ui_state(|ui, app: &mut App| app.render(ui), app);
+    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none() && !app.panels[0].entries.is_empty()
+    });
+    let original = harness.root().get_by_label("Modified").rect().width();
+    let modified = harness.root().get_by_label("Modified").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(modified.max.x, modified.center().y),
+        egui::pos2(modified.max.x - 300.0, modified.center().y),
+    );
+    let shrunk = harness.root().get_by_label("Modified").rect();
+    assert!(
+        shrunk.width() < original - 2.0,
+        "Modified must shrink before the auto-fit: {shrunk:?}"
+    );
+    let name_before = harness.root().get_by_label("Name").rect().width();
+    let later_before = column_geometry(&harness, &["Created", "Comment", "Folders", "Files"]);
+    double_click_at(&mut harness, egui::pos2(shrunk.max.x, shrunk.center().y));
+    let fitted = harness.root().get_by_label("Modified").rect().width();
+    assert!(
+        (fitted - original).abs() <= 2.0,
+        "auto-fit must restore the longest content: {shrunk:?} -> {fitted}, expected {original}"
+    );
+    let delta = fitted - shrunk.width();
+    assert!(
+        (harness.root().get_by_label("Name").rect().width() - name_before).abs() <= 2.0,
+        "auto-fit must leave Name alone"
+    );
+    let later_after = column_geometry(&harness, &["Created", "Comment", "Folders", "Files"]);
+    assert_shifted_with_unchanged_widths(
+        &later_before[..3],
+        &later_after[..3],
+        delta,
+        "after auto-fitting Modified",
+    );
+    assert!(
+        (later_after[3].1 - later_before[3].1 + delta).abs() <= 2.0,
+        "the last column absorbs the auto-fit delta: {:?} -> {:?}",
+        later_before[3],
+        later_after[3]
+    );
+    assert_columns_fill_row(&harness, "after auto-fitting Modified");
 }
 
 #[test]
