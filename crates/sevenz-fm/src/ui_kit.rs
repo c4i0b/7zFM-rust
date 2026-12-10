@@ -269,6 +269,47 @@ fn detail_font(ui: &egui::Ui, numeric: bool) -> egui::FontId {
     font
 }
 
+fn ellipsized(ui: &egui::Ui, text: &str, font: egui::FontId, max_width: f32) -> String {
+    let width = |value: &str| {
+        egui::WidgetText::from(value.to_owned())
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::FontSelection::FontId(font.clone()),
+            )
+            .size()
+            .x
+    };
+    if width(text) <= max_width {
+        return text.to_owned();
+    }
+    if max_width <= 0.0 {
+        return String::new();
+    }
+    let suffix = "...";
+    let budget = (max_width - width(suffix)).max(0.0);
+    let boundaries: Vec<usize> = text
+        .char_indices()
+        .map(|(index, _)| index)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    let mut low = 0;
+    let mut high = boundaries.len() - 1;
+    while low < high {
+        let mid = (low + high).div_ceil(2);
+        if width(&text[..boundaries[mid]]) <= budget {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    let mut result = String::with_capacity(boundaries[low] + suffix.len());
+    result.push_str(&text[..boundaries[low]]);
+    result.push_str(suffix);
+    result
+}
+
 fn cell_color(ui: &egui::Ui, selected: bool) -> egui::Color32 {
     if selected {
         crate::chrome::decor(crate::theme::current(ui.ctx()), ui.visuals().dark_mode).select_text
@@ -301,14 +342,18 @@ pub fn detail_name_cell(
     image.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Image, true, icon.label().to_owned())
     });
+    let font = detail_font(ui, false);
+    let available =
+        (rect.width() - DETAIL_ICON_PAD - DETAIL_ICON_SIZE - DETAIL_ICON_GAP - 2.0).max(0.0);
+    let painted = ellipsized(ui, label, font.clone(), available);
     ui.painter().with_clip_rect(rect).text(
         egui::pos2(
             rect.min.x + DETAIL_ICON_PAD + DETAIL_ICON_SIZE + DETAIL_ICON_GAP,
             rect.center().y,
         ),
         egui::Align2::LEFT_CENTER,
-        label,
-        detail_font(ui, false),
+        &painted,
+        font,
         cell_color(ui, selected),
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
@@ -357,7 +402,7 @@ pub fn icon_row(ui: &mut egui::Ui, row: IconRow<'_>) -> egui::Response {
     if layout == IconRowLayout::Small {
         font.size = 9.0;
     }
-    let (icon_rect, text_pos, align) = match layout {
+    let (icon_rect, text_pos, align, available) = match layout {
         IconRowLayout::Large | IconRowLayout::Small => {
             let size = if layout == IconRowLayout::Large {
                 32.0
@@ -379,7 +424,12 @@ pub fn icon_row(ui: &mut egui::Ui, row: IconRow<'_>) -> egui::Response {
                 egui::vec2(size, size),
             );
             let text_pos = egui::pos2(rect.center().x, icon_rect.max.y + gap + font.size / 2.0);
-            (icon_rect, text_pos, egui::Align2::CENTER_CENTER)
+            (
+                icon_rect,
+                text_pos,
+                egui::Align2::CENTER_CENTER,
+                rect.width(),
+            )
         }
         IconRowLayout::List => (
             egui::Rect::from_min_size(
@@ -394,6 +444,7 @@ pub fn icon_row(ui: &mut egui::Ui, row: IconRow<'_>) -> egui::Response {
                 rect.center().y,
             ),
             egui::Align2::LEFT_CENTER,
+            (rect.width() - DETAIL_ICON_PAD - DETAIL_ICON_SIZE - DETAIL_ICON_GAP - 2.0).max(0.0),
         ),
     };
     let mut icon_ui = ui.new_child(egui::UiBuilder::new().max_rect(icon_rect));
@@ -402,9 +453,10 @@ pub fn icon_row(ui: &mut egui::Ui, row: IconRow<'_>) -> egui::Response {
     image.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Image, true, kind.label().to_owned())
     });
+    let label = ellipsized(ui, &entry.name, font.clone(), available);
     ui.painter()
         .with_clip_rect(rect)
-        .text(text_pos, align, &entry.name, font, color);
+        .text(text_pos, align, &label, font, color);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, true, selected, entry.name.clone())
     });
@@ -421,11 +473,13 @@ pub fn detail_value_cell(
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(width, DETAIL_ROW_HEIGHT), egui::Sense::hover());
     if !label.is_empty() {
+        let font = detail_font(ui, numeric);
+        let painted = ellipsized(ui, label, font.clone(), (rect.width() - 4.0).max(0.0));
         ui.painter().with_clip_rect(rect).text(
             egui::pos2(rect.max.x - 2.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
-            label,
-            detail_font(ui, numeric),
+            &painted,
+            font,
             cell_color(ui, selected),
         );
     }
@@ -443,11 +497,19 @@ pub fn column_header(
     let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, DETAIL_HEADER_HEIGHT));
     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
     ui.advance_cursor_after_rect(rect);
-    ui.painter().text(
+    let font = detail_font(ui, false);
+    let reserve = if sorted.is_some() { 14.0 } else { 2.0 };
+    let painted = ellipsized(
+        ui,
+        label,
+        font.clone(),
+        (rect.width() - 2.0 - reserve).max(0.0),
+    );
+    ui.painter().with_clip_rect(rect).text(
         egui::pos2(rect.min.x + 2.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        label,
-        detail_font(ui, false),
+        &painted,
+        font,
         ui.visuals().text_color(),
     );
     if let Some(ascending) = sorted {

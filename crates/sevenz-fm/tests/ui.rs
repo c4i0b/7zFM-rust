@@ -13268,3 +13268,169 @@ fn header_and_rows_share_one_column_grid() {
         caption("alpha.txt")
     );
 }
+
+fn painted_texts<'a>(harness: &'a Harness<'static, App>) -> Vec<&'a egui::epaint::TextShape> {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => Some(shape),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn narrow_headers_ellipsize_without_overlapping_the_next_header_or_sort_triangle() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    harness.root().get_by_label("Created").click();
+    harness.run();
+    let created = harness.root().get_by_label("Created").rect();
+    let comment = harness.root().get_by_label("Comment").rect();
+    assert!(
+        created.width() <= 30.0,
+        "the Created column must be narrow at this viewport: {created:?}"
+    );
+    let texts = painted_texts(&harness);
+    let caption = texts
+        .iter()
+        .find(|shape| shape.galley.job.text.ends_with("...") && created.contains(shape.pos))
+        .unwrap_or_else(|| panic!("narrow Created header must paint an ellipsis: {created:?}"));
+    let end = caption.pos.x + caption.galley.rect.width();
+    assert!(
+        end <= created.max.x - 2.0,
+        "the truncated caption must stay inside its header: {caption:?} {created:?}"
+    );
+    let triangle = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Path(path) if created.contains(path.visual_bounding_rect().center()) => {
+                Some(path.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .next()
+        .expect("the sorted Created header must keep its triangle");
+    assert!(
+        end <= triangle.min.x,
+        "the caption must not reach the sort triangle: {caption:?} {triangle:?}"
+    );
+    assert!(
+        comment.min.x >= created.max.x - 0.5,
+        "adjacent headers must not overlap: {created:?} {comment:?}"
+    );
+    harness.root().get_by_label("Created");
+    assert!(
+        texts.iter().any(|shape| shape.galley.job.text == "Name"),
+        "wide headers must keep their full caption"
+    );
+}
+
+#[test]
+fn narrow_detail_cells_ellipsize_and_keep_the_full_accessible_values() {
+    let name = "a-very-long-filename-that-cannot-fit-in-a-narrow-name-cell.txt";
+    let mut app = App::new(None);
+    let path = fake_path(&["root"]);
+    let entry_name = name.to_owned();
+    app.panels[0].path = path.clone();
+    app.fs_lister = Arc::new(move |listed| {
+        Ok(if listed == path {
+            vec![FsEntry {
+                size: Some(9_876_543_210),
+                folders: Some(987_654_321),
+                files: Some(987_654_321),
+                ..fs_entry(&entry_name, false, None, Some(300))
+            }]
+        } else {
+            Vec::new()
+        })
+    });
+    app.panel_count = 1;
+    let mut harness = Harness::builder()
+        .with_size([500.0, 600.0])
+        .with_step_dt(1.0 / 120.0)
+        .with_max_steps(64)
+        .build_ui_state(|ui, app: &mut App| app.render(ui), app);
+    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none() && !app.panels[0].entries.is_empty()
+    });
+    let name_rect = harness.root().get_by_label(name).rect();
+    let size_rect = harness.root().get_by_label("Size").rect();
+    let texts = painted_texts(&harness);
+    let name_text = texts
+        .iter()
+        .find(|shape| {
+            shape.galley.job.text.ends_with("...")
+                && (shape.pos.x - name_rect.min.x - 20.0).abs() <= 0.5
+        })
+        .unwrap_or_else(|| panic!("the narrow name cell must paint an ellipsis: {name_rect:?}"));
+    assert!(
+        name_text.pos.x + name_text.galley.rect.width() <= name_rect.max.x,
+        "the name must stay inside its cell: {name_text:?} {name_rect:?}"
+    );
+    let value_text = texts
+        .iter()
+        .find(|shape| {
+            shape.galley.job.text.ends_with("...")
+                && size_rect.min.x <= shape.pos.x
+                && shape.pos.x < size_rect.max.x
+                && shape.pos.y > size_rect.max.y
+        })
+        .unwrap_or_else(|| panic!("the narrow value cell must paint an ellipsis: {size_rect:?}"));
+    let end = value_text.pos.x + value_text.galley.rect.width();
+    assert!(
+        value_text.pos.x >= size_rect.min.x && end <= size_rect.max.x,
+        "the right-aligned value must stay inside its cell: {value_text:?} {size_rect:?}"
+    );
+    harness.root().get_by_label(name);
+    harness.root().get_by_label("9 876 543 210");
+}
+
+#[test]
+fn narrow_icon_labels_ellipsize_and_keep_the_full_accessible_name() {
+    let name = "long-".repeat(24);
+    for mode in [ViewMode::LargeIcons, ViewMode::SmallIcons, ViewMode::List] {
+        let mut app = App::new(None);
+        let path = fake_path(&["root"]);
+        let entry_name = name.clone();
+        app.panels[0].path = path.clone();
+        app.fs_lister = Arc::new(move |listed| {
+            Ok(if listed == path {
+                vec![fs_entry(&entry_name, false, Some(100), Some(300))]
+            } else {
+                Vec::new()
+            })
+        });
+        app.panels[0].view_mode = mode;
+        app.panel_count = 1;
+        let mut harness = Harness::builder()
+            .with_size([500.0, 600.0])
+            .with_step_dt(1.0 / 120.0)
+            .with_max_steps(64)
+            .build_ui_state(|ui, app: &mut App| app.render(ui), app);
+        harness.run();
+        wait_for(&mut harness, |app| {
+            app.panels[0].list_rx.is_none() && !app.panels[0].entries.is_empty()
+        });
+        let row = harness.root().get_by_label(&name).rect();
+        let texts = painted_texts(&harness);
+        let label = texts
+            .iter()
+            .find(|shape| {
+                shape.galley.job.text.ends_with("...")
+                    && row.min.y <= shape.pos.y
+                    && shape.pos.y <= row.max.y
+            })
+            .unwrap_or_else(|| panic!("{mode:?} must ellipsize its label: {row:?}"));
+        assert!(
+            label.pos.x >= row.min.x - 0.5
+                && label.pos.x + label.galley.rect.width() <= row.max.x + 0.5,
+            "{mode:?} must keep the label inside its cell: {label:?} {row:?}"
+        );
+        harness.root().get_by_label(&name);
+    }
+}

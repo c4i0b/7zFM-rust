@@ -103,10 +103,9 @@ Short index of the delegation queue. Each row links to one file holding the full
 | T78 | Match native column-resize shift semantics | done | P0 | [T78](tasks/T78.md) |
 | T79 | Make divider double-click auto-fit exact | done | P0 | [T79](tasks/T79.md) |
 | T80 | Right-click selects the row and opens its context menu anywhere on it | done | P0 | [T80](tasks/T80.md) |
+| T81 | Truncate narrow cell and header text with ellipsis instead of overlap | open | P0 | [T81](tasks/T81.md) |
 | T40 | Verify the two-asset release remotely (P1, after T39) | done | P1 | [T40](tasks/T40.md) |
-| G1 | Golden capture harness (throwaway) | done | — | [G1](tasks/G1.md) |
-| G2 | Region comparison and divergence report | done | — | [G2](tasks/G2.md) |
-| G3 | Generate tasks from golden divergences | done | — | [G3](tasks/G3.md) |
+| G1–G3 | Golden capture harness, region comparison and divergence report, task generation (throwaway) | done | — | [G1](tasks/G1.md), [G2](tasks/G2.md), [G3](tasks/G3.md) |
 | G4 | cheap shell-parity fixes (menu order, toolbar, status bar) | done | P1 | [G4](tasks/G4.md) |
 | G5 | panel columns parity | done | P1 | [G5](tasks/G5.md) |
 | G6 | dialog field parity (Add, Extract, Options) | done | P1 | [G6](tasks/G6.md) |
