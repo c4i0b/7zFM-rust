@@ -1224,14 +1224,6 @@ impl App {
             .and_then(|entry| entry.modified)
             .map(|secs| format_time(secs, self.view_options.time_display))
             .unwrap_or_default();
-        let status_path = if self.archive.is_some() {
-            self.archive
-                .as_deref()
-                .unwrap_or(Str::NoneArchive.text(locale))
-                .to_owned()
-        } else {
-            self.panels[self.focused_panel].path.clone()
-        };
         let mut status_cells = vec![
             status_count,
             status_selected_size,
@@ -1247,7 +1239,7 @@ impl App {
         if self.native_wayland_notice {
             status_cells.push(Str::WaylandDropNotice.text(locale).to_owned());
         }
-        ui_kit::status_panel(ui, &status_path, &status_cells);
+        ui_kit::status_panel(ui, &status_cells);
         egui::CentralPanel::default().show(ui, |ui| {
             let mut archive_toggle = None;
             let (_, dropped) = ui.dnd_drop_zone::<String, ()>(egui::Frame::default(), |ui| {

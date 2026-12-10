@@ -93,6 +93,31 @@ fn status_bar_has_label(harness: &Harness<'static, App>, label: &str) -> bool {
         .any(|node| node.rect().min.y > 300.0)
 }
 
+fn status_label_rect(harness: &Harness<'static, App>, label: &str) -> egui::Rect {
+    harness
+        .root()
+        .query_all_by_label(label)
+        .map(|node| node.rect())
+        .find(|rect| rect.min.y > 560.0)
+        .unwrap_or_else(|| panic!("missing status-bar label {label}"))
+}
+
+fn path_lives_in_one_address_row(harness: &Harness<'static, App>, path: &str) {
+    let nodes: Vec<_> = harness.root().query_all_by_value(path).collect();
+    assert_eq!(
+        nodes
+            .iter()
+            .filter(|node| node.accesskit_node().role() == Role::TextInput)
+            .count(),
+        1,
+        "the path must occupy one address field, not a second path line"
+    );
+    assert!(
+        nodes.iter().all(|node| node.rect().max.y <= 540.0),
+        "the path must not render in the status bar: {nodes:?}"
+    );
+}
+
 fn blocking_dialogs(release: mpsc::Receiver<()>) -> sevenz_fm::DialogsProvider {
     let release = Mutex::new(release);
     Arc::new(move |_kind| {
@@ -102,12 +127,16 @@ fn blocking_dialogs(release: mpsc::Receiver<()>) -> sevenz_fm::DialogsProvider {
 }
 
 #[test]
-fn renders_archive_path_and_entry_rows() {
+fn renders_archive_entries_without_a_status_bar_path() {
     let mut app = app();
+    assert_eq!(app.archive.as_deref(), Some("sample.7z"));
     let mut harness = harness(&mut app);
     harness.run();
     let root = harness.root();
-    root.get_by_label_contains("sample.7z");
+    assert!(
+        root.query_all_by_label_contains("sample.7z")
+            .all(|node| node.rect().min.y <= 540.0)
+    );
     root.get_by_label_contains("hello.txt");
     root.get_by_label_contains("dir/nested.txt");
     root.get_by_label_contains("23");
@@ -141,7 +170,14 @@ fn bottom_area_has_no_inline_extract_strip_or_drop_zone() {
         count.max.y > 560.0,
         "the four-part status bar must stay on the bottom edge: {count:?}"
     );
-    root.get_by_label_contains("sample.7z");
+    assert!(
+        root.query_all_by_label_contains("sample.7z")
+            .all(|node| node.rect().min.y <= 540.0)
+    );
+    assert!(
+        root.query_all_by_label("0 / 7 object(s) selected")
+            .any(|node| node.rect().min.y > 540.0)
+    );
 }
 
 #[test]
@@ -682,7 +718,7 @@ fn open_dialog_outcome_starts_a_listing() {
                 path: "chosen.7z".to_owned(),
             })
     });
-    harness.root().get_by_label("chosen.7z");
+    assert_eq!(harness.state().archive.as_deref(), Some("chosen.7z"));
     assert_eq!(harness.state().status.as_deref(), Some("listing chosen.7z"));
     assert!(harness.state().entries.is_empty());
     let _ = release.send(());
@@ -914,7 +950,7 @@ fn second_open_archive_while_listing_is_rejected_and_the_first_still_lands() {
     harness
         .root()
         .get_by_label_contains("a listing is already running");
-    harness.root().get_by_label("first.7z");
+    assert_eq!(harness.state().archive.as_deref(), Some("first.7z"));
     assert_eq!(harness.state().status.as_deref(), Some("listing first.7z"));
     let _ = release.send(());
     wait_for(&mut harness, |app| !app.entries.is_empty());
@@ -2132,12 +2168,120 @@ fn status_bar_shows_upstream_selected_total_and_size_date_cells_parity_s_n_selec
 }
 
 #[test]
-fn status_bar_renders_archive_path_selection_count_and_op_status() {
+fn status_bar_places_the_four_upstream_cells_at_fixed_part_boundaries() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("alpha.txt").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label("beta.txt")
+        .click_modifiers(egui::Modifiers::CTRL);
+    harness.run();
+    let count = status_label_rect(&harness, "2 / 5 object(s) selected");
+    let total = status_label_rect(&harness, "150");
+    let focused = status_label_rect(&harness, "50");
+    let date = status_label_rect(&harness, &format_time(300, TimeDisplay::Minute));
+    let left = count.min.x;
+    assert!(
+        (total.min.x - left - 220.0).abs() < 2.0,
+        "part 1: {total:?}"
+    );
+    assert!(
+        (focused.min.x - left - 320.0).abs() < 2.0,
+        "part 2: {focused:?}"
+    );
+    assert!((date.min.x - left - 420.0).abs() < 2.0, "part 3: {date:?}");
+    for rect in [count, total, focused, date] {
+        assert!(rect.min.y > 560.0 && rect.max.y <= 600.0, "{rect:?}");
+        assert!(rect.height() <= 18.0, "status row must be thin: {rect:?}");
+    }
+}
+
+#[test]
+fn status_bar_never_renders_the_focused_path() {
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    let path = fake_path(&["root"]);
+    let root = harness.root();
+    assert!(
+        root.query_all_by_label(&path)
+            .all(|node| node.rect().min.y <= 540.0)
+    );
+    assert!(
+        root.query_all_by_value(&path)
+            .all(|node| node.rect().min.y <= 540.0)
+    );
+}
+
+#[test]
+fn status_bar_has_boundary_dividers_and_no_cell_frames() {
+    let mut app = selected_panel_app();
+    app.status = Some("done".to_owned());
+    let shapes = structural_shapes(&mut app, [900.0, 600.0]);
+    let mut dividers = Vec::new();
+    let mut framed = false;
+    for clipped in &shapes {
+        match &clipped.shape {
+            egui::Shape::LineSegment { points, .. }
+                if (points[0].x - points[1].x).abs() < 0.5
+                    && points[0].y >= 560.0
+                    && points[1].y <= 600.0 =>
+            {
+                dividers.push((points[0].x + points[1].x) / 2.0);
+            }
+            egui::Shape::Rect(shape) if shape.stroke.width > 0.0 && shape.rect.min.y >= 560.0 => {
+                framed = true;
+            }
+            _ => {}
+        }
+    }
+    for boundary in [220.0, 320.0, 420.0] {
+        assert!(
+            dividers.iter().any(|x| (x - boundary).abs() <= 1.0),
+            "missing status divider at {boundary}: {dividers:?}"
+        );
+    }
+    assert!(!framed, "status cells must not be framed");
+}
+
+#[test]
+fn status_diagnostics_stay_visible_inside_the_last_part() {
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    app.status = Some("done".to_owned());
+    app.error = Some("oops".to_owned());
+    app.native_wayland_notice = true;
+    let mut harness = sized_harness([1200.0, 600.0], app);
+    harness.run();
+    let labels = [
+        "done".to_owned(),
+        Str::ErrorPrefix.fmt(Locale::En, &[("{error}", "oops")]),
+        Str::WaylandDropNotice.text(Locale::En).to_owned(),
+    ];
+    let left = status_label_rect(&harness, "0 / 5 object(s) selected")
+        .min
+        .x;
+    for label in &labels {
+        let rect = status_label_rect(&harness, label);
+        assert!(
+            rect.min.x >= left + 420.0 && rect.max.x <= 1200.0,
+            "diagnostic {label} must render inside the last part: {rect:?}"
+        );
+    }
+}
+
+#[test]
+fn status_bar_renders_selection_count_without_an_archive_path() {
     let mut harness = state_harness(app());
     harness.run();
-    let root = harness.root();
-    root.get_by_label("sample.7z");
-    root.get_by_label("0 / 7 object(s) selected");
+    assert_eq!(harness.state().archive.as_deref(), Some("sample.7z"));
+    assert!(harness.root().query_by_label("sample.7z").is_none());
+    harness.root().get_by_label("0 / 7 object(s) selected");
     harness.root().get_by_label("hello.txt").click();
     harness.run();
     harness.root().get_by_label("1 / 7 object(s) selected");
@@ -2363,11 +2507,7 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
     });
     show_dots_on(&mut harness);
     let root = harness.root();
-    assert_eq!(
-        root.query_all_by_label(&fake_path(&["root"])).count(),
-        1,
-        "the focused panel path appears only in the status bar, not an address header"
-    );
+    path_lives_in_one_address_row(&harness, &fake_path(&["root"]));
     root.get_by_label("alpha.txt");
     root.get_by_label("gamma.txt");
     assert_eq!(
@@ -3162,14 +3302,7 @@ fn clicking_a_panel_row_makes_it_the_status_bar_selection_target() {
     harness.run();
     assert_eq!(harness.state().focused_panel, 1);
     harness.root().get_by_label("1 / 1 object(s) selected");
-    assert_eq!(
-        harness
-            .root()
-            .query_all_by_label(&fake_path(&["other"]))
-            .count(),
-        1,
-        "the focused panel path appears only in the status bar, not in a second address line"
-    );
+    path_lives_in_one_address_row(&harness, &fake_path(&["other"]));
 }
 
 #[test]
@@ -3545,7 +3678,7 @@ fn an_encrypted_archive_prompts_and_opens_with_the_right_password() {
 }
 
 #[test]
-fn the_status_bar_shows_the_virtual_path() {
+fn the_virtual_path_appears_in_the_address_row_not_the_status_bar() {
     let mut harness = state_harness(archive_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -3557,16 +3690,9 @@ fn the_status_bar_shows_the_virtual_path() {
         app.panels[0].path
             == sevenz_fm_core::virtual_display(&fake_path(&["root", "arc.7z"]), "dir")
     });
-    assert_eq!(
-        harness
-            .root()
-            .query_all_by_label(&sevenz_fm_core::virtual_display(
-                &fake_path(&["root", "arc.7z"]),
-                "dir"
-            ))
-            .count(),
-        1,
-        "the virtual path appears only in the status bar, not a duplicate address line"
+    path_lives_in_one_address_row(
+        &harness,
+        &sevenz_fm_core::virtual_display(&fake_path(&["root", "arc.7z"]), "dir"),
     );
 }
 
@@ -8606,11 +8732,7 @@ fn address_row_is_one_row_without_a_duplicate_path_line_or_go_button() {
         app
     });
     let path = fake_path(&["root"]);
-    assert_eq!(
-        harness.root().query_all_by_label(&path).count(),
-        1,
-        "the path must appear only in the status bar, not in a second breadcrumb line"
-    );
+    path_lives_in_one_address_row(&harness, &path);
     assert!(
         harness
             .root()
@@ -9376,28 +9498,31 @@ fn status_bar_cells_stay_on_a_single_line_at_small_and_large_viewports() {
         let mut app = default_panel_app();
         app.panel_count = 1;
         let mut harness = listed_panel_harness(size, app);
-        let long = format!("{}/{}", fake_path(&["root"]), "directory".repeat(12));
-        harness.state_mut().panels[0].path = long.clone();
+        harness.root().get_by_label("alpha.txt").click();
         harness.run();
-        let path = harness
+        harness
             .root()
-            .query_all_by_value(&long)
-            .next()
-            .unwrap()
-            .rect();
-        let count = harness
-            .root()
-            .query_all_by_label_contains("object(s) selected")
-            .next()
-            .unwrap()
-            .rect();
-        assert!(
-            (count.min.y - path.min.y).abs() < 2.0,
-            "status cells must reflow onto one line like upstream's fixed status parts at {size:?}: {:?} vs {:?}",
-            path,
-            count
-        );
-        assert!(count.max.x <= size[0]);
+            .get_by_label("beta.txt")
+            .click_modifiers(egui::Modifiers::CTRL);
+        harness.run();
+        let count = status_label_rect(&harness, "2 / 5 object(s) selected");
+        let total = status_label_rect(&harness, "150");
+        let focused = status_label_rect(&harness, "50");
+        let date = status_label_rect(&harness, &format_time(300, TimeDisplay::Minute));
+        for rect in [count, total, focused, date] {
+            assert!(
+                (rect.min.y - count.min.y).abs() < 1.0 && (rect.max.y - count.max.y).abs() < 1.0,
+                "status parts must stay on one line at {size:?}: {rect:?}"
+            );
+            assert!(
+                rect.max.x <= size[0],
+                "status part outside the window: {rect:?}"
+            );
+        }
+        let left = count.min.x;
+        assert!((total.min.x - left - 220.0).abs() < 2.0);
+        assert!((focused.min.x - left - 320.0).abs() < 2.0);
+        assert!((date.min.x - left - 420.0).abs() < 2.0);
     }
 }
 
@@ -10065,53 +10190,37 @@ fn view_theme_and_mode_entries_dispatch_the_selected_pair() {
 }
 
 #[test]
-fn status_strip_spaces_every_cell_evenly_in_every_theme() {
+fn status_strip_keeps_the_upstream_part_boundaries_in_every_theme() {
+    let mut harness = state_harness(app());
+    harness.run();
+    harness.root().get_by_label("hello.txt").click();
+    harness.run();
+    harness
+        .root()
+        .get_by_label("dir/nested.txt")
+        .click_modifiers(egui::Modifiers::CTRL);
+    harness.run();
     for theme in ThemeId::ALL {
-        let mut app = app();
-        app.status = Some("done".to_owned());
-        app.selected.insert("hello.txt".to_owned());
-        let mut harness = state_harness(app);
-        harness.run();
         harness.state_mut().dispatch(Command::SetTheme {
             theme,
             mode: ThemeMode::Light,
         });
         harness.run();
         harness.run();
-        let root = harness.root();
-        let count_rect = root
-            .query_all_by_label_contains("object(s) selected")
-            .next()
-            .expect("the status count must render")
-            .rect();
-        let mut cells: Vec<egui::Rect> = root
-            .children_recursive()
-            .filter(|node| node.accesskit_node().role() == Role::Label)
-            .filter(|node| node.accesskit_node().bounding_box().is_some())
-            .filter(|node| {
-                let rect = node.rect();
-                rect.min.y >= count_rect.min.y - 1.0
-                    && rect.max.y <= count_rect.max.y + 1.0
-                    && rect.width() > 0.0
-            })
-            .filter(|node| node.accesskit_node().value().is_some_and(|v| !v.is_empty()))
-            .map(|node| node.rect())
-            .collect();
-        cells.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
-        assert!(
-            cells.len() >= 3,
-            "{theme:?} must render the four-part status strip"
-        );
-        let gaps: Vec<f32> = cells
-            .windows(2)
-            .map(|pair| pair[1].min.x - pair[0].max.x)
-            .collect();
-        for gap in &gaps[1..] {
+        let count = status_label_rect(&harness, "2 / 7 object(s) selected");
+        let total = status_label_rect(&harness, "30");
+        let focused = status_label_rect(&harness, "7");
+        let date = status_label_rect(&harness, "2026-12-08 10:56");
+        let left = count.min.x;
+        for (rect, boundary) in [
+            (count, 0.0),
+            (total, 220.0),
+            (focused, 320.0),
+            (date, 420.0),
+        ] {
             assert!(
-                (gaps[0] - gap).abs() < 0.75,
-                "{theme:?} status cell gaps differ: {} vs {}",
-                gaps[0],
-                gap
+                (rect.min.x - left - boundary).abs() < 2.0,
+                "{theme:?} status part at {boundary}: {rect:?}"
             );
         }
     }

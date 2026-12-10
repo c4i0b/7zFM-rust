@@ -433,37 +433,46 @@ pub fn column_header(
     response
 }
 
-pub fn status_bar(ui: &mut egui::Ui, path: &str, cells: &[String]) {
-    let rhythm = crate::theme::status_rhythm(ui.ctx());
-    ui.vertical(|ui| {
-        ui.add_space(rhythm.y);
-        ui.horizontal(|ui| {
-            let item_spacing = ui.spacing().item_spacing;
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let gaps = cells.len() as f32 * (2.0 * rhythm.x + 2.0);
-            let path_width = (ui.available_width()
-                - cells.iter().map(|cell| text_width(ui, cell)).sum::<f32>()
-                - gaps
-                - 24.0)
-                .max(40.0);
-            ui.add_sized(
-                [path_width, 18.0],
-                egui::Label::new(egui::WidgetText::from(path).monospace()).truncate(),
+pub fn status_bar(ui: &mut egui::Ui, cells: &[String]) {
+    const BOUNDARIES: [f32; 3] = [220.0, 320.0, 420.0];
+    const ROW_HEIGHT: f32 = 18.0;
+    let left = ui.max_rect().min.x;
+    let widths = [
+        BOUNDARIES[0],
+        BOUNDARIES[1] - BOUNDARIES[0],
+        BOUNDARIES[2] - BOUNDARIES[1],
+        (ui.available_width() - BOUNDARIES[2]).max(0.0),
+    ];
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+        let rects: Vec<egui::Rect> = widths
+            .into_iter()
+            .map(|width| {
+                ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), egui::Sense::hover())
+                    .0
+            })
+            .collect();
+        for (index, rect) in rects.into_iter().enumerate() {
+            let text = cells.get(index).map(String::as_str).unwrap_or("");
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                |ui| {
+                    ui.add(egui::Label::new(text));
+                    if index == 3 {
+                        for diagnostic in cells.iter().skip(4) {
+                            ui.add(egui::Label::new(diagnostic.as_str()));
+                        }
+                    }
+                },
             );
-            let mut cells_rects = Vec::new();
-            for cell in cells {
-                ui.add_space(rhythm.x);
-                ui.separator();
-                ui.add_space(rhythm.x);
-                let response = ui.label(cell);
-                cells_rects.push(response.rect);
-            }
-            for rect in cells_rects {
-                crate::chrome::frame(ui, rect.expand2(egui::vec2(6.0, 2.0)), true);
-            }
-            ui.spacing_mut().item_spacing.x = item_spacing.x;
-        });
-        ui.add_space(rhythm.y);
+        }
+        let y0 = ui.max_rect().min.y;
+        let y1 = ui.max_rect().max.y;
+        for boundary in BOUNDARIES {
+            crate::chrome::column_divider(ui, left + boundary, y0, y1);
+        }
     });
 }
 
@@ -1016,6 +1025,8 @@ pub fn toolbar_panel(
     response.inner
 }
 
-pub fn status_panel(ui: &mut egui::Ui, path: &str, cells: &[String]) {
-    egui::Panel::bottom("statusbar").show(ui, |ui| status_bar(ui, path, cells));
+pub fn status_panel(ui: &mut egui::Ui, cells: &[String]) {
+    egui::Panel::bottom("statusbar")
+        .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
+        .show(ui, |ui| status_bar(ui, cells));
 }
