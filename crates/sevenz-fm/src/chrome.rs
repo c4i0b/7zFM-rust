@@ -1,4 +1,5 @@
 use eframe::egui;
+use sevenz_fm_core::FsEntry;
 
 use crate::theme::{self, ThemeId};
 
@@ -40,14 +41,69 @@ pub struct Decor {
     row_radius: u8,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Folder,
     Archive,
+    Document,
+    Code,
+    Image,
+    Executable,
+    Generic,
     Bookmark,
     Drive,
     History,
     Open,
+}
+
+impl Icon {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Folder => "folder icon",
+            Self::Archive => "archive icon",
+            Self::Document => "document icon",
+            Self::Code => "code icon",
+            Self::Image => "image icon",
+            Self::Executable => "executable icon",
+            Self::Generic => "file icon",
+            Self::Bookmark => "bookmark icon",
+            Self::Drive => "drive icon",
+            Self::History => "history icon",
+            Self::Open => "open icon",
+        }
+    }
+}
+
+pub fn entry_icon(entry: &FsEntry) -> Icon {
+    if entry.is_dir {
+        return Icon::Folder;
+    }
+    let extension = entry
+        .name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .unwrap_or("");
+    if !extension.is_empty() && extension.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Icon::Archive;
+    }
+    match extension.to_ascii_lowercase().as_str() {
+        "7z" | "zip" | "zipx" | "rar" | "tar" | "gz" | "bz2" | "xz" | "tgz" | "tbz2" | "txz"
+        | "iso" | "cab" | "jar" | "lzh" | "arj" | "z" => Icon::Archive,
+        "txt" | "text" | "md" | "markdown" | "log" | "csv" | "tsv" | "rtf" | "doc" | "docx"
+        | "odt" | "pdf" | "xls" | "xlsx" | "ods" | "ppt" | "pptx" | "odp" | "tex" | "epub" => {
+            Icon::Document
+        }
+        "rs" | "c" | "h" | "cc" | "cpp" | "hpp" | "py" | "js" | "jsx" | "ts" | "tsx" | "java"
+        | "go" | "rb" | "sh" | "bash" | "zsh" | "ps1" | "bat" | "cmd" | "toml" | "json"
+        | "yaml" | "yml" | "xml" | "html" | "htm" | "css" | "scss" | "sql" | "lua" | "php"
+        | "swift" | "kt" | "cs" | "vb" => Icon::Code,
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "svg" | "webp" | "ico" | "tif" | "tiff"
+        | "avif" | "psd" => Icon::Image,
+        "exe" | "dll" | "so" | "dylib" | "bin" | "appimage" | "msi" | "com" | "mp3" | "wav"
+        | "flac" | "ogg" | "opus" | "mp4" | "mkv" | "avi" | "webm" | "mov" | "wmv" | "aac"
+        | "m4a" | "m4v" | "flv" => Icon::Executable,
+        _ => Icon::Generic,
+    }
 }
 
 fn rgb(hex: u32) -> egui::Color32 {
@@ -787,6 +843,97 @@ pub fn icon(ui: &egui::Ui, kind: Icon, rect: egui::Rect, color: egui::Color32, o
             );
             painter.rect_filled(zipper, 0.0, egui::Color32::from_black_alpha(70));
         }
+        Icon::Document => {
+            painter.rect_stroke(
+                rect,
+                egui::CornerRadius::same(1),
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            for step in 0..3 {
+                let y = rect.min.y + 4.0 + step as f32 * 3.0;
+                painter.line_segment(
+                    [
+                        egui::pos2(rect.min.x + 2.5, y),
+                        egui::pos2(rect.max.x - 2.5, y),
+                    ],
+                    egui::Stroke::new(1.0, color),
+                );
+            }
+        }
+        Icon::Code => {
+            painter.rect_stroke(
+                rect,
+                egui::CornerRadius::same(1),
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            let stroke = egui::Stroke::new(1.0, color);
+            for (x, direction) in [(rect.min.x + 4.0, 1.0), (rect.max.x - 4.0, -1.0)] {
+                let tip = egui::pos2(x + 2.5 * direction, rect.center().y);
+                painter.line_segment([egui::pos2(x, rect.min.y + 5.0), tip], stroke);
+                painter.line_segment([tip, egui::pos2(x, rect.max.y - 5.0)], stroke);
+            }
+        }
+        Icon::Image => {
+            painter.rect_stroke(
+                rect,
+                egui::CornerRadius::same(1),
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            painter.circle_filled(egui::pos2(rect.max.x - 5.0, rect.min.y + 5.0), 1.5, color);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(rect.min.x + 2.0, rect.max.y - 2.0),
+                    egui::pos2(rect.center().x, rect.min.y + 6.0),
+                    egui::pos2(rect.max.x - 2.0, rect.max.y - 2.0),
+                ],
+                color,
+                egui::Stroke::NONE,
+            ));
+        }
+        Icon::Executable => {
+            painter.rect_stroke(
+                rect,
+                egui::CornerRadius::same(1),
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(rect.center().x - 1.5, rect.center().y - 3.0),
+                    egui::pos2(rect.center().x - 1.5, rect.center().y + 3.0),
+                    egui::pos2(rect.center().x + 3.5, rect.center().y),
+                ],
+                color,
+                egui::Stroke::NONE,
+            ));
+        }
+        Icon::Generic => {
+            painter.rect_stroke(
+                rect,
+                egui::CornerRadius::same(1),
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            let fold = 4.0;
+            let stroke = egui::Stroke::new(1.0, color);
+            painter.line_segment(
+                [
+                    egui::pos2(rect.max.x - fold, rect.min.y),
+                    egui::pos2(rect.max.x - fold, rect.min.y + fold),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    egui::pos2(rect.max.x - fold, rect.min.y + fold),
+                    egui::pos2(rect.max.x, rect.min.y + fold),
+                ],
+                stroke,
+            );
+        }
         Icon::Bookmark => {
             let points = vec![
                 rect.left_top(),
@@ -847,7 +994,7 @@ pub fn icon(ui: &egui::Ui, kind: Icon, rect: egui::Rect, color: egui::Color32, o
     }
 }
 
-pub fn full_row_selection(ui: &egui::Ui, row: egui::Rect, is_dir: bool) {
+pub fn full_row_selection(ui: &egui::Ui, row: egui::Rect) {
     let id = theme::current(ui.ctx());
     let dark = ui.visuals().dark_mode;
     let s = spec(id, dark);
@@ -858,40 +1005,6 @@ pub fn full_row_selection(ui: &egui::Ui, row: egui::Rect, is_dir: bool) {
     );
     let painter = ui.painter();
     painter.rect_filled(fill, egui::CornerRadius::same(d.row_radius), d.select_fill);
-    let icon_rect = egui::Rect::from_min_size(
-        egui::Pos2::new(fill.min.x + 7.0, fill.center().y - 5.0),
-        egui::vec2(13.0, 11.0),
-    );
-    let icon_color = d.select_text;
-    if is_dir {
-        icon(ui, Icon::Folder, icon_rect, icon_color, false);
-    } else {
-        let page = egui::Rect::from_min_max(
-            icon_rect.min,
-            egui::Pos2::new(icon_rect.max.x - 2.0, icon_rect.max.y),
-        );
-        painter.rect_stroke(
-            page,
-            egui::CornerRadius::same(1),
-            egui::Stroke::new(1.0, icon_color),
-            egui::StrokeKind::Inside,
-        );
-        let fold = 3.0;
-        painter.line_segment(
-            [
-                egui::Pos2::new(page.max.x - fold, page.min.y),
-                egui::Pos2::new(page.max.x - fold, page.min.y + fold),
-            ],
-            egui::Stroke::new(1.0, icon_color),
-        );
-        painter.line_segment(
-            [
-                egui::Pos2::new(page.max.x - fold, page.min.y + fold),
-                egui::Pos2::new(page.max.x, page.min.y + fold),
-            ],
-            egui::Stroke::new(1.0, icon_color),
-        );
-    }
     let bar = egui::Rect::from_min_max(fill.min, egui::Pos2::new(fill.min.x + 4.0, fill.max.y));
     painter.rect_filled(bar, 0.0, s.accent);
     if s.flavor == Flavor::Bevel {

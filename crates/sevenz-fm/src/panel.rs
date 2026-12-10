@@ -444,7 +444,7 @@ pub fn show(
                                     }
                                     if details && selected {
                                         let band = ui_kit::detail_band(ui, name_width + fixed_sum);
-                                        crate::chrome::full_row_selection(ui, band, entry.is_dir);
+                                        crate::chrome::full_row_selection(ui, band);
                                     }
                                     let row = ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 0.0;

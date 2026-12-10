@@ -10779,7 +10779,7 @@ fn column_headers_are_flat_left_aligned_and_show_the_sort_indicator() {
     let rounded = harness.output().shapes.iter().any(|clipped| {
         matches!(&clipped.shape, egui::Shape::Rect(shape)
             if shape.corner_radius != egui::CornerRadius::ZERO
-                && shape.rect.intersects(name)
+                && name.contains(shape.rect.center())
                 && shape.rect.height() <= name.height() + 2.0)
     });
     assert!(!rounded, "headers must be flat, not rounded pills");
@@ -10828,8 +10828,8 @@ fn numeric_cells_are_right_aligned_with_tabular_digits() {
     let name_cell = harness.root().get_by_label("alpha.txt").rect();
     let size_cell = harness.root().get_by_label("Size").rect();
     assert!(
-        (name_text.pos.x - name_cell.min.x).abs() < 8.0,
-        "the Name cell must be left aligned"
+        (name_text.pos.x - name_cell.min.x - 20.0).abs() < 0.5,
+        "the Name text must start after the 16px icon plus 2px padding: {name_text:?}"
     );
     assert!(
         (size_text.pos.x + size_text.galley.rect.width() - size_cell.max.x).abs() < 8.0,
@@ -10839,6 +10839,143 @@ fn numeric_cells_are_right_aligned_with_tabular_digits() {
         size_text.galley.job.sections[0].format.font_id.family,
         egui::FontFamily::Monospace
     );
+}
+
+#[test]
+fn detail_rows_paint_a_folder_icon_for_directories() {
+    let harness = panel_harness_at([1280.0, 800.0]);
+    let folder_rects: Vec<egui::Rect> = harness
+        .root()
+        .query_all_by_role_and_label(Role::Image, "folder icon")
+        .map(|node| node.rect())
+        .collect();
+    assert_eq!(
+        folder_rects.len(),
+        2,
+        "both directory rows must paint the folder icon: {folder_rects:?}"
+    );
+    for name in ["sub", "zdir"] {
+        let row = harness.root().get_by_label(name).rect();
+        assert!(
+            folder_rects.iter().any(|icon| icon.min.x >= row.min.x
+                && icon.max.x <= row.min.x + 20.0
+                && icon.min.y >= row.min.y
+                && icon.max.y <= row.max.y),
+            "{name} must carry the folder icon inside its name cell: {row:?}"
+        );
+    }
+    assert!(
+        harness
+            .root()
+            .query_all_by_role_and_label(Role::Image, "document icon")
+            .count()
+            >= 3,
+        "the .txt rows must not be mistaken for folders"
+    );
+}
+
+#[test]
+fn detail_rows_derive_file_icons_from_extensions() {
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    app.panels[0].entries = vec![
+        fs_entry("pictures", true, None, None),
+        fs_entry("notes.txt", false, Some(12), None),
+        fs_entry("main.rs", false, Some(12), None),
+        fs_entry("photo.png", false, Some(12), None),
+        fs_entry("arc.7z", false, Some(12), None),
+        fs_entry("run.exe", false, Some(12), None),
+        fs_entry("data.dat", false, Some(12), None),
+    ];
+    app.panels[0].listed_once = true;
+    let mut harness = state_harness(app);
+    harness.run();
+    for (name, label) in [
+        ("pictures", "folder icon"),
+        ("notes.txt", "document icon"),
+        ("main.rs", "code icon"),
+        ("photo.png", "image icon"),
+        ("arc.7z", "archive icon"),
+        ("run.exe", "executable icon"),
+        ("data.dat", "file icon"),
+    ] {
+        let row = harness.root().get_by_label(name).rect();
+        let icons: Vec<egui::Rect> = harness
+            .root()
+            .query_all_by_role_and_label(Role::Image, label)
+            .map(|node| node.rect())
+            .collect();
+        assert_eq!(
+            icons.len(),
+            1,
+            "{name} must paint exactly one {label}: {icons:?}"
+        );
+        let icon = icons[0];
+        assert!(
+            (icon.width() - 16.0).abs() < 0.5 && (icon.height() - 16.0).abs() < 0.5,
+            "{name}'s icon must be the 16px small-icon metric: {icon:?}"
+        );
+        assert!(
+            icon.min.x >= row.min.x && icon.max.x <= row.min.x + 20.0,
+            "{name}'s icon must lead its name cell: {icon:?} {row:?}"
+        );
+    }
+}
+
+#[test]
+fn clicking_a_row_icon_selects_that_row() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    harness
+        .root()
+        .query_all_by_role_and_label(Role::Image, "folder icon")
+        .nth(1)
+        .expect("the second directory row must expose its icon")
+        .click();
+    harness.run();
+    assert!(
+        harness.state().panels[0]
+            .selection
+            .selected
+            .contains("zdir"),
+        "the icon is part of the row's click target"
+    );
+}
+
+#[test]
+fn detail_icons_leave_the_row_pitch_and_numeric_columns_untouched() {
+    let harness = panel_harness_at([1280.0, 800.0]);
+    let names = ["sub", "zdir", "alpha.txt", "beta.txt", "middle.txt"];
+    let rows: Vec<egui::Rect> = names
+        .iter()
+        .map(|name| harness.root().get_by_label(name).rect())
+        .collect();
+    for pitch in rows.windows(2).map(|pair| pair[1].min.y - pair[0].min.y) {
+        assert!(
+            (15.0..=19.0).contains(&pitch),
+            "icons must not change the 16px row pitch: {pitch}"
+        );
+    }
+    let texts: Vec<&egui::epaint::TextShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if names.contains(&shape.galley.job.text.as_str()) => {
+                Some(shape)
+            }
+            _ => None,
+        })
+        .collect();
+    for (name, row) in names.iter().zip(rows.iter()) {
+        let text = texts
+            .iter()
+            .find(|shape| shape.galley.job.text == *name)
+            .unwrap_or_else(|| panic!("missing {name} text"));
+        assert!(
+            (text.pos.x - row.min.x - 20.0).abs() < 0.5,
+            "{name} must start 20px into the cell after its icon: {text:?}"
+        );
+    }
 }
 
 #[test]

@@ -318,6 +318,9 @@ pub fn dialog_field_row(
 
 pub const DETAIL_ROW_HEIGHT: f32 = 16.0;
 pub const DETAIL_HEADER_HEIGHT: f32 = 16.0;
+pub const DETAIL_ICON_SIZE: f32 = 16.0;
+pub const DETAIL_ICON_PAD: f32 = 2.0;
+pub const DETAIL_ICON_GAP: f32 = 2.0;
 
 fn detail_font(ui: &egui::Ui, numeric: bool) -> egui::FontId {
     let style = ui.ctx().style_of(if ui.visuals().dark_mode {
@@ -349,13 +352,30 @@ pub fn detail_name_cell(
     label: &str,
     width: f32,
     selected: bool,
+    icon: crate::chrome::Icon,
 ) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(width, DETAIL_ROW_HEIGHT),
         egui::Sense::click_and_drag(),
     );
+    let icon_rect = egui::Rect::from_min_size(
+        egui::pos2(
+            rect.min.x + DETAIL_ICON_PAD,
+            rect.center().y - DETAIL_ICON_SIZE / 2.0,
+        ),
+        egui::vec2(DETAIL_ICON_SIZE, DETAIL_ICON_SIZE),
+    );
+    let mut icon_ui = ui.new_child(egui::UiBuilder::new().max_rect(icon_rect));
+    let image = icon_ui.allocate_rect(icon_rect, egui::Sense::hover());
+    crate::chrome::icon(&icon_ui, icon, icon_rect, cell_color(ui, selected), false);
+    image.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Image, true, icon.label().to_owned())
+    });
     ui.painter().with_clip_rect(rect).text(
-        egui::pos2(rect.min.x + 2.0, rect.center().y),
+        egui::pos2(
+            rect.min.x + DETAIL_ICON_PAD + DETAIL_ICON_SIZE + DETAIL_ICON_GAP,
+            rect.center().y,
+        ),
         egui::Align2::LEFT_CENTER,
         label,
         detail_font(ui, false),
@@ -1029,7 +1049,13 @@ pub fn detail_row(ui: &mut egui::Ui, row: DetailRow<'_>) -> egui::Response {
         numeric_columns,
         selected,
     } = row;
-    let response = detail_name_cell(ui, &entry.name, name_width, selected);
+    let response = detail_name_cell(
+        ui,
+        &entry.name,
+        name_width,
+        selected,
+        crate::chrome::entry_icon(entry),
+    );
     for (column, width) in columns.iter().skip(1).zip(widths.iter()) {
         detail_value_cell(
             ui,

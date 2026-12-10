@@ -27,8 +27,8 @@ fn main() -> eframe::Result<()> {
     select_backend();
     let icon = Arc::new(egui::IconData {
         rgba: sevenz_fm::APP_ICON.to_vec(),
-        width: 48,
-        height: 48,
+        width: sevenz_fm::APP_ICON_SIZE[0] as u32,
+        height: sevenz_fm::APP_ICON_SIZE[1] as u32,
     });
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

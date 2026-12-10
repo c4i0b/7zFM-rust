@@ -29,6 +29,7 @@ pub use ui_kit::{
 
 pub const APP_NAME: &str = "7zFM-rust";
 pub const APP_ICON: &[u8] = include_bytes!("assets/fm48.rgba");
+pub const APP_ICON_SIZE: [usize; 2] = [48, 48];
 pub const CJK_FONT: &[u8] = include_bytes!("assets/droid-sans-fallback-cjk-subset.ttf");
 pub const HELP_URL: &str = "https://github.com/c4i0b/7zFM-rust#readme";
 
@@ -53,14 +54,16 @@ pub fn install_cjk_font(ctx: &egui::Context) {
 
 #[cfg(test)]
 mod tests {
-    use super::APP_ICON;
+    use super::{APP_ICON, APP_ICON_SIZE};
 
     #[test]
     fn app_icon_from_upstream_fm_ico_is_48x48_rgba_with_alpha() {
         assert!(!APP_ICON.is_empty());
-        assert_eq!(APP_ICON.len(), 48 * 48 * 4);
+        assert_eq!(APP_ICON_SIZE, [48, 48]);
+        assert_eq!(APP_ICON.len(), APP_ICON_SIZE[0] * APP_ICON_SIZE[1] * 4);
         let (pixels, remainder) = APP_ICON.as_chunks::<4>();
         assert!(remainder.is_empty());
+        assert_eq!(pixels.len(), 48 * 48);
         assert!(
             pixels
                 .iter()
@@ -68,5 +71,11 @@ mod tests {
         );
         assert!(pixels.iter().any(|pixel| pixel[3] == 0));
         assert!(pixels.iter().any(|pixel| pixel[3] == 255));
+        let visible = pixels.iter().filter(|pixel| pixel[3] != 0).count();
+        assert_eq!(visible, 1496, "the FM.ico glyph must stay visible");
+        assert!(
+            pixels.iter().all(|pixel| pixel[3] == 0 || pixel[3] == 255),
+            "the ICO AND mask must map to binary alpha"
+        );
     }
 }

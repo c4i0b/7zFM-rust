@@ -108,3 +108,20 @@ These rows are `intentional-diff`: the difference is understood and cited, so no
 - **Address combo (T64)**: the chevron now opens a `CBS_DROPDOWN`-shaped popup below the address field instead of a side panel, with ancestors and real Linux root locations, matching `CPP/7zip/UI/FileManager/Panel.cpp:502-513` and `PanelFolderChange.cpp:627-821`. Favorites/history and the T59 breadcrumb strip are gone from this popup and keep their own surfaces; no fake Windows Shell paths are invented, `NAV-ADDRESS-DRIVES` stays an intentional difference and no catalog row or count changed.
 - **Address arrow and bad listing entries (T65)**: the combo arrow is fixed down and the popup fills the address row minus 10 px (`CPP/7zip/UI/FileManager/Panel.cpp:502-513,627,634-635`), and the up action uses a filled parent-folder arrow for `VIEW_PARENTFOLDER`/`kParentFolderID` (`:444-450`). Tree and sidebar chevrons keep their legitimate expand/collapse rotation. A broken symlink no longer aborts a real-folder listing; symlinks are shown with their own timestamps and no borrowed target size, matching upstream's icon-per-row listing (`PanelItems.cpp:857-871`). This changes no parity row or count: `M-OPEN-PARENT-FOLDER`/`K-BACK` keep their existing T27 effect pin and `NAV-ADDRESS-ANCESTORS` keeps T64's content pin; only geometry and per-entry robustness were corrected.
 - **Audit follow-up**: `core::fsops::copy_items` still rejects a selected broken symlink (`fs::metadata` follows the target, `fsops.rs:161,239`); that is a per-selection copy error rather than a listing abort and remains a documented limitation, not a T65 change.
+
+## Icon surfaces (T66)
+
+Read from the pinned upstream `d3296e3`; this is an audit plus one per-row icon restoration, not a parity re-wiring, so no catalog row or count changed.
+
+| Surface | Upstream source | Ours | Verdict |
+|---|---|---|---|
+| File-list rows (Details) | shell small-icon list on the list view (`Panel.cpp:424-425`) and an `iImage` per inserted item (`PanelItems.cpp:857-871`) | 16 px vector glyph by entry kind/extension, name text at +20 px, 16 px pitch (`chrome::entry_icon`/`icon`, `ui_kit::detail_name_cell`) | intentional difference (no Windows shell/registry icons here); every row has an icon (T66) |
+| Split-volume names | dedicated shell icon for `.001`-style extensions (`SysIconUtils.cpp:299-305`) | one `Archive` glyph for digit-only extensions | intentional difference, same category |
+| Toolbar buttons | 24x24 `g_ArchiveButtons`/`g_StandardButtons` bitmaps (`App.cpp:185-197`, `resource.rc:170-183`) | upstream BMPs converted to embedded RGBA, pinned at 24x24 (docs/ATTRIBUTION.md) | upstream-derived |
+| Tree / sidebar rows | no tree pane in FileManager 26.06 (`CPP/7zip/UI/FileManager`); nearest binding is `IFolder.h::BindToFolder` | `chrome::icon` folder/bookmark/drive/history/open glyphs | ours, extension (T50/T59), already icon-bearing |
+| Breadcrumb | no breadcrumb; the address is a combo (`Panel.cpp:502-513`) | removed by T64, no breadcrumb surface | no icon to restore |
+| Address row / path-combo entries | combo with a shell folder icon (`Panel.cpp:502-526`, `PanelFolderChange.cpp:627-821`) | folder/drive glyphs in `address_row`/`path_choice` | ours, upstream-shaped layout, already icon-bearing |
+| Dialogs | dialog `.rc` templates carry no per-row icons | none | no gap |
+| Icon / List view rows | the same shell image list as Details (`Panel.cpp:424-425`) | label-only buttons in `show_row` | remaining difference; adding glyphs there would change T23's 80/44 px row metrics, so T66 did not touch it |
+
+The window/taskbar icon is upstream's `IDI_ICON`/`FM.ico` (`resource.rc:164`), converted once to `assets/fm48.rgba` and pinned as 48x48 with 1496 non-transparent pixels; the owner's "project icon" report was the row-icon absence, since this path decoded and applied correctly.

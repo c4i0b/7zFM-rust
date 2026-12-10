@@ -644,7 +644,7 @@ impl App {
                     let selected = self.selected.contains(&row.name);
                     if selected {
                         let band = ui_kit::detail_band(ui, name_width + fixed);
-                        crate::chrome::full_row_selection(ui, band, row.is_dir);
+                        crate::chrome::full_row_selection(ui, band);
                     }
                     let response = ui
                         .horizontal(|ui| {
