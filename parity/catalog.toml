@@ -12127,3 +12127,51 @@ note = "the ancestor dropdown covers the expressible part of the same combo box"
 decision = "docs/gaps.md#t32-navigation-review: drive letters, Computer and Network are Windows Shell concepts with no Linux counterpart; no entries are invented"
 fixture = ""
 ignored = false
+
+[[extensions]]
+id = "EXT-TREE"
+title = "Folder tree pane"
+area = "file-manager/navigation"
+decision = "keep"
+owner_reference = "docs/decisions.md#t11-revisit-tree-pane-extension"
+evidence = "T51 audit report: ref-main-a.png vs ours-main-a.png; upstream 26.06 FileManager has no TreeView.cpp or PanelTree.cpp"
+
+[[extensions]]
+id = "EXT-EXTRACT-STRIP"
+title = "Inline extract strip and drop zone"
+area = "file-manager/extract"
+decision = "remove"
+owner_reference = "docs/tasks.md#t49-simplify-the-bottom-area-remove-the-inline-extract-strip"
+evidence = "T51 audit report: ours-main-a.png vs ref-main-a.png; T49 removed the strip and routed drops to the Extract dialog"
+
+[[extensions]]
+id = "EXT-HIDDEN-FILES"
+title = "View > Show hidden files"
+area = "file-manager/view"
+decision = "keep"
+owner_reference = "docs/gaps.md#t39-navigation-and-directory-expansion-re-verification"
+evidence = "T51 audit report: ours-kittest-menu-view.png; SettingsPage2.rc:8-19 and RegistryUtils.h:19-30 have no hidden-file option upstream"
+
+[[extensions]]
+id = "EXT-DIAGNOSTIC-MESSAGES"
+title = "Tools > Diagnostic messages"
+area = "file-manager/tools"
+decision = "keep"
+owner_reference = "docs/features.md#options-and-diagnostic-messages"
+evidence = "T51 audit report: ours-kittest-menu-tools.png vs ref-menu-tools2-a.png; upstream opens the messages list from PanelDrag.cpp:1786-1790"
+
+[[extensions]]
+id = "EXT-FORMAT-INFO"
+title = "Tools > Show information about supported formats"
+area = "file-manager/tools"
+decision = "keep"
+owner_reference = "docs/gaps.md#t26-decisions-for-the-engine-call-sites"
+evidence = "T51 audit report: ours-kittest-menu-tools.png vs ref-menu-tools2-a.png; caption from 7zz 26.06 Main.cpp:142, no FileManager menu item"
+
+[[extensions]]
+id = "EXT-LANGUAGE-MENU"
+title = "Tools > Language"
+area = "file-manager/tools"
+decision = "keep"
+owner_reference = "docs/features.md#language-switch"
+evidence = "T51 audit report: ours-kittest-menu-tools.png vs ref-menu-tools2-a.png; upstream LangPage.rc:8-12 is an Options page, not a Tools menu"

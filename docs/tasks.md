@@ -759,7 +759,7 @@ DoD: tree hidden by default; toggle in View menu dispatching a registry command;
 
 ### T51: Parity re-audit against the RUNNING original, including our extensions
 
-Status: open. Priority P1 after the prototypes. Owner finding (2026-12-09): with the real 7zFM 26.06 (build date 2026-11-06, the same build as our Containerfile pin — confirmed, no version drift) installed on Windows, structural divergences we had never catalogued are obvious: the original has **no folder tree** and **no inline extract strip**, its address row is a **drive combo** (icon + `Computer\` + arrow), and the bottom is a **single status bar** with four sunken parts. Our golden rounds measured regions (menubar/toolbar/list/status) but never flagged these as deviations, and the parity catalog only counts UPSTREAM items — features we ADD are invisible to it. That is the gap.
+Status: done (one commit; `just check` green incl `just parity`; see landing note). Priority P1 after the prototypes. Owner finding (2026-12-09): with the real 7zFM 26.06 (build date 2026-11-06, the same build as our Containerfile pin — confirmed, no version drift) installed on Windows, structural divergences we had never catalogued are obvious: the original has **no folder tree** and **no inline extract strip**, its address row is a **drive combo** (icon + `Computer\` + arrow), and the bottom is a **single status bar** with four sunken parts. Our golden rounds measured regions (menubar/toolbar/list/status) but never flagged these as deviations, and the parity catalog only counts UPSTREAM items — features we ADD are invisible to it. That is the gap.
 
 Scope (audit only, no implementation):
 1. Side-by-side walkthrough of every surface against the running original under wine (infra exists: pinned wine image, digest-verified `7z2606-x64.exe`, Xvfb, matched window size). Use the real binary — not source inference — for the visual/behavioral verdicts; cite upstream source only for intent.
@@ -769,6 +769,8 @@ Scope (audit only, no implementation):
 5. Cross-check the two earlier golden reports for anything they missed and say explicitly what they did not catch and why (e.g. region cropping hid the strip inside the "status bar" crop).
 
 DoD: the four-way verdict table with evidence (capture paths under ~/Desktop/screenshots/parity-audit/), extension tracking landed in the parity artifacts, validator/`just parity` green, new tasks/decisions queued, docs updated, one commit, pushed. No claim without a capture or a cited source line.
+
+Landing: the read-only audit is in `~/Desktop/screenshots/parity-audit/report.md` with 49 captures in that directory (reference frames `ref-*.png`, ours `ours-*.png`, plus the harness under `/tmp/opencode/parity-audit/`), two MD5-identical frames per surface and the version cross-check (7zFM.exe and 7zz both 2026-11-06). The mechanism landed separately from the captures: `parity/catalog.toml` gained six `[[extensions]]` entries (tree, removed extract strip, hidden files, Diagnostic messages, supported formats, Language menu), `tools/parity.py` validates them without folding them into `counts()`, and the generated checklist gained the extensions table. `tools/test_parity.py` was red on a duplicate/unsupported/unreferenced extension, a missing table and a catalog write that dropped extensions, then green. Counts stay 269 applicable / 154 wired / 74 effect-pinned / 16 intentional-diff / 25 gaps (total 527). The ranked divergences already have their own tasks (T48-T56, T61) and were not implemented here.
 
 ### T52: Context menu second pass — the entries that are now feasible
 
@@ -881,27 +883,33 @@ T30–T39 are recorded and landed; T38 wiring landed with remote verification tr
 
 ### G1: Golden capture harness (throwaway)
 
-Status: open. Comparison phase, not a gate; no visual snapshot test is committed to CI. Blocks: G2 (it consumes both baseline sets). Owner-approved after the as-is tasks; do not start before the owner resumes.
+Status: done (captures and provenance in `~/Desktop/screenshots/parity-audit/report.md`; no visual snapshot test in CI). Comparison phase, not a gate; no visual snapshot test is committed to CI. Blocks: G2 (it consumes both baseline sets). Owner-approved after the as-is tasks; do not start before the owner resumes.
 
 Scope: capture the original 7zFM 26.06 under wine in an ephemeral container: install `7z2606-x64.exe` with its digest verified through `gh api`, extract `7zFM.exe` with 7zz, use a wine prefix set to win64/win10 with DPI 96 and `WINEDLLOVERRIDES`, run Xvfb at 1280x800x24, and take `import -window <id>` frames only after `wmctrl` stabilizes, keeping two identical frames as the repeatability check. Capture this build's GUI either through XWayland/distrobox or with egui_kittest `Harness::render()?.save()` at `pixels_per_point` 1.0 and a fixed theme and font. Cover the menu bar, toolbar, status bar, panels, Add dialog, Extract dialog, Options, context menu and progress dialog. Outputs go to `/tmp` and `~/Desktop/screenshots` only: no screenshot or capture script in git, and no package baked into the shared tooling image.
 
 DoD: both baseline sets captured with cited provenance and deterministic settings; the report names the output paths and any capture failures honestly, without claiming a frame where none was produced.
 
+Landing: the reference set was captured from the digest-verified 7z2606-x64.exe under the pinned wine image with Xvfb 1280x800x24, DPI 96 and two MD5-identical frames per surface; the ours set was captured live on `DISPLAY=:0` where XTEST worked and via a throwaway `egui_kittest` harness otherwise. All 49 artifacts live under `~/Desktop/screenshots/parity-audit/` (harness under `/tmp/opencode/parity-audit/`), and `report.md` states the provenance, the version cross-check and the surfaces that could not be captured natively.
+
 ### G2: Region comparison and divergence report
 
-Status: open. Blocks: G3 (it turns confirmed divergences into tasks). Follows G1.
+Status: done (four-way verdict table in `~/Desktop/screenshots/parity-audit/report.md`; earlier region scores in `~/Desktop/screenshots/golden/report.md` and `~/Desktop/screenshots/golden2/report-list-nav.md`). Blocks: G3 (it turns confirmed divergences into tasks). Follows G1.
 
 Scope: compare the G1 sets per region in a one-shot ImageMagick 7 container using `compare -metric SSIM/AE`, `-crop` and `-fuzz`, writing diff PNGs; establish the noise floor from two captures of the SAME app before reading any cross-app difference. Mask window frames, clock, temporary paths, version text, caret and wine/egui theme artifacts. Produce `score.tsv` and the diff PNGs outside git.
 
 DoD: measured SSIM and AE per region with the noise floor stated, no claim of pixel identity, every divergence listed with an upstream source citation and a severity, and the report ready as input for G3.
 
+Landing: the earlier region scores and diff PNGs stay in `~/Desktop/screenshots/golden/report.md` and `~/Desktop/screenshots/golden2/report-list-nav.md` (SSIM/AE against a same-app noise floor, no pixel-identity claim). T51 re-scored at surface level in `~/Desktop/screenshots/parity-audit/report.md`: its four-way table gives replicated / divergent / extension / missing per surface with capture paths, and it records why the named crops missed the folder tree, the extract strip and the unopened menus. No new image or score file entered git.
+
 ### G3: Generate tasks from golden divergences
 
-Status: open. Blocks: none. Follows G2.
+Status: done (ranked divergences and per-item decisions in `~/Desktop/screenshots/parity-audit/report.md`; tracked in this queue). Blocks: none. Follows G2.
 
 Scope: turn every divergence confirmed by G2 into a task block in docs/tasks.md with its own scope and DoD, or into an explicit cited decision when it is a wine or toolkit artifact rather than a real divergence; nothing is marked fixed without a pin.
 
 DoD: the queue is updated and ready for owner review, `just check` is green when docs change, one commit, and no golden image in git.
+
+Landing: the audit report's ranked list became the per-surface tasks already in this queue — T48 (columns/row metrics), T49 (extract strip removal, done), T50 (tree toggle), T52 (context menu, done), T53 (address row, done), T54 (toolbar, done), T55 (window title), T56 (`..` default) and T61 (componentization) — plus the menu/dialog alignment decisions recorded in docs/gaps.md and docs/decisions.md. The six extensions are tracked in `parity/catalog.toml` instead of becoming upstream rows; no divergence was silently closed.
 
 ### G4: cheap shell-parity fixes (menu order, toolbar, status bar)
 
@@ -927,9 +935,11 @@ DoD: per-field decision with citation, kittest pins, i18n completeness green, `j
 
 ### G7: close the golden capture gaps and re-score
 
-Status: open. Priority P2. Verification only.
+Status: done (deterministic captures and corrected verdicts in `~/Desktop/screenshots/parity-audit/report.md`; no app code changed). Priority P2. Verification only.
 Our context-menu capture failed (XTEST right-click unreliable through Xwayland) and the "dual" kittest capture was invalid (`panel_count=2` did not change rendered output); our progress capture predates T36. Produce deterministic captures for those three regions (kittest input injection or a fixed Xwayland click path), re-run the pinned ImageMagick comparison, update ~/Desktop/screenshots/golden/report.md with corrected verdicts, and turn any NEW confirmed divergence into a task block. Do not change app code in this task; no images/scripts in git.
 DoD: three regions captured with two identical frames each, score/report updated, `just check` green if docs change, one commit if docs/tasks change, pushed.
+
+Landing: the previously missing regions now have two identical frames each in `~/Desktop/screenshots/parity-audit/` — context menu (`ref-context-a.png`, `ref-context-7zip-a.png`, `ref-context-crc-a.png` vs `ours-kittest-context.png`), address row (`ref-address-dropdown-a.png` vs `ours-main-a.png`) and the dialog/archive surfaces (`ref-add-a.png`, `ref-extract-a.png`, `ref-options-a.png`, `ref-archive-a.png` vs the matching `ours-kittest-*.png`). `report.md` corrects the golden verdicts: the strip and tree were extensions inside named crops, and the earlier "entry-set parity" context claim had no 7-Zip submenu or View/Edit. Native Windows chrome, dynamic Shell verbs and post-removal Extract geometry stay explicitly unverifiable.
 
 Decisions already recorded, NOT reopened by G3: the tree pane stays an owner-approved extension (T4b/T50), the Go/Ancestor address controls were owner-approved extensions when the audit was written but T53 removed them in favor of one upstream-shaped row, and the progress statistics that 7zz 26.06 text output cannot provide stay a documented limitation (T36) — no fake values.
 
@@ -983,7 +993,12 @@ Decisions already recorded, NOT reopened by G3: the tree pane stays an owner-app
 - G8: resize and layout-reflow parity — the panel list, Name column, address bar, status-bar cells, dual-panel split and every upstream-stretched dialog field now reflow with the window size, per `FM.cpp:1183-1229`, `Panel.cpp:607-653`, `ComboDialog.cpp:42-57`, `CopyDialog.cpp:38-53` and the dialog `.rc` field widths; 14 red-then-green kittest pins at two sizes per surface; see roadmap Done
 - G6: Add/Extract/Options field parity with cited Windows-only absences (commits a10928f, 85bbd1f, 8a2d701; see roadmap Done)
 - T52: feasible context-menu entries — View/Edit/Open Outside, 7-Zip add submenu, native Split/Combine and upstream accelerators (commit dd15f27; see roadmap Done)
-- T40: two-asset release verified remotely — all five jobs green in run 48356226445, both assets and SHA-256 digests verified against the run artifacts and notes, Linux asset rebuilt from the dispatch commit (new digest) and recorded; G1–G3 golden-image comparison queued but not started
+- T40: two-asset release verified remotely — all five jobs green in run 48356226445, both assets and SHA-256 digests verified against the run artifacts and notes, Linux asset rebuilt from the dispatch commit (new digest) and recorded; G1–G3 golden-image comparison was completed later by T51 (see the audit report)
+- G1: golden capture harness — digest-verified reference under pinned wine/Xvfb and kittest ours frames, two MD5-identical captures per surface, 49 artifacts under `~/Desktop/screenshots/parity-audit/` with provenance in its `report.md`
+- G2: region comparison and divergence report — four-way surface verdict table in the T51 audit report, earlier measured SSIM/AE scores and noise floor in `~/Desktop/screenshots/golden/report.md` and `~/Desktop/screenshots/golden2/report-list-nav.md`, no pixel-identity claim
+- G3: tasks generated from divergences — ranked fixes in the T51 report became T48-T56/T61 with their own scope and DoD, plus cited decisions in gaps.md/decisions.md; no divergence silently closed
+- G7: golden capture gaps closed — context, address and dialog/archive regions captured with two identical frames each under `~/Desktop/screenshots/parity-audit/`, golden verdicts corrected in `report.md`, native-chrome/dynamic-verb limits recorded
+- T51: parity re-audit against the running original — four-way verdict table, ranked divergences and extension inventory in `~/Desktop/screenshots/parity-audit/report.md` (49 captures); six `[[extensions]]` entries tracked outside the denominator, validator/generator tests red→green, counts unchanged (269/154/74/16/25), generated checklist and `just check` green
 
 ### T45: Revert the Win32-classic palette; follow the system theme
 

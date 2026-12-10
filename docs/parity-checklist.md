@@ -538,6 +538,19 @@ Counts: applicable=269; catalogued=0; wired=154; effect-pinned=74; intentional-d
 | `NAV-NESTED-ARCHIVE` | file-manager | behavior | nested archives open inside the mounted parent |  | effect-pinned | P1 | CPP/7zip/UI/FileManager/PanelFolderChange.cpp:999 | CPP/7zip/UI/FileManager/PanelFolderChange.cpp:999; test: nested_archives_mount_through_extraction_with_real_7zz_parity_nav_nested_archive; PanelFolderChange.cpp:999-1014 (CloseOneLevel restores the parent archive and its flat mode); kittest: a_nested_archive_opens_in_the_panel_and_backspace_returns_to_its_parent_archive; core 7zz 26.06 effect: nested_archives_mount_through_extraction_with_real_7zz_parity_nav_nested_archive |
 | `NAV-ADDRESS-DRIVES` | file-manager | behavior | Windows drive, Computer and Network address-bar entries |  | intentional-diff | P2 | CPP/7zip/UI/FileManager/PanelFolderChange.cpp:775 | CPP/7zip/UI/FileManager/PanelFolderChange.cpp:775; PanelFolderChange.cpp:767-796 adds Documents, Computer, drive letters and Network to the combo dropdown; Linux has a single root and a mount tree, not drive letters or the Windows Shell namespace; decision: docs/gaps.md#t32-navigation-review: drive letters, Computer and Network are Windows Shell concepts with no Linux counterpart; no entries are invented |
 
+## Extensions (ours, excluded from upstream coverage)
+
+Features this build adds that upstream 26.06 does not have. They are outside upstream coverage by definition and excluded from the applicable denominator and every percentage in docs/parity.md.
+
+| ID | Title | Decision | Owner reference |
+|---|---|---|---|
+| `EXT-TREE` | Folder tree pane | keep | docs/decisions.md#t11-revisit-tree-pane-extension |
+| `EXT-EXTRACT-STRIP` | Inline extract strip and drop zone | remove | docs/tasks.md#t49-simplify-the-bottom-area-remove-the-inline-extract-strip |
+| `EXT-HIDDEN-FILES` | View > Show hidden files | keep | docs/gaps.md#t39-navigation-and-directory-expansion-re-verification |
+| `EXT-DIAGNOSTIC-MESSAGES` | Tools > Diagnostic messages | keep | docs/features.md#options-and-diagnostic-messages |
+| `EXT-FORMAT-INFO` | Tools > Show information about supported formats | keep | docs/gaps.md#t26-decisions-for-the-engine-call-sites |
+| `EXT-LANGUAGE-MENU` | Tools > Language | keep | docs/features.md#language-switch |
+
 ## Extraction limits
 
 Static resources are extracted with regular expressions, not a C++ AST parser. Menus built at runtime (`MyLoadMenu.cpp::CFileMenu::Load`, favorites, the time and version-control popups) and Shell/7-Zip context-menu verbs (`PanelMenu.cpp::CreateFileMenu`) are represented by explicit dynamic rows; their full contents depend on the Windows shell and are not statically enumerable. `en.ttt` is absent from ip7z/7zip 26.06, so no string-table translations were extracted from it. A row is evidence of existence, never of replication; status and citations carry that claim.

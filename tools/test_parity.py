@@ -35,7 +35,82 @@ note = ""
 decision = ""
 fixture = ""
 ignored = false
+
+[[extensions]]
+id = "EXT-TREE"
+title = "Folder tree pane"
+area = "file-manager/navigation"
+decision = "keep"
+owner_reference = "docs/decisions.md#t11-revisit-tree-pane-extension"
+evidence = "docs/parity.md#extensions"
 """
+
+
+class ExtensionTest(unittest.TestCase):
+    def setUp(self):
+        self.catalog = parity.parse_catalog(CATALOG)
+        self.checklist = parity.render(self.catalog)
+        self.tests = parity.parse_test_list(
+            "open_effect_parity_m_open: test\nother_test: test\n")
+        self.commands = {"OpenArchive", "ToggleSelection"}
+
+    def validated(self, catalog, checklist=None):
+        return parity.validate(catalog, checklist or parity.render(catalog),
+                               self.tests, self.commands,
+                               Path(tempfile.gettempdir()))
+
+    def extension(self, **changes):
+        ext = dict(self.catalog["extensions"][0])
+        ext.update(changes)
+        return {**self.catalog, "extensions": [ext]}
+
+    def test_extensions_are_excluded_from_counts_and_tags(self):
+        without = {**self.catalog, "extensions": []}
+        self.assertEqual(parity.counts(without), parity.counts(self.catalog))
+        self.assertEqual(parity.counts_line(without),
+                         parity.counts_line(self.catalog))
+        self.assertEqual(parity.check_tags(["open_effect_parity_m_open"],
+                                           without), [])
+        errors = parity.check_tags(["open_effect_parity_ext_tree"], self.catalog)
+        self.assertTrue(any("not in the catalog" in e for e in errors), errors)
+
+    def test_extensions_table_is_generated_and_validated(self):
+        self.assertIn("## Extensions (ours, excluded from upstream coverage)",
+                      self.checklist)
+        for expected in ("EXT-TREE", "Folder tree pane", "keep",
+                         "docs/decisions.md#t11-revisit-tree-pane-extension"):
+            self.assertIn(expected, self.checklist)
+        self.assertEqual(self.validated(self.catalog), [])
+        stale = self.checklist.replace("| `EXT-TREE` |", "| `EXT-OTHER` |")
+        errors = parity.validate(self.catalog, stale, self.tests, self.commands,
+                                 Path(tempfile.gettempdir()))
+        self.assertTrue(any("stale" in e for e in errors), errors)
+
+    def test_all_extension_decisions_are_accepted(self):
+        for decision in ("keep", "remove", "defer"):
+            self.assertEqual(self.validated(self.extension(decision=decision)), [],
+                             decision)
+
+    def test_duplicate_extension_id_is_rejected(self):
+        ext = self.catalog["extensions"][0]
+        errors = self.validated({**self.catalog, "extensions": [ext, dict(ext)]})
+        self.assertTrue(any("duplicate extension" in e for e in errors), errors)
+
+    def test_unsupported_extension_decision_is_rejected(self):
+        errors = self.validated(self.extension(decision="ship"))
+        self.assertTrue(any("decision" in e for e in errors), errors)
+
+    def test_extension_without_evidence_or_owner_reference_is_rejected(self):
+        for field in ("evidence", "owner_reference"):
+            errors = self.validated(self.extension(**{field: ""}))
+            self.assertTrue(any(field in e for e in errors), errors)
+
+    def test_write_catalog_preserves_extensions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "catalog.toml"
+            parity.write_catalog(self.catalog, path)
+            reparsed = parity.parse_catalog(path.read_text())
+            self.assertEqual(reparsed["extensions"], self.catalog["extensions"])
 
 
 class ParityTest(unittest.TestCase):

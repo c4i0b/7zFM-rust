@@ -32,6 +32,12 @@ ROW_FIELDS = {
     "test": "", "command": "", "note": "", "decision": "",
     "fixture": "", "ignored": False,
 }
+EXTENSION_FIELDS = {
+    "id": "", "title": "", "area": "", "decision": "keep",
+    "owner_reference": "", "evidence": "",
+}
+EXTENSION_DECISIONS = {"keep", "remove", "defer"}
+EXTENSIONS_HEADING = "## Extensions (ours, excluded from upstream coverage)"
 COUNTS_RE = re.compile(r"^<!-- parity-counts: (.*) -->$", re.MULTILINE)
 TEST_LINE = re.compile(r"^(.*): (test|ignored|benchmark)$")
 
@@ -45,7 +51,13 @@ def parse_catalog(text):
         row["history"] = list(row["history"] or [row["status"]])
         row["evidence"] = list(row["evidence"])
         rows.append(row)
-    return {"meta": dict(data.get("meta", {})), "rows": rows}
+    extensions = []
+    for raw in data.get("extensions", []):
+        extension = dict(EXTENSION_FIELDS)
+        extension.update(raw)
+        extensions.append(extension)
+    return {"meta": dict(data.get("meta", {})), "rows": rows,
+            "extensions": extensions}
 
 
 def tag(row_id):
@@ -119,6 +131,22 @@ def render(catalog):
             f"{cell(item)} | {cell(ref)} | {cell(row['status'])} | "
             f"{cell(row['priority'])} | {cell(row['source'])} | "
             f"{cell('; '.join(evidence))} |"
+        )
+    lines.extend([
+        "",
+        EXTENSIONS_HEADING,
+        "",
+        "Features this build adds that upstream 26.06 does not have. They are "
+        "outside upstream coverage by definition and excluded from the "
+        "applicable denominator and every percentage in docs/parity.md.",
+        "",
+        "| ID | Title | Decision | Owner reference |",
+        "|---|---|---|---|",
+    ])
+    for ext in catalog.get("extensions", []):
+        lines.append(
+            f"| `{cell(ext['id'])}` | {cell(ext['title'])} | "
+            f"{cell(ext['decision'])} | {cell(ext['owner_reference'])} |"
         )
     lines.extend([
         "",
@@ -224,6 +252,20 @@ def validate(catalog, checklist, tests, commands, root):
                 errors.append(f"{ident}: test {row['test']} is ignored")
             if tag(ident) not in row["test"]:
                 errors.append(f"{ident}: cited test does not carry tag {tag(ident)}")
+    seen_extensions = set()
+    for ext in catalog.get("extensions", []):
+        ident = ext["id"]
+        label = f"extension {ident or '(missing id)'}"
+        if not ident:
+            errors.append("extension id is required")
+        elif ident in seen_extensions:
+            errors.append(f"duplicate extension id {ident}")
+        seen_extensions.add(ident)
+        if ext["decision"] not in EXTENSION_DECISIONS:
+            errors.append(f"{label}: unsupported decision {ext['decision']}")
+        for field in ("evidence", "owner_reference"):
+            if not ext[field].strip():
+                errors.append(f"{label}: {field} is required")
     errors.extend(check_tags(list(tests), catalog))
     if render(catalog) != checklist:
         errors.append("stale generated checklist: regenerate with just parity")
@@ -252,6 +294,10 @@ def write_catalog(catalog, path):
         lines.extend(["", "[[rows]]"])
         for key in ROW_FIELDS:
             lines.append(f"{key} = {toml_value(row[key])}")
+    for ext in catalog.get("extensions", []):
+        lines.extend(["", "[[extensions]]"])
+        for key in EXTENSION_FIELDS:
+            lines.append(f"{key} = {toml_value(ext[key])}")
     path.write_text("\n".join(lines) + "\n")
 
 
@@ -634,8 +680,12 @@ def main():
                                          stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT,
                                          check=True).stdout)
+        out = Path(args.out)
+        extensions = (parse_catalog(out.read_text())["extensions"]
+                      if out.exists() else [])
         catalog = extract_catalog(upstream, help_text, commit, args.tag)
-        write_catalog(catalog, Path(args.out))
+        catalog["extensions"] = extensions
+        write_catalog(catalog, out)
         print(f"extracted {len(catalog['rows'])} rows to {args.out}")
         return
     catalog = parse_catalog(CATALOG.read_text())
