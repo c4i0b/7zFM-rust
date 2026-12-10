@@ -31,6 +31,7 @@ pub struct PanelView<'a> {
     pub bookmarks: &'a [Option<String>],
     pub favorites: &'a [String],
     pub history: &'a [String],
+    pub roots: &'a [String],
 }
 
 pub enum PanelListing {
@@ -281,8 +282,7 @@ pub fn show(
                         dropdown_label: Str::PathDropdown.text(locale),
                         hint: Str::PathHint.text(locale),
                         ancestors: ancestor_paths(&panel.path),
-                        favorites: view.favorites,
-                        history: view.history,
+                        roots: view.roots,
                     },
                     pending.as_deref(),
                     locale,

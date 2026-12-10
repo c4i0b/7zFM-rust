@@ -6,6 +6,50 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub(crate) fn real_root_locations() -> Vec<String> {
+    fn add(roots: &mut Vec<String>, path: PathBuf) {
+        if !path.is_dir() {
+            return;
+        }
+        let value = path.to_string_lossy().into_owned();
+        if !roots.contains(&value) {
+            roots.push(value);
+        }
+    }
+
+    let mut roots = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        add(&mut roots, PathBuf::from(home));
+    }
+    #[cfg(not(windows))]
+    add(&mut roots, PathBuf::from("/"));
+    #[cfg(windows)]
+    for letter in 'A'..='Z' {
+        add(&mut roots, PathBuf::from(format!("{letter}:\\")));
+    }
+    if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
+        for line in mounts.lines() {
+            let mut fields = line.split_whitespace();
+            let (Some(point), Some(kind)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            let point = point
+                .replace("\\040", " ")
+                .replace("\\011", "\t")
+                .replace("\\012", "\n")
+                .replace("\\134", "\\");
+            let user_visible = point.starts_with("/mnt/")
+                || point.starts_with("/media/")
+                || point.starts_with("/net/")
+                || matches!(kind, "cifs" | "smbfs" | "nfs" | "nfs4");
+            if user_visible {
+                add(&mut roots, PathBuf::from(point));
+            }
+        }
+    }
+    roots
+}
+
 pub(crate) fn real_clock() -> ClockProvider {
     Arc::new(|| {
         SystemTime::now()

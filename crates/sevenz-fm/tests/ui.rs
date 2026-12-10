@@ -8776,7 +8776,7 @@ fn address_row_is_one_row_without_a_duplicate_path_line_or_go_button() {
 }
 
 #[test]
-fn address_dropdown_lists_ancestors_history_and_favorites() {
+fn address_dropdown_lists_ancestors_and_root_locations_below_the_field() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -8785,17 +8785,94 @@ fn address_dropdown_lists_ancestors_history_and_favorites() {
     wait_for(&mut harness, |app| {
         app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
-    harness.state_mut().folder_history = vec![fake_path(&["other"])];
+    harness.state_mut().folder_history = vec![fake_path(&["root", "sub", "x"])];
     harness.state_mut().favorites = vec![fake_path(&["root", "other"])];
+    harness.state_mut().root_locations = vec!["/".to_owned(), fake_path(&["other"])];
     harness.run();
     harness
         .root()
         .get_by_label(Str::PathDropdown.text(Locale::En))
         .click();
     harness.run();
-    harness.root().get_by_label("/fake");
-    harness.root().get_by_label(&fake_path(&["other"]));
-    harness.root().get_by_label(&fake_path(&["root", "other"]));
+    let path = fake_path(&["root", "sub"]);
+    let input = harness
+        .root()
+        .get_all_by_value(&path)
+        .find(|node| node.accesskit_node().role() == Role::TextInput)
+        .unwrap()
+        .rect();
+    let filesystem_root = harness.root().get_by_label("/").rect();
+    let ancestor = harness.root().get_by_label("/fake").rect();
+    let deep = harness.root().get_by_label(&path).rect();
+    let location = harness.root().get_by_label(&fake_path(&["other"])).rect();
+    assert!(
+        filesystem_root.min.y >= input.max.y - 1.0
+            && filesystem_root.min.y <= input.max.y + 24.0
+            && location.min.y >= input.max.y - 1.0,
+        "the combo must open just below the address field, not beside it: {input:?} {filesystem_root:?} {location:?}"
+    );
+    assert!(
+        filesystem_root.min.x >= input.min.x - 2.0
+            && filesystem_root.min.x <= input.min.x + 32.0
+            && location.min.x <= input.min.x + 32.0
+            && location.max.x <= input.max.x + 2.0,
+        "the combo must span the field, not open a side panel: {input:?} {filesystem_root:?} {location:?}"
+    );
+    assert!(
+        deep.min.x > ancestor.min.x + 8.0 && deep.min.y > ancestor.min.y,
+        "ancestors must be indented by depth: {ancestor:?} {deep:?}"
+    );
+    assert!(
+        location.min.y > deep.min.y,
+        "root locations follow the ancestors: {deep:?} {location:?}"
+    );
+    assert_eq!(
+        harness.root().query_all_by_label("/").count(),
+        1,
+        "the filesystem root must not appear twice"
+    );
+    assert!(
+        harness
+            .root()
+            .query_by_label(&fake_path(&["root", "sub", "x"]))
+            .is_none(),
+        "folders history must not be in the path combo"
+    );
+    assert!(
+        harness
+            .root()
+            .query_by_label(&fake_path(&["root", "other"]))
+            .is_none(),
+        "favorites must not be in the path combo"
+    );
+}
+
+#[test]
+fn address_dropdown_root_location_navigates_and_focuses_the_panel() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    harness.state_mut().root_locations = vec![fake_path(&["other"]), "/".to_owned()];
+    harness.run();
+    harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .click();
+    harness.run();
+    harness.root().get_by_label(&fake_path(&["other"])).click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: fake_path(&["other"])
+        })
+    );
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["other"]) && !app.panels[0].entries.is_empty()
+    });
+    assert_eq!(harness.state().focused_panel, 0);
 }
 
 #[test]
@@ -10443,7 +10520,7 @@ fn structural_borders_wrap_the_menu_panel_and_status_cells() {
 }
 
 #[test]
-fn the_navigation_sidebar_and_breadcrumb_render_in_the_panel() {
+fn the_navigation_sidebar_and_address_path_render_in_the_panel() {
     let mut harness = state_harness(selected_panel_app());
     harness.run();
     tree_on(&mut harness);
@@ -10460,24 +10537,21 @@ fn the_navigation_sidebar_and_breadcrumb_render_in_the_panel() {
     let mut harness = sized_harness([900.0, 600.0], selected_panel_app());
     harness.input_mut().system_theme = Some(egui::Theme::Light);
     harness.run();
+    let path = fake_path(&["root", "arc.7z", "bundle"]);
+    path_lives_in_one_address_row(&harness, &path);
     harness
         .root()
         .get_by_label(Str::PathDropdown.text(Locale::En))
         .click();
     harness.run();
-    let shapes = &harness.output().shapes;
-    let chip = shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, egui::Shape::Rect(shape) if shape.fill == rgb(0x00, 0x5A, 0x9E))
-    });
-    assert!(chip, "the in-archive segment must render as a filled chip");
-    let underline = shapes.iter().any(|clipped| {
-        matches!(&clipped.shape, egui::Shape::LineSegment { points, stroke }
-            if stroke.width >= 2.0 && stroke.color == rgb(0x00, 0x5A, 0x9E) && points[0].y == points[1].y)
-    });
-    assert!(
-        underline,
-        "the current breadcrumb segment must be underlined"
-    );
+    for entry in [
+        "/fake".to_owned(),
+        fake_path(&["root"]),
+        fake_path(&["root", "arc.7z"]),
+        path,
+    ] {
+        harness.root().get_by_label(&entry);
+    }
 }
 
 #[test]

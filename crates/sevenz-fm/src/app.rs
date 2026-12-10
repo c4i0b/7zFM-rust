@@ -1,7 +1,7 @@
 use crate::dialogs::language_name;
 use crate::providers::{
     real_clock, real_dialogs, real_external_tool, real_fs_ops, real_help, real_lister, real_mount,
-    real_op_runner,
+    real_op_runner, real_root_locations,
 };
 use crate::*;
 
@@ -119,6 +119,7 @@ pub struct App {
     pub folder_history: Vec<String>,
     pub history_open: bool,
     pub favorites: Vec<String>,
+    pub root_locations: Vec<String>,
     pub bookmarks: Vec<Option<String>>,
     pub address_focus: Option<usize>,
     pub about_open: bool,
@@ -199,6 +200,7 @@ impl App {
             folder_history: Vec::new(),
             history_open: false,
             favorites: Vec::new(),
+            root_locations: real_root_locations(),
             bookmarks: vec![None; 10],
             address_focus: None,
             about_open: false,
@@ -1268,6 +1270,7 @@ impl App {
                                     bookmarks: &self.bookmarks,
                                     favorites: &self.favorites,
                                     history: &self.folder_history,
+                                    roots: &self.root_locations,
                                 },
                             );
                             panel::show(
@@ -1283,6 +1286,7 @@ impl App {
                                     bookmarks: &self.bookmarks,
                                     favorites: &self.favorites,
                                     history: &self.folder_history,
+                                    roots: &self.root_locations,
                                 },
                             );
                         });
@@ -1303,6 +1307,7 @@ impl App {
                                     bookmarks: &self.bookmarks,
                                     favorites: &self.favorites,
                                     history: &self.folder_history,
+                                    roots: &self.root_locations,
                                 },
                             );
                         });

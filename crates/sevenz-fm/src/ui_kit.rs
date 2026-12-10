@@ -774,8 +774,24 @@ pub struct AddressRow<'a> {
     pub dropdown_label: &'a str,
     pub hint: &'a str,
     pub ancestors: Vec<String>,
-    pub favorites: &'a [String],
-    pub history: &'a [String],
+    pub roots: &'a [String],
+}
+
+pub fn path_choice(
+    ui: &mut egui::Ui,
+    label: &str,
+    indent: usize,
+    icon: crate::chrome::Icon,
+) -> bool {
+    ui.horizontal(|ui| {
+        ui.add_space(indent as f32 * 12.0);
+        let rect = ui
+            .allocate_exact_size(egui::vec2(11.0, 12.0), egui::Sense::hover())
+            .0;
+        crate::chrome::icon(ui, icon, rect, ui.visuals().text_color(), false);
+        ui.button(label).clicked()
+    })
+    .inner
 }
 
 pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
@@ -788,13 +804,16 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
         dropdown_label,
         hint,
         ancestors,
-        favorites,
-        history,
+        roots,
     } = row;
     if focus {
         ui.memory_mut(|memory| memory.request_focus(id));
     }
     let mut navigate = None;
+    let popup_id = id.with("path-combo");
+    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let mut dropdown = None;
+    let mut field = None;
     ui.horizontal(|ui| {
         let up = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
         up.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, up_label.to_owned()));
@@ -832,29 +851,13 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
         crate::chrome::icon(ui, icon, icon_rect, ui.visuals().text_color(), false);
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let (dropdown, _) = egui::menu::MenuButton::from_button(
-                egui::Button::new("").min_size(egui::vec2(18.0, 18.0)),
-            )
-            .ui(ui, |ui| {
-                crate::chrome::breadcrumb(ui, path);
-                ui.separator();
-                for ancestor in &ancestors {
-                    if ui.button(ancestor).clicked() {
-                        navigate = Some(ancestor.clone());
-                    }
-                }
-                ui.separator();
-                for item in favorites.iter().chain(history.iter()) {
-                    if ui.button(item).clicked() {
-                        navigate = Some(item.clone());
-                    }
-                }
-            });
-            dropdown.widget_info(|| {
+            let button = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
+            button.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::Button, true, dropdown_label.to_owned())
             });
-            crate::chrome::chevron(ui, dropdown.rect.center(), true, ui.visuals().text_color());
-            crate::chrome::frame(ui, dropdown.rect, false);
+            crate::chrome::chevron(ui, button.rect.center(), open, ui.visuals().text_color());
+            crate::chrome::frame(ui, button.rect, false);
+            dropdown = Some(button);
             let edit = ui.add(
                 egui::TextEdit::singleline(input)
                     .id(id)
@@ -867,8 +870,46 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
             {
                 navigate = Some(input.clone());
             }
+            field = Some(edit);
         });
     });
+    if let (Some(button), Some(edit)) = (dropdown, field) {
+        egui::Popup::menu(&button)
+            .id(popup_id)
+            .anchor(&edit)
+            .align(egui::RectAlign::BOTTOM_START)
+            .align_alternatives(&[])
+            .width(edit.rect.width())
+            .show(|ui| {
+                for (depth, ancestor) in ancestors.iter().enumerate() {
+                    let icon = if ancestor == "/" {
+                        crate::chrome::Icon::Drive
+                    } else {
+                        crate::chrome::Icon::Folder
+                    };
+                    if path_choice(ui, ancestor, depth, icon) {
+                        navigate = Some(ancestor.clone());
+                    }
+                }
+                let extra: Vec<_> = roots
+                    .iter()
+                    .filter(|root| !ancestors.contains(root))
+                    .collect();
+                if !extra.is_empty() {
+                    ui.separator();
+                    for root in extra {
+                        let icon = if root.starts_with('/') {
+                            crate::chrome::Icon::Drive
+                        } else {
+                            crate::chrome::Icon::Folder
+                        };
+                        if path_choice(ui, root, 0, icon) {
+                            navigate = Some(root.clone());
+                        }
+                    }
+                }
+            });
+    }
     navigate
 }
 
