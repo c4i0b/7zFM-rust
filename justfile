@@ -22,6 +22,7 @@ lint: fmt-check clippy
 # Run the tooling tests (bump.py, gate freshness)
 tools-test:
     {{ runner }} python3 -m unittest discover -s tools -p 'test_*.py'
+    {{ runner }} python3 tools/test_doc_size.py
     sh tools/test_gate_freshness.sh
     sh tools/test_gate_freshness_git_env.sh
     sh tools/test_install_desktop.sh

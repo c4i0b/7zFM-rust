@@ -62,7 +62,8 @@ Two surfaces, one flow:
 
 Rules for how tasks are run and verified, not for the shipped build. Build and CI stay unchanged: no new recipes, cache tricks, workflow edits or action pin changes.
 
-- Worktrees only for tasks with genuinely disjoint file scopes (core-only, tooling-only). Default to sequential main-tree work for GUI and doc tasks: every task edits `docs/tasks.md`, `docs/roadmap.md` and `docs/gaps.md`, so a worktree cherry-pick needs manual conflict resolution on those hunks
+- Worktrees only for tasks with genuinely disjoint file scopes (core-only, tooling-only). Default to sequential main-tree work for GUI and doc tasks: every task edits its own `docs/tasks/<ID>.md`, the `docs/tasks.md` index, `docs/roadmap.md` and `docs/gaps.md`, so a worktree cherry-pick needs manual conflict resolution on those hunks
+- One file per task: `docs/tasks/<ID>.md` holds status, purpose, scope, dependencies, DoD and the landing note; `docs/tasks.md` holds only the index row (id, title, status, priority, link). Landing notes and superseded prose do not go back into the maintained docs; `docs/parity-checklist.md` is generated and exempt from the prose budgets. `tools/test_doc_size.py` runs in `tools-test` and fails on an oversized or unindexed doc
 - Iterate with focused tests; run one full `just check` immediately before commit. The freshness marker already stops the pre-commit hook from repeating it on the same tree
 - Orchestrator verification is `git status --short`, `git log --oneline` and greps for the claimed artifacts. Re-run the gate only when a report is suspicious, never by default
 - Fold small bookkeeping (new task blocks, decision notes) into the owning task's commit instead of separate docs-only commits
@@ -103,7 +104,7 @@ Native Wayland is opt-in, not the default, and not a supported drop target:
 
     distrobox enter 7zfm-rust -- env SEVENZ_FM_WAYLAND=1 7zfm-rust
 
-It shows a short in-app notice that file drop needs XWayland; use File > Open archive or a panel there. The decision to default to X11/XWayland and leave native Wayland opt-in is T29 Part B in docs/tasks.md: winit 0.30.13 delivers `DroppedFile`/`HoveredFile` only on its X11 backend (storytold/photocraft issue #386, emilk/egui issue #8805), and the winit backport/fork or an egui upgrade to winit 0.31 needed for native-Wayland DnD and OS-level drag-out is deferred. The T34 check confirmed the native failure too: even with `WAYLAND_DISPLAY=wayland-1`, the launch produced no new `wmctrl` window and exited immediately with only `libEGL warning: egl: failed to create dri2 screen`. Winit 0.30 removed `WINIT_UNIX_BACKEND`, so unsetting the Wayland variables is the supported way to select X11 without a fork. Native Wayland DnD is not claimed to work.
+It shows a short in-app notice that file drop needs XWayland; use File > Open archive or a panel there. The decision to default to X11/XWayland and leave native Wayland opt-in is T29 Part B in [docs/tasks/T29.md](tasks/T29.md): winit 0.30.13 delivers `DroppedFile`/`HoveredFile` only on its X11 backend (storytold/photocraft issue #386, emilk/egui issue #8805), and the winit backport/fork or an egui upgrade to winit 0.31 needed for native-Wayland DnD and OS-level drag-out is deferred. The T34 check confirmed the native failure too: even with `WAYLAND_DISPLAY=wayland-1`, the launch produced no new `wmctrl` window and exited immediately with only `libEGL warning: egl: failed to create dri2 screen`. Winit 0.30 removed `WINIT_UNIX_BACKEND`, so unsetting the Wayland variables is the supported way to select X11 without a fork. Native Wayland DnD is not claimed to work.
 
 ## Desktop integration
 

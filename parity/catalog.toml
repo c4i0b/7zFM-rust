@@ -12141,7 +12141,7 @@ id = "EXT-EXTRACT-STRIP"
 title = "Inline extract strip and drop zone"
 area = "file-manager/extract"
 decision = "remove"
-owner_reference = "docs/tasks.md#t49-simplify-the-bottom-area-remove-the-inline-extract-strip"
+owner_reference = "docs/tasks/T49.md"
 evidence = "T51 audit report: ours-main-a.png vs ref-main-a.png; T49 removed the strip and routed drops to the Extract dialog"
 
 [[extensions]]

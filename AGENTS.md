@@ -41,3 +41,4 @@ One line each; the fuller statements and enforcement pointers live in docs/testi
 - [testing.md](docs/testing.md): consult before writing tests
 - [features.md](docs/features.md): consult when planning UI work
 - [stack.md](docs/stack.md): consult when adding GUI features or dependencies
+- Doc growth: `tools/test_doc_size.py` (tools-test) fails on an oversized doc or one missing from the docs index; budgets and the task-file index are declared in the script and docs/README.md
