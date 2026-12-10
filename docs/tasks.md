@@ -85,7 +85,7 @@ Workflow rules and worktree/gate conventions live in docs/development.md, Develo
 | T53 | Address row parity (single combo, no duplicate path line) | done | P1 | [T53](tasks/T53.md) |
 | T54 | Toolbar geometry parity (compact, no per-button frames) | done | P1 | [T54](tasks/T54.md) |
 | T55 | Window title follows the focused panel path | open | P2 | [T55](tasks/T55.md) |
-| T56 | Show ".." item defaults off | open | P2 | [T56](tasks/T56.md) |
+| T56 | Show ".." item defaults off | done | P2 | [T56](tasks/T56.md) |
 | T57 | All ten approved themes, Segoe default, Automatic/Light/Dark switch | done | P1 | [T57](tasks/T57.md) |
 | T59 | Implement the prototype's structural visuals | done | — | [T59](tasks/T59.md) |
 | T60 | Split the task queue into one file per task and cap doc growth | done | P0 | [T60](tasks/T60.md) |

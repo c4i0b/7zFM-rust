@@ -538,19 +538,23 @@ impl App {
             } => {
                 self.focused_panel = panel;
                 let mut rows = self.panels[panel].rows(self.view_options.show_hidden);
-                rows.insert(
-                    0,
-                    FsEntry {
-                        name: sevenz_fm_core::PARENT_NAME.to_owned(),
-                        is_dir: true,
-                        size: None,
-                        modified: None,
-                        created: None,
-                        folders: None,
-                        files: None,
-                        archive: None,
-                    },
-                );
+                if self.view_options.show_dots
+                    && sevenz_fm_core::parent_path(&self.panels[panel].path).is_some()
+                {
+                    rows.insert(
+                        0,
+                        FsEntry {
+                            name: sevenz_fm_core::PARENT_NAME.to_owned(),
+                            is_dir: true,
+                            size: None,
+                            modified: None,
+                            created: None,
+                            folders: None,
+                            files: None,
+                            archive: None,
+                        },
+                    );
+                }
                 sevenz_fm_core::move_focus(&rows, delta, shift, &mut self.panels[panel].selection);
             }
             Command::ToggleFocusedPanelRow { panel } => {

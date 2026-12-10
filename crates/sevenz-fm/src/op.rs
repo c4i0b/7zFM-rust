@@ -878,7 +878,7 @@ pub struct ViewOptions {
 impl Default for ViewOptions {
     fn default() -> Self {
         Self {
-            show_dots: true,
+            show_dots: false,
             show_tree: false,
             show_hidden: false,
             show_grid: true,

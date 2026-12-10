@@ -2302,6 +2302,14 @@ fn tree_on(harness: &mut Harness<'static, App>) {
     harness.run();
 }
 
+fn show_dots_on(harness: &mut Harness<'static, App>) {
+    harness.state_mut().dispatch(Command::SetViewOption {
+        option: ViewOption::ShowDots,
+        enabled: true,
+    });
+    harness.run();
+}
+
 fn enter_dir(harness: &mut Harness<'static, App>, name: &str) {
     harness.root().get_by_label(name).click();
     harness.run();
@@ -2353,6 +2361,7 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
     wait_for(&mut harness, |app| {
         !app.panels[0].entries.is_empty() && !app.panels[1].entries.is_empty()
     });
+    show_dots_on(&mut harness);
     let root = harness.root();
     assert_eq!(
         root.query_all_by_label(&fake_path(&["root"])).count(),
@@ -2364,7 +2373,7 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
     assert_eq!(
         root.query_all_by_label("..").count(),
         2,
-        "each panel shows the parent entry"
+        "each panel shows the parent entry when the option is on"
     );
 }
 
@@ -2554,6 +2563,10 @@ fn backspace_navigates_to_the_parent_folder_parity_m_open_parent_folder_parity_k
     wait_for(&mut harness, |app| {
         app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
+    assert!(
+        harness.root().query_by_label("..").is_none(),
+        "the parent row is hidden by default"
+    );
     harness.key_down(egui::Key::Backspace);
     harness.key_up(egui::Key::Backspace);
     harness.run();
@@ -2580,6 +2593,7 @@ fn the_parent_row_navigates_up_like_backspace() {
     wait_for(&mut harness, |app| {
         app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
+    show_dots_on(&mut harness);
     harness.root().get_by_label("..").click();
     harness.run();
     harness.key_down(egui::Key::Enter);
@@ -3104,6 +3118,7 @@ fn sorting_by_column_header_dispatches_and_keeps_the_parent_first_parity_m_view_
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
+    show_dots_on(&mut harness);
     assert!(row_y(&harness, "..") < row_y(&harness, "sub"));
     harness.root().get_by_label("Size").click();
     harness.run();
@@ -3451,6 +3466,7 @@ fn the_parent_row_inside_an_archive_navigates_up_locally() {
         app.panels[0].path
             == sevenz_fm_core::virtual_display(&fake_path(&["root", "arc.7z"]), "dir")
     });
+    show_dots_on(&mut harness);
     harness.root().get_by_label("..").click();
     harness.run();
     harness.key_down(egui::Key::Enter);
@@ -6304,6 +6320,26 @@ fn arrow_keys_move_focus_and_shift_extends_the_selection_parity_k_up_parity_k_do
             .selected
             .contains("alpha.txt")
     );
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "sub".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(
+        harness.state().panels[0].selection.focused_row.as_deref(),
+        Some("sub"),
+        "the hidden parent row must not take keyboard focus"
+    );
+    show_dots_on(&mut harness);
+    press_key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(
+        harness.state().panels[0].selection.focused_row.as_deref(),
+        Some(".."),
+        "the enabled parent row joins keyboard navigation"
+    );
 }
 
 #[test]
@@ -6708,6 +6744,11 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_set
     let mut harness = cjk_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    assert!(!harness.state().view_options.show_dots);
+    assert!(
+        harness.root().query_by_label("..").is_none(),
+        "the parent row is hidden by default"
+    );
     harness.state_mut().dispatch(Command::OpenOptions);
     harness.run();
     harness.root().get_by_label("Settings").click();
@@ -6728,10 +6769,10 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_set
         harness.state().last_command(),
         Some(&Command::SetViewOption {
             option: ViewOption::ShowDots,
-            enabled: false
+            enabled: true
         })
     );
-    assert!(!harness.state().view_options.show_dots);
+    assert!(harness.state().view_options.show_dots);
     harness.root().get_by_label("Show grid lines").click();
     harness.run();
     assert_eq!(
@@ -6758,9 +6799,10 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_set
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::CloseOptions));
     harness.run();
-    assert!(
-        harness.root().query_by_label("..").is_none(),
-        "the parent row must follow the Show .. option"
+    assert_eq!(
+        harness.root().query_all_by_label("..").count(),
+        2,
+        "each panel shows the parent row when the Show .. option is on"
     );
     harness.root().get_by_label("sub").click();
     harness.run();
@@ -6773,9 +6815,25 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_set
     );
     harness.state_mut().dispatch(Command::OpenOptions);
     harness.run();
-    assert!(!harness.state().view_options.show_dots);
+    assert!(harness.state().view_options.show_dots);
     assert!(!harness.state().view_options.show_grid);
     assert!(harness.state().view_options.single_click);
+    harness.root().get_by_label("Show \"..\" item").click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::SetViewOption {
+            option: ViewOption::ShowDots,
+            enabled: false
+        })
+    );
+    assert!(!harness.state().view_options.show_dots);
+    harness.root().get_by_label("Close").click();
+    harness.run();
+    assert!(
+        harness.root().query_by_label("..").is_none(),
+        "the parent row must follow the Show .. option"
+    );
 }
 
 #[test]
@@ -6788,11 +6846,25 @@ fn root_folder_does_not_render_a_parent_row_when_show_dots_is_on() {
     let mut harness = state_harness(app);
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    show_dots_on(&mut harness);
     assert!(harness.state().view_options.show_dots);
     harness.root().get_by_label("fake");
     assert!(
         harness.root().query_by_label("..").is_none(),
         "upstream suppresses the parent row at the root folder"
+    );
+    harness.state_mut().dispatch(Command::SelectPanelRow {
+        panel: 0,
+        name: "fake".to_owned(),
+        ctrl: false,
+        shift: false,
+    });
+    harness.run();
+    press_key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(
+        harness.state().panels[0].selection.focused_row.as_deref(),
+        Some("fake"),
+        "the suppressed root parent row must not take keyboard focus"
     );
 }
 
@@ -8614,6 +8686,10 @@ fn address_row_up_button_navigates_to_the_parent_folder() {
     wait_for(&mut harness, |app| {
         app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
+    assert!(
+        harness.root().query_by_label("..").is_none(),
+        "the parent row is hidden by default"
+    );
     harness
         .root()
         .get_by_label(Str::AddressUp.text(Locale::En))
