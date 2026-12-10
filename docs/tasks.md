@@ -97,7 +97,7 @@ Workflow rules and worktree/gate conventions live in docs/development.md, Develo
 | T66 | Restore file/folder icons in the list and verify the application icon | done | P0 | [T66](tasks/T66.md) |
 | T67 | Supersede pending listings, unblock folder sizes and remove navigation frames | done | P0 | [T67](tasks/T67.md) |
 | T68 | Interactive file-list column resizing, reordering and auto-fit | done | P0 | [T68](tasks/T68.md) |
-| T69 | Consolidate duplicated helpers and correct the stack doc | open | P1 | [T69](tasks/T69.md) |
+| T69 | Consolidate duplicated helpers and correct the stack doc | done | P1 | [T69](tasks/T69.md) |
 | T70 | Adopt existing egui APIs where we hand-rolled equivalents | open | P1 | [T70](tasks/T70.md) |
 | T71 | Keep file-list columns filling the row after a resize | open | P0 | [T71](tasks/T71.md) |
 | T72 | Put the folder icon inside the address field and align the band | open | P0 | [T72](tasks/T72.md) |

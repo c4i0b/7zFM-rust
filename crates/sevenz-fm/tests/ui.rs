@@ -11271,9 +11271,12 @@ fn dragging_a_column_divider_resizes_the_header_and_its_value_cells() {
     );
     let name_after = harness.root().get_by_label("Name").rect();
     assert!(
-        (modified_after.width() - modified_before.width()).abs() < 1.0
-            && name_before.width() > name_after.width() + 30.0,
-        "the extra width comes out of the flexible Name column: {name_before:?} -> {name_after:?}"
+        (name_after.width() - name_before.width()).abs() < 1.0,
+        "a non-Name resize must leave Name alone: {name_before:?} -> {name_after:?}"
+    );
+    assert!(
+        modified_before.width() > modified_after.width() + 30.0,
+        "the extra width comes out of the right neighbour, not unused space: {modified_before:?} -> {modified_after:?}"
     );
 
     let divider = egui::pos2(size_after.max.x, size_after.center().y);
@@ -11643,4 +11646,174 @@ fn window_title_falls_back_to_the_app_name_without_a_path() {
         "7zFM-rust",
         "no archive and no focused panel path must use the app name"
     );
+}
+
+fn list_right_edge(harness: &Harness<'static, App>) -> f32 {
+    harness
+        .root()
+        .children_recursive()
+        .find(|node| node.accesskit_node().role() == Role::ScrollBar)
+        .map(|node| node.rect().max.x)
+        .expect("the list must expose a vertical scrollbar")
+}
+
+fn assert_columns_fill_row(harness: &Harness<'static, App>, context: &str) {
+    let captions = [
+        "Name", "Size", "Modified", "Created", "Comment", "Folders", "Files",
+    ];
+    let rects: Vec<egui::Rect> = captions
+        .iter()
+        .map(|caption| harness.root().get_by_label(caption).rect())
+        .collect();
+    let sum: f32 = rects.iter().map(|rect| rect.width()).sum();
+    let available = list_right_edge(harness) - rects[0].min.x;
+    assert!(
+        (sum - available).abs() <= 2.0,
+        "{context}: header widths sum to {sum}, list width is {available}: {rects:?}"
+    );
+    let last = rects.last().expect("seven headers");
+    let edge = list_right_edge(harness);
+    assert!(
+        (last.max.x - edge).abs() <= 2.0,
+        "{context}: last column ends at {}, list right edge is {edge}: no empty band is allowed {rects:?}",
+        last.max.x
+    );
+}
+
+#[test]
+fn resizing_any_divider_keeps_the_columns_filling_the_row() {
+    for width in [1000.0, 1280.0] {
+        let mut harness = panel_harness_at([width, 800.0]);
+        assert_columns_fill_row(&harness, &format!("initial {width}"));
+        for caption in ["Name", "Size", "Modified", "Created", "Comment", "Folders"] {
+            let rect = harness.root().get_by_label(caption).rect();
+            let divider = egui::pos2(rect.max.x, rect.center().y);
+            drag_between(&mut harness, divider, divider + egui::vec2(40.0, 0.0));
+            assert_columns_fill_row(&harness, &format!("{caption} wider at {width}"));
+            let rect = harness.root().get_by_label(caption).rect();
+            let divider = egui::pos2(rect.max.x, rect.center().y);
+            drag_between(&mut harness, divider, divider - egui::vec2(40.0, 0.0));
+            assert_columns_fill_row(&harness, &format!("{caption} narrower at {width}"));
+        }
+    }
+}
+
+#[test]
+fn resizing_a_divider_transfers_the_delta_to_the_neighbour_column() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let name_before = harness.root().get_by_label("Name").rect().width();
+    let size_before = harness.root().get_by_label("Size").rect().width();
+    let name = harness.root().get_by_label("Name").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(name.max.x, name.center().y),
+        egui::pos2(name.max.x - 100.0, name.center().y),
+    );
+    let name_after = harness.root().get_by_label("Name").rect().width();
+    let size_after = harness.root().get_by_label("Size").rect().width();
+    assert!(
+        (name_before - name_after - 100.0).abs() <= 2.0,
+        "Name must take the full delta: {name_before} -> {name_after}"
+    );
+    assert!(
+        (size_after - size_before - 100.0).abs() <= 2.0,
+        "Name's delta must go to Size, not to unused space: {size_before} -> {size_after}"
+    );
+    assert_columns_fill_row(&harness, "after dragging Name");
+
+    let modified_before = harness.root().get_by_label("Modified").rect().width();
+    let name_now = harness.root().get_by_label("Name").rect().width();
+    let size = harness.root().get_by_label("Size").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(size.max.x, size.center().y),
+        egui::pos2(size.max.x + 50.0, size.center().y),
+    );
+    let modified_after = harness.root().get_by_label("Modified").rect().width();
+    let name_still = harness.root().get_by_label("Name").rect().width();
+    assert!(
+        (modified_before - modified_after - 50.0).abs() <= 2.0,
+        "Size's delta must come from its right neighbour: {modified_before} -> {modified_after}"
+    );
+    assert!(
+        (name_now - name_still).abs() <= 2.0,
+        "a non-Name resize must leave Name alone: {name_now} -> {name_still}"
+    );
+    assert_columns_fill_row(&harness, "after dragging Size");
+}
+
+#[test]
+fn dragging_name_all_the_way_down_to_its_floor_still_fills_the_row() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let name = harness.root().get_by_label("Name").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(name.max.x, name.center().y),
+        egui::pos2(name.max.x - 1200.0, name.center().y),
+    );
+    let shrunk = harness.root().get_by_label("Name").rect();
+    assert!(
+        (shrunk.width() - 60.0).abs() <= 2.0,
+        "Name must reach the 60px floor on a large drag: {shrunk:?}"
+    );
+    assert_columns_fill_row(&harness, "after a large Name drag");
+}
+
+#[test]
+fn a_column_at_its_floor_passes_the_resize_delta_to_the_next_column() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let modified = harness.root().get_by_label("Modified").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(modified.max.x, modified.center().y),
+        egui::pos2(modified.max.x - 500.0, modified.center().y),
+    );
+    let modified = harness.root().get_by_label("Modified").rect();
+    assert!(
+        (modified.width() - 24.0).abs() <= 1.0,
+        "Modified must stop at the 24px floor: {modified:?}"
+    );
+    let created_before = harness.root().get_by_label("Created").rect().width();
+    let size = harness.root().get_by_label("Size").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(size.max.x, size.center().y),
+        egui::pos2(size.max.x + 60.0, size.center().y),
+    );
+    let created_after = harness.root().get_by_label("Created").rect().width();
+    assert!(
+        created_before - created_after > 40.0,
+        "a floored neighbour must pass the delta to the next column: {created_before} -> {created_after}"
+    );
+    assert_columns_fill_row(&harness, "after passing a floored neighbour");
+}
+
+#[test]
+fn auto_fit_and_reorder_keep_columns_filling_the_row() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let name = harness.root().get_by_label("Name").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(name.max.x, name.center().y),
+        egui::pos2(name.max.x - 80.0, name.center().y),
+    );
+    assert_columns_fill_row(&harness, "after dragging Name");
+
+    let modified = harness.root().get_by_label("Modified").rect();
+    drag_between(
+        &mut harness,
+        egui::pos2(modified.max.x, modified.center().y),
+        egui::pos2(modified.max.x - 300.0, modified.center().y),
+    );
+    let modified = harness.root().get_by_label("Modified").rect();
+    double_click_at(
+        &mut harness,
+        egui::pos2(modified.max.x, modified.center().y),
+    );
+    assert_columns_fill_row(&harness, "after auto-fit");
+
+    let size = harness.root().get_by_label("Size").rect();
+    let modified = harness.root().get_by_label("Modified").rect();
+    drag_between(&mut harness, size.center(), modified.center());
+    assert_columns_fill_row(&harness, "after reorder");
 }

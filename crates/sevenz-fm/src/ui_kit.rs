@@ -1018,6 +1018,10 @@ impl ColumnLayout {
             .map(|(_, width)| *width)
     }
 
+    fn has_overrides(&self) -> bool {
+        !self.widths.is_empty()
+    }
+
     fn set_width(&mut self, column: Column, width: f32) {
         if let Some(entry) = self.widths.iter_mut().find(|(entry, _)| *entry == column) {
             entry.1 = width;
@@ -1042,6 +1046,60 @@ fn detail_content_width(
     width
 }
 
+fn fit_widths(widths: &mut [f32], budget: f32) {
+    const FLOOR: f32 = 24.0;
+    let mut sum: f32 = widths.iter().sum();
+    while sum > budget + 0.001 {
+        let adjustable: Vec<usize> = (0..widths.len())
+            .filter(|&index| widths[index] > FLOOR + 0.001)
+            .collect();
+        if adjustable.is_empty() {
+            break;
+        }
+        let adjustable_sum: f32 = adjustable.iter().map(|&index| widths[index]).sum();
+        let spare = sum - adjustable_sum;
+        let target = budget - spare;
+        if target <= 0.0 {
+            for index in adjustable {
+                widths[index] = FLOOR;
+            }
+            break;
+        }
+        let scale = target / adjustable_sum;
+        sum = spare;
+        for &index in &adjustable {
+            widths[index] = (widths[index] * scale).max(FLOOR);
+            sum += widths[index];
+        }
+    }
+}
+
+fn redistribute_widths(widths: &mut [f32], index: usize, target: f32) {
+    let floor = |position: usize| if position == 0 { 60.0 } else { 24.0 };
+    let chain: Vec<usize> = (index + 1..widths.len()).chain(0..index).collect();
+    let capacity: f32 = chain
+        .iter()
+        .map(|&position| widths[position] - floor(position))
+        .sum();
+    let upper = widths[index] + capacity;
+    let new_width = target.clamp(floor(index), upper.max(floor(index)));
+    let delta = new_width - widths[index];
+    widths[index] = new_width;
+    let mut remaining = delta;
+    if remaining > 0.0 {
+        for &position in &chain {
+            let taken = remaining.min(widths[position] - floor(position));
+            widths[position] -= taken;
+            remaining -= taken;
+            if remaining <= 0.0 {
+                break;
+            }
+        }
+    } else if remaining < 0.0 {
+        widths[chain[0]] -= remaining;
+    }
+}
+
 pub fn detail_widths(
     ui: &egui::Ui,
     layout: &ColumnLayout,
@@ -1059,23 +1117,16 @@ pub fn detail_widths(
             layout
                 .width(*column)
                 .unwrap_or_else(|| detail_content_width(ui, *column, rows, locale, time))
+                .max(24.0)
         })
         .collect();
-    let name_width = layout.width(Column::Name);
-    let budget = match name_width {
-        Some(name) => (available - name.max(60.0)).max(0.0),
-        None => (available - (available * name_fraction).max(60.0)).max(0.0),
+    let reserved = if layout.has_overrides() {
+        60.0
+    } else {
+        (available * name_fraction).max(60.0)
     };
-    let measured_sum: f32 = widths.iter().sum();
-    if measured_sum > budget && measured_sum > 0.0 {
-        let scale = budget / measured_sum;
-        for width in &mut widths {
-            *width = (*width * scale).max(24.0);
-        }
-    }
-    let name = name_width
-        .unwrap_or_else(|| (available - widths.iter().sum::<f32>()).max(60.0))
-        .max(60.0);
+    fit_widths(&mut widths, (available - reserved).max(0.0));
+    let name = (available - widths.iter().sum::<f32>()).max(60.0);
     (name, widths)
 }
 
@@ -1126,11 +1177,6 @@ pub fn detail_header(ui: &mut egui::Ui, header: DetailHeader<'_>) -> Vec<(Column
             headers.push((*column, response));
         }
     });
-    let total = rects
-        .first()
-        .zip(rects.last())
-        .map(|(first, last)| last.max.x - first.min.x)
-        .unwrap_or(0.0);
     for (index, rect) in rects.iter().enumerate().take(rects.len().saturating_sub(1)) {
         let boundary = rect.max.x;
         let strip = egui::Rect::from_min_max(
@@ -1146,26 +1192,23 @@ pub fn detail_header(ui: &mut egui::Ui, header: DetailHeader<'_>) -> Vec<(Column
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
         }
-        let floor = if column == Column::Name { 60.0 } else { 24.0 };
-        let current = if index == 0 {
-            name_width
+        let mut all: Vec<f32> = std::iter::once(name_width)
+            .chain(widths.iter().copied())
+            .collect();
+        let target = if response.dragged() {
+            Some(all[index] + response.drag_delta().x)
+        } else if response.double_clicked() {
+            Some(detail_content_width(ui, column, rows, locale, time))
         } else {
-            widths[index - 1]
+            None
         };
-        let cap = if column == Column::Name {
-            (total - 60.0).max(floor)
-        } else {
-            (current + name_width - 60.0).max(floor)
-        };
-        if response.dragged() {
-            layout.set_width(
-                column,
-                (current + response.drag_delta().x).clamp(floor, cap),
-            );
-        }
-        if response.double_clicked() {
-            let fitted = detail_content_width(ui, column, rows, locale, time);
-            layout.set_width(column, fitted.clamp(floor, cap));
+        if let Some(target) = target {
+            redistribute_widths(&mut all, index, target);
+            for (position, &width) in all.iter().enumerate().skip(1) {
+                if (width - widths[position - 1]).abs() > 0.001 {
+                    layout.set_width(columns[position], width);
+                }
+            }
         }
     }
     if let Some(source) = headers
