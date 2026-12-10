@@ -291,7 +291,7 @@ pub fn show(
                     commands.push(Command::NavigatePanel { panel: index, path });
                 }
                 ui.horizontal_top(|ui| {
-                    if panel.archives.is_empty() {
+                    if panel.archives.is_empty() && options.show_tree {
                         let tree_width = (ui.available_width() * 0.35).max(80.0);
                         ui_kit::sidebar_pane(ui, tree_width, |ui| {
                             show_tree(

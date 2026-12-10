@@ -483,4 +483,5 @@ pub(super) static RU: [&str; Str::COUNT] = table(&[
     (Str::SidebarFilesystem, "ФАЙЛОВАЯ СИСТЕМА"),
     (Str::SidebarHistory, "ИСТОРИЯ"),
     (Str::SidebarOpen, "ОТКРЫТЬ"),
+    (Str::ShowFolderTree, "Показать дерево папок"),
 ]);

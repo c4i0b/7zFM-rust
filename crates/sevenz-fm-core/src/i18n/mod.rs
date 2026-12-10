@@ -493,6 +493,7 @@ define_strings! {
     SidebarFilesystem,
     SidebarHistory,
     SidebarOpen,
+    ShowFolderTree,
 }
 
 impl Str {
@@ -510,6 +511,7 @@ impl Str {
             Self::MenuProperties => Some("Alt+Enter"),
             Self::CreateFolder => Some("F7"),
             Self::MenuCreateFile => Some("Ctrl+N"),
+            Self::ShowFolderTree => Some("Ctrl+B"),
             _ => None,
         }
     }

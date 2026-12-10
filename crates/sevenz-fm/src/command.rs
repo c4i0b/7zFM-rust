@@ -120,6 +120,7 @@ pub enum Command {
     },
     CancelOverwrite,
     TogglePanels,
+    ToggleTree,
     FocusPanel {
         panel: usize,
     },

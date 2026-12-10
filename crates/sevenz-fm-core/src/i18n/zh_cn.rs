@@ -399,4 +399,5 @@ pub(super) static ZH_CN: [&str; Str::COUNT] = table(&[
     (Str::SidebarFilesystem, "文件系统"),
     (Str::SidebarHistory, "历史记录"),
     (Str::SidebarOpen, "打开"),
+    (Str::ShowFolderTree, "显示文件夹树"),
 ]);

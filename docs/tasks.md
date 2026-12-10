@@ -79,7 +79,7 @@ Workflow rules and worktree/gate conventions live in docs/development.md, Develo
 | T47 | Directory argument opens the panel browser (P0, released bug) | done | P0 | [T47](tasks/T47.md) |
 | T48 | File-list visual parity deltas (measured, P1 after T45/T23) | done | P1 | [T48](tasks/T48.md) |
 | T49 | Simplify the bottom area (remove the inline extract strip) | done | P1 | [T49](tasks/T49.md) |
-| T50 | Folder tree as an optional, off-by-default extension | open | P2 | [T50](tasks/T50.md) |
+| T50 | Folder tree as an optional, off-by-default extension | done | P2 | [T50](tasks/T50.md) |
 | T51 | Parity re-audit against the RUNNING original, including our extensions | done | P1 | [T51](tasks/T51.md) |
 | T52 | Context menu second pass — the entries that are now feasible | done | P1 | [T52](tasks/T52.md) |
 | T53 | Address row parity (single combo, no duplicate path line) | done | P1 | [T53](tasks/T53.md) |

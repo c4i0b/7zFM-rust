@@ -163,6 +163,11 @@ fn menu_accelerators_use_the_upstream_key_names() {
 }
 
 #[test]
+fn folder_tree_toggle_uses_the_owner_chosen_ctrl_b_accelerator() {
+    assert_eq!(Str::ShowFolderTree.accelerator(), Some("Ctrl+B"));
+}
+
+#[test]
 fn formatting_replaces_every_placeholder() {
     let value = Str::ObjectsSelected.fmt(Locale::En, &[("{n}", "3")]);
     assert_eq!(value, "3 object(s) selected");

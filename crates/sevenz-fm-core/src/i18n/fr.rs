@@ -561,4 +561,5 @@ pub(super) static FR: [&str; Str::COUNT] = table(&[
     (Str::SidebarFilesystem, "SYSTÈME DE FICHIERS"),
     (Str::SidebarHistory, "HISTORIQUE"),
     (Str::SidebarOpen, "OUVRIR"),
+    (Str::ShowFolderTree, "Afficher l'arborescence des dossiers"),
 ]);

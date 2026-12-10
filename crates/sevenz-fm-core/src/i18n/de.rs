@@ -519,4 +519,5 @@ pub(super) static DE: [&str; Str::COUNT] = table(&[
     (Str::SidebarFilesystem, "DATEISYSTEM"),
     (Str::SidebarHistory, "VERLAUF"),
     (Str::SidebarOpen, "ÖFFNEN"),
+    (Str::ShowFolderTree, "Ordnerstruktur anzeigen"),
 ]);

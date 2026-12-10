@@ -2297,6 +2297,11 @@ fn single_panel(harness: &mut Harness<'static, App>) {
     harness.run();
 }
 
+fn tree_on(harness: &mut Harness<'static, App>) {
+    harness.state_mut().dispatch(Command::ToggleTree);
+    harness.run();
+}
+
 fn enter_dir(harness: &mut Harness<'static, App>, name: &str) {
     harness.root().get_by_label(name).click();
     harness.run();
@@ -2387,6 +2392,10 @@ fn f9_toggles_between_dual_and_single_panel_parity_m_view_two_panels() {
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::TogglePanels));
     assert_eq!(harness.state().panel_count, 2);
+    assert!(
+        !harness.state().view_options.show_tree,
+        "F9 must stay on dual panels, not bind the tree"
+    );
     harness.root().get_by_label("gamma.txt");
     harness.key_down(egui::Key::F9);
     harness.key_up(egui::Key::F9);
@@ -2396,6 +2405,100 @@ fn f9_toggles_between_dual_and_single_panel_parity_m_view_two_panels() {
         harness.root().query_by_label("gamma.txt").is_none(),
         "the unfocused panel is hidden in single-panel mode"
     );
+}
+
+#[test]
+fn the_folder_tree_is_hidden_by_default_and_the_list_spans_the_panel() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    assert!(!harness.state().view_options.show_tree);
+    let root = harness.root();
+    assert!(root.query_by_label("tree /").is_none());
+    for section in [
+        Str::SidebarArchive,
+        Str::SidebarBookmarks,
+        Str::SidebarFilesystem,
+        Str::SidebarHistory,
+        Str::SidebarOpen,
+    ] {
+        assert!(
+            root.query_by_label(section.text(Locale::En)).is_none(),
+            "no sidebar section may render while the tree is off"
+        );
+    }
+    let full_width_row = root.get_by_label("alpha.txt").rect();
+    let mut with_tree = state_harness(default_panel_app());
+    with_tree.run();
+    wait_for(&mut with_tree, |app| !app.panels[0].entries.is_empty());
+    tree_on(&mut with_tree);
+    let narrow_row = with_tree.root().get_by_label("alpha.txt").rect();
+    assert!(
+        full_width_row.width() > narrow_row.width() + 50.0,
+        "the default list must use the width the sidebar takes when on: {} -> {}",
+        narrow_row.width(),
+        full_width_row.width()
+    );
+}
+
+#[test]
+fn ctrl_b_toggles_the_folder_tree_while_f9_stays_on_dual_panels() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::B);
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::ToggleTree));
+    assert!(harness.state().view_options.show_tree);
+    harness.root().get_by_label("tree /");
+    harness
+        .root()
+        .get_by_label(Str::SidebarArchive.text(Locale::En));
+    harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::B);
+    harness.run();
+    assert!(!harness.state().view_options.show_tree);
+    assert!(harness.root().query_by_label("tree /").is_none());
+    harness.key_down(egui::Key::F9);
+    harness.key_up(egui::Key::F9);
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::TogglePanels));
+    assert_eq!(harness.state().panel_count, 2);
+    assert!(!harness.state().view_options.show_tree);
+}
+
+#[test]
+fn view_menu_show_folder_tree_toggles_the_sidebar_above_the_toolbars_submenu() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.root().get_by_label("View").click();
+    harness.run();
+    let label = Str::ShowFolderTree.text(Locale::En);
+    let tree_y = harness.root().get_by_label(label).rect().min.y;
+    let toolbars_y = harness
+        .root()
+        .get_by_label(Str::MenuToolbars.text(Locale::En))
+        .rect()
+        .min
+        .y;
+    assert!(
+        tree_y < toolbars_y,
+        "Show folder tree must sit directly above the Toolbars submenu"
+    );
+    harness.root().get_by_label(label).click();
+    harness.run();
+    assert_eq!(harness.state().last_command(), Some(&Command::ToggleTree));
+    assert!(harness.state().view_options.show_tree);
+    harness.root().get_by_label("tree /");
+    harness
+        .root()
+        .get_by_label(Str::SidebarOpen.text(Locale::En));
+    harness.root().get_by_label("View").click();
+    harness.run();
+    harness.root().get_by_label(label).click();
+    harness.run();
+    assert!(!harness.state().view_options.show_tree);
+    assert!(harness.root().query_by_label("tree /").is_none());
 }
 
 #[test]
@@ -2539,6 +2642,7 @@ fn the_tree_renders_the_ancestor_chain_and_marks_the_current_folder() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
+    tree_on(&mut harness);
     wait_for(&mut harness, |app| {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
@@ -2572,6 +2676,7 @@ fn expanding_a_tree_node_requests_only_its_folder_children() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
+    tree_on(&mut harness);
     wait_for(&mut harness, |app| {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
@@ -2620,6 +2725,7 @@ fn an_expanding_tree_node_shows_pending_until_its_children_land() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
+    tree_on(&mut harness);
     wait_for(&mut harness, |app| {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
@@ -2664,6 +2770,7 @@ fn collapsing_a_tree_node_hides_children_without_re_requesting_them() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
+    tree_on(&mut harness);
     wait_for(&mut harness, |app| {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
@@ -2726,6 +2833,7 @@ fn clicking_a_tree_node_navigates_the_panel_and_the_list_follows() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
+    tree_on(&mut harness);
     wait_for(&mut harness, |app| {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
@@ -2754,6 +2862,7 @@ fn list_navigation_moves_the_tree_marker() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
+    tree_on(&mut harness);
     enter_dir(&mut harness, "sub");
     wait_for(&mut harness, |app| {
         app.panels[0].path == fake_path(&["root", "sub"]) && !app.panels[0].entries.is_empty()
@@ -2801,6 +2910,7 @@ fn tree_navigation_while_the_panel_is_listing_is_rejected_visibly() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
+    tree_on(&mut harness);
     enter_dir(&mut harness, "sub");
     assert!(harness.state().panels[0].list_rx.is_some());
     harness
@@ -6691,6 +6801,7 @@ fn dotfiles_and_dotdirectories_are_hidden_by_default() {
     let mut harness = state_harness(hidden_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    tree_on(&mut harness);
     wait_for(&mut harness, |app| {
         app.panels[0].tree.loaded.contains_key("/fake")
     });
@@ -6717,6 +6828,7 @@ fn ctrl_h_reveals_and_hides_dot_entries() {
     let mut harness = state_harness(hidden_panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    tree_on(&mut harness);
     harness.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::H);
     harness.run();
     assert_eq!(
@@ -9052,16 +9164,18 @@ fn resize_window(harness: &mut Harness<'static, App>, title: &str) -> (egui::Rec
 
 #[test]
 fn entry_list_and_tree_split_grow_with_the_window_width() {
-    let narrow = listed_panel_harness([900.0, 600.0], {
+    let mut narrow = listed_panel_harness([900.0, 600.0], {
         let mut app = default_panel_app();
         app.panel_count = 1;
         app
     });
-    let wide = listed_panel_harness([1600.0, 900.0], {
+    tree_on(&mut narrow);
+    let mut wide = listed_panel_harness([1600.0, 900.0], {
         let mut app = default_panel_app();
         app.panel_count = 1;
         app
     });
+    tree_on(&mut wide);
     let narrow_row = narrow.root().get_by_label("alpha.txt").rect();
     let wide_row = wide.root().get_by_label("alpha.txt").rect();
     assert!(
@@ -10147,6 +10261,7 @@ fn structural_borders_wrap_the_menu_panel_and_status_cells() {
 fn the_navigation_sidebar_and_breadcrumb_render_in_the_panel() {
     let mut harness = state_harness(selected_panel_app());
     harness.run();
+    tree_on(&mut harness);
     let root = harness.root();
     for section in [
         Str::SidebarArchive.text(Locale::En),

@@ -341,6 +341,7 @@ impl App {
             Command::TogglePanels => {
                 self.panel_count = if self.panel_count == 2 { 1 } else { 2 };
             }
+            Command::ToggleTree => self.view_options.show_tree = !self.view_options.show_tree,
             Command::FocusPanel { panel } => self.focused_panel = panel,
             Command::NavigatePanel { panel, path } => {
                 self.focused_panel = panel;
@@ -912,6 +913,13 @@ impl App {
                         if response.clicked() {
                             command = Some(Command::SortPanel { panel, key });
                         }
+                    }
+                    let show_tree = self.view_options.show_tree;
+                    let response = ui.add(
+                        egui::Button::new(Str::ShowFolderTree.text(locale)).selected(show_tree),
+                    );
+                    if response.clicked() {
+                        command = Some(Command::ToggleTree);
                     }
                     egui::menu::SubMenuButton::new(Str::MenuToolbars.text(locale)).ui(ui, |ui| {
                         let options = self.view_options;

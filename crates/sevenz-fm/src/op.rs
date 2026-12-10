@@ -864,6 +864,7 @@ impl WorkFolder {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ViewOptions {
     pub show_dots: bool,
+    pub show_tree: bool,
     pub show_hidden: bool,
     pub show_grid: bool,
     pub single_click: bool,
@@ -878,6 +879,7 @@ impl Default for ViewOptions {
     fn default() -> Self {
         Self {
             show_dots: true,
+            show_tree: false,
             show_hidden: false,
             show_grid: true,
             single_click: false,

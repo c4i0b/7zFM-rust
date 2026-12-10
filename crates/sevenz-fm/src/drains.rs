@@ -548,6 +548,13 @@ impl App {
                 None
             }
         } else if ctx.input(|i| {
+            i.key_pressed(egui::Key::B)
+                && i.modifiers.ctrl
+                && !i.modifiers.alt
+                && !i.modifiers.shift
+        }) {
+            Some(Command::ToggleTree)
+        } else if ctx.input(|i| {
             i.key_pressed(egui::Key::H)
                 && i.modifiers.ctrl
                 && !i.modifiers.alt
