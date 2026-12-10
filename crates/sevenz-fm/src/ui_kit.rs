@@ -251,6 +251,18 @@ pub fn text_width(ui: &egui::Ui, text: &str) -> f32 {
         .x
 }
 
+pub fn small_text_width(ui: &egui::Ui, text: &str) -> f32 {
+    egui::WidgetText::from(text.to_owned())
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::FontSelection::Style(egui::TextStyle::Small),
+        )
+        .size()
+        .x
+}
+
 pub fn label_reserve(ui: &egui::Ui, text: &str) -> f32 {
     egui::WidgetText::from(text.to_owned())
         .strong()
@@ -301,8 +313,121 @@ pub fn dialog_field_row(
     .inner
 }
 
-pub fn column_header(ui: &mut egui::Ui, label: &str, width: f32) -> egui::Response {
-    ui.add_sized([width, 20.0], egui::Button::new(label))
+pub const DETAIL_ROW_HEIGHT: f32 = 16.0;
+pub const DETAIL_HEADER_HEIGHT: f32 = 16.0;
+
+fn detail_font(ui: &egui::Ui, numeric: bool) -> egui::FontId {
+    let style = ui.ctx().style_of(if ui.visuals().dark_mode {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    });
+    let mut font = style
+        .text_styles
+        .get(&egui::TextStyle::Small)
+        .cloned()
+        .unwrap_or_else(|| egui::FontId::proportional(11.5));
+    if numeric {
+        font.family = egui::FontFamily::Monospace;
+    }
+    font
+}
+
+fn cell_color(ui: &egui::Ui, selected: bool) -> egui::Color32 {
+    if selected {
+        crate::chrome::decor(crate::theme::current(ui.ctx()), ui.visuals().dark_mode).select_text
+    } else {
+        ui.visuals().text_color()
+    }
+}
+
+pub fn detail_name_cell(
+    ui: &mut egui::Ui,
+    label: &str,
+    width: f32,
+    selected: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(width, DETAIL_ROW_HEIGHT),
+        egui::Sense::click_and_drag(),
+    );
+    ui.painter().with_clip_rect(rect).text(
+        egui::pos2(rect.min.x + 2.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        detail_font(ui, false),
+        cell_color(ui, selected),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    response
+}
+
+pub fn detail_value_cell(
+    ui: &mut egui::Ui,
+    label: &str,
+    width: f32,
+    numeric: bool,
+    selected: bool,
+) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, DETAIL_ROW_HEIGHT), egui::Sense::hover());
+    if !label.is_empty() {
+        ui.painter().with_clip_rect(rect).text(
+            egui::pos2(rect.max.x - 2.0, rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            label,
+            detail_font(ui, numeric),
+            cell_color(ui, selected),
+        );
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label.to_owned()));
+    response
+}
+
+pub fn column_header(
+    ui: &mut egui::Ui,
+    label: &str,
+    width: f32,
+    sorted: Option<bool>,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(width, DETAIL_HEADER_HEIGHT),
+        egui::Sense::click(),
+    );
+    ui.painter().text(
+        egui::pos2(rect.min.x + 2.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        detail_font(ui, false),
+        ui.visuals().text_color(),
+    );
+    if let Some(ascending) = sorted {
+        let tip = if ascending {
+            rect.max.y - 3.0
+        } else {
+            rect.min.y + 3.0
+        };
+        let base = rect.max.x - 9.0;
+        let color = crate::chrome::spec_color(ui);
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![
+                egui::pos2(base - 3.0, tip),
+                egui::pos2(base + 3.0, tip),
+                egui::pos2(
+                    base,
+                    if ascending {
+                        rect.min.y + 3.0
+                    } else {
+                        rect.max.y - 3.0
+                    },
+                ),
+            ],
+            color,
+            egui::Stroke::NONE,
+        ));
+    }
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    response
 }
 
 pub fn status_bar(ui: &mut egui::Ui, path: &str, cells: &[String]) {

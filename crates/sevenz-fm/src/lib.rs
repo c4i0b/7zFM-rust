@@ -1,8 +1,8 @@
 use eframe::egui;
 use sevenz_fm_core::{
     AddOptions, BackendDecision, CopyInfo, Entry, Format, InfoValue, Level, Method, OverwriteMode,
-    PathMode, ProgressCounts, UpdateMode, archive_entry_to_fs, child_path, format_size,
-    is_archive_candidate,
+    PathMode, ProgressCounts, UpdateMode, archive_child_counts, archive_entry_to_fs,
+    archive_folder_size, child_path, format_size, is_archive_candidate,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -26,7 +26,8 @@ pub use command::{
 pub use panel::{FlatListerProvider, FsListerProvider, Panel};
 pub use sevenz_fm_core::{
     BenchmarkOptions, Column, ColumnVisibility, ConflictInfo, FileInfo, FileOverwrite, FsEntry,
-    HashAlgorithm, HashOptions, Locale, SortKey, SortState, Str, TimeDisplay, format_time,
+    HashAlgorithm, HashOptions, Locale, SortKey, SortState, Str, TimeDisplay, column_value,
+    format_time,
 };
 
 pub const APP_ICON: &[u8] = include_bytes!("assets/fm48.rgba");
@@ -1405,7 +1406,7 @@ impl Default for ViewOptions {
             show_standard_toolbar: true,
             large_buttons: false,
             show_buttons_text: true,
-            time_display: TimeDisplay::Second,
+            time_display: TimeDisplay::Minute,
         }
     }
 }
@@ -1872,6 +1873,7 @@ impl App {
                         created: None,
                         folders: None,
                         files: None,
+                        archive: None,
                     },
                 );
                 sevenz_fm_core::move_focus(&rows, delta, shift, &mut self.panels[panel].selection);
@@ -5777,6 +5779,106 @@ impl App {
         }
     }
 
+    fn archive_list_rows(&self) -> Vec<FsEntry> {
+        let mut rows: Vec<FsEntry> = self.entries.iter().map(archive_entry_to_fs).collect();
+        for row in &mut rows {
+            if row.is_dir {
+                let (folders, files) = archive_child_counts(&self.entries, &row.name);
+                row.folders = folders;
+                row.files = files;
+                row.size = archive_folder_size(&self.entries, &row.name);
+            }
+        }
+        rows
+    }
+
+    fn render_archive_list(&self, ui: &mut egui::Ui, locale: Locale) -> Option<String> {
+        let rows = self.archive_list_rows();
+        let columns = ColumnVisibility::default().archive_columns();
+        let measured = |ui: &mut egui::Ui, text: &str| ui_kit::small_text_width(ui, text) + 10.0;
+        let mut widths = Vec::new();
+        for column in columns.iter().skip(1) {
+            let mut width = measured(ui, column.header().text(locale));
+            for row in &rows {
+                let value = column_value(row, *column, self.view_options.time_display);
+                width = width.max(measured(ui, &value));
+            }
+            widths.push(width);
+        }
+        let available = ui.available_width();
+        let min_name = (available * 0.25).max(60.0);
+        let budget = (available - min_name).max(0.0);
+        let measured_sum: f32 = widths.iter().sum();
+        if measured_sum > budget && measured_sum > 0.0 {
+            let scale = budget / measured_sum;
+            for width in &mut widths {
+                *width = (*width * scale).max(24.0);
+            }
+        }
+        let fixed: f32 = widths.iter().sum();
+        let name_width = (available - fixed).max(60.0);
+        let spacing = ui.spacing().item_spacing;
+        let interact = ui.spacing().interact_size;
+        let mut toggled = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .scroll_bar_visibility(
+                egui::containers::scroll_area::ScrollBarVisibility::AlwaysVisible,
+            )
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.spacing_mut().interact_size.y = ui_kit::DETAIL_ROW_HEIGHT;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui_kit::column_header(ui, Str::ColumnName.text(locale), name_width, None);
+                    for (column, width) in columns.iter().skip(1).zip(&widths) {
+                        ui_kit::column_header(ui, column.header().text(locale), *width, None);
+                    }
+                });
+                for row in &rows {
+                    let selected = self.selected.contains(&row.name);
+                    if selected {
+                        let band = egui::Rect::from_min_size(
+                            ui.cursor().min,
+                            egui::vec2(name_width + fixed, ui_kit::DETAIL_ROW_HEIGHT),
+                        );
+                        crate::chrome::full_row_selection(ui, band, row.is_dir);
+                    }
+                    let response = ui
+                        .horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let response =
+                                ui_kit::detail_name_cell(ui, &row.name, name_width, selected);
+                            for (column, width) in columns.iter().skip(1).zip(&widths) {
+                                ui_kit::detail_value_cell(
+                                    ui,
+                                    &column_value(row, *column, self.view_options.time_display),
+                                    *width,
+                                    matches!(
+                                        column,
+                                        Column::Size
+                                            | Column::PackedSize
+                                            | Column::Crc
+                                            | Column::Block
+                                    ),
+                                    selected,
+                                );
+                            }
+                            response
+                        })
+                        .inner;
+                    if response.clicked() {
+                        toggled = Some(row.name.clone());
+                    }
+                    response.dnd_set_drag_payload(row.name.clone());
+                    crate::chrome::row_separator(ui, response.rect);
+                }
+                ui.spacing_mut().item_spacing = spacing;
+                ui.spacing_mut().interact_size = interact;
+            });
+        toggled
+    }
+
     pub fn render(&mut self, ui: &mut egui::Ui) {
         let theme_state = (self.theme, self.theme_mode);
         if self.theme_rendered != Some(theme_state) {
@@ -6354,41 +6456,10 @@ impl App {
             ui_kit::status_bar(ui, &path, &cells);
         });
         egui::CentralPanel::default().show(ui, |ui| {
+            let mut archive_toggle = None;
             let (_, dropped) = ui.dnd_drop_zone::<String, ()>(egui::Frame::default(), |ui| {
                 if self.archive.is_some() {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            egui::Grid::new("entries")
-                                .striped(true)
-                                .num_columns(3)
-                                .show(ui, |ui| {
-                                    ui.strong(Str::ColumnName.text(locale));
-                                    ui.strong(Str::ColumnSize.text(locale));
-                                    ui.strong(Str::ColumnModified.text(locale));
-                                    ui.end_row();
-                                    let mut toggled: Option<String> = None;
-                                    for entry in &self.entries {
-                                        let selected = self.selected.contains(&entry.path);
-                                        let response = ui.add(
-                                            egui::Button::selectable(selected, &entry.path)
-                                                .sense(egui::Sense::click_and_drag()),
-                                        );
-                                        if response.clicked() {
-                                            toggled = Some(entry.path.clone());
-                                        }
-                                        response.dnd_set_drag_payload(entry.path.clone());
-                                        ui.label(
-                                            entry.size.map(|s| s.to_string()).unwrap_or_default(),
-                                        );
-                                        ui.label(entry.modified.clone().unwrap_or_default());
-                                        ui.end_row();
-                                    }
-                                    if let Some(path) = toggled {
-                                        self.dispatch(Command::ToggleSelection { path });
-                                    }
-                                });
-                        });
+                    archive_toggle = self.render_archive_list(ui, locale);
                 } else {
                     let mut commands = Vec::new();
                     let tools = panel::ToolAvailability {
@@ -6456,6 +6527,9 @@ impl App {
                     }
                 }
             });
+            if let Some(path) = archive_toggle {
+                self.dispatch(Command::ToggleSelection { path });
+            }
             if let Some(dropped) = dropped {
                 let dropped = dropped.as_str();
                 let paths: Vec<String> = if self.selected.contains(dropped) {

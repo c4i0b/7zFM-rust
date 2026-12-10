@@ -33,7 +33,7 @@ pub struct Decor {
     surface: egui::Color32,
     text: egui::Color32,
     select_fill: egui::Color32,
-    select_text: egui::Color32,
+    pub select_text: egui::Color32,
     hover: egui::Color32,
     chevrons: bool,
     dotted_guides: bool,
@@ -679,6 +679,10 @@ pub fn frame(ui: &egui::Ui, rect: egui::Rect, sunken: bool) {
     );
 }
 
+pub fn spec_color(ui: &egui::Ui) -> egui::Color32 {
+    spec(theme::current(ui.ctx()), ui.visuals().dark_mode).accent
+}
+
 pub fn row_separator(ui: &egui::Ui, rect: egui::Rect) {
     let s = spec(theme::current(ui.ctx()), ui.visuals().dark_mode);
     line_h(
@@ -811,13 +815,7 @@ pub fn icon(ui: &egui::Ui, kind: Icon, rect: egui::Rect, color: egui::Color32, o
     }
 }
 
-pub fn full_row_selection(
-    ui: &egui::Ui,
-    row: egui::Rect,
-    headers: &[egui::Rect],
-    cells: &[String],
-    is_dir: bool,
-) {
+pub fn full_row_selection(ui: &egui::Ui, row: egui::Rect, is_dir: bool) {
     let id = theme::current(ui.ctx());
     let dark = ui.visuals().dark_mode;
     let s = spec(id, dark);
@@ -828,40 +826,6 @@ pub fn full_row_selection(
     );
     let painter = ui.painter();
     painter.rect_filled(fill, egui::CornerRadius::same(d.row_radius), d.select_fill);
-    let style = ui.ctx().style_of(if dark {
-        egui::Theme::Dark
-    } else {
-        egui::Theme::Light
-    });
-    let name_font = style
-        .text_styles
-        .get(&egui::TextStyle::Button)
-        .cloned()
-        .unwrap_or_else(|| egui::FontId::proportional(14.0));
-    let body_font = style
-        .text_styles
-        .get(&egui::TextStyle::Body)
-        .cloned()
-        .unwrap_or_else(|| egui::FontId::proportional(14.0));
-    for (index, header) in headers.iter().enumerate() {
-        let Some(text) = cells.get(index) else {
-            continue;
-        };
-        if text.is_empty() {
-            continue;
-        }
-        painter.text(
-            egui::Pos2::new(header.center().x, fill.center().y),
-            egui::Align2::CENTER_CENTER,
-            text,
-            if index == 0 {
-                name_font.clone()
-            } else {
-                body_font.clone()
-            },
-            d.select_text,
-        );
-    }
     let icon_rect = egui::Rect::from_min_size(
         egui::Pos2::new(fill.min.x + 7.0, fill.center().y - 5.0),
         egui::vec2(13.0, 11.0),

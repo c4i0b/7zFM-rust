@@ -76,6 +76,7 @@ fn is_intentionally_identical(locale: Locale, key: Str) -> bool {
                 | Str::FormatLabel
                 | Str::LevelLabel
                 | Str::Threads
+                | Str::ColumnBlock
                 | Str::MenuBenchmark
         ),
         Locale::Fr => matches!(

@@ -27,6 +27,7 @@ fn fs_entry(name: &str, is_dir: bool, size: Option<u64>) -> FsEntry {
         created: None,
         folders: None,
         files: None,
+        archive: None,
     }
 }
 

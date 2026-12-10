@@ -2,7 +2,17 @@ use crate::{Entry, FileInfo, Str, child_entries, slt_timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArchiveMeta {
+    pub packed_size: Option<u64>,
+    pub attributes: Option<String>,
+    pub crc: Option<String>,
+    pub encrypted: Option<String>,
+    pub method: Option<String>,
+    pub block: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FsEntry {
     pub name: String,
     pub is_dir: bool,
@@ -11,6 +21,7 @@ pub struct FsEntry {
     pub created: Option<u64>,
     pub folders: Option<usize>,
     pub files: Option<usize>,
+    pub archive: Option<ArchiveMeta>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +54,12 @@ pub enum Column {
     Comment,
     Folders,
     Files,
+    PackedSize,
+    Attributes,
+    Crc,
+    Encrypted,
+    Method,
+    Block,
 }
 
 impl Column {
@@ -56,6 +73,27 @@ impl Column {
         Column::Files,
     ];
 
+    pub const EXTRA: [Column; 6] = [
+        Column::PackedSize,
+        Column::Attributes,
+        Column::Crc,
+        Column::Encrypted,
+        Column::Method,
+        Column::Block,
+    ];
+
+    pub const ARCHIVE: [Column; 9] = [
+        Column::Name,
+        Column::Size,
+        Column::PackedSize,
+        Column::Modified,
+        Column::Attributes,
+        Column::Crc,
+        Column::Encrypted,
+        Column::Method,
+        Column::Block,
+    ];
+
     pub fn header(self) -> Str {
         match self {
             Column::Name => Str::ColumnName,
@@ -65,6 +103,12 @@ impl Column {
             Column::Comment => Str::ColumnComment,
             Column::Folders => Str::ColumnFolders,
             Column::Files => Str::ColumnFiles,
+            Column::PackedSize => Str::RowPackedSize,
+            Column::Attributes => Str::RowAttributes,
+            Column::Crc => Str::MenuCrc,
+            Column::Encrypted => Str::ColumnEncrypted,
+            Column::Method => Str::ColumnMethod,
+            Column::Block => Str::ColumnBlock,
         }
     }
 
@@ -73,7 +117,7 @@ impl Column {
             Column::Name => Some(SortKey::Name),
             Column::Size => Some(SortKey::Size),
             Column::Modified => Some(SortKey::Modified),
-            Column::Created | Column::Comment | Column::Folders | Column::Files => None,
+            _ => None,
         }
     }
 }
@@ -81,7 +125,7 @@ impl Column {
 pub fn column_value(entry: &FsEntry, column: Column, time: TimeDisplay) -> String {
     match column {
         Column::Name => entry.name.clone(),
-        Column::Size => entry.size.map(|size| size.to_string()).unwrap_or_default(),
+        Column::Size => entry.size.map(format_size).unwrap_or_default(),
         Column::Modified => entry
             .modified
             .map(|secs| format_time(secs, time))
@@ -99,6 +143,36 @@ pub fn column_value(entry: &FsEntry, column: Column, time: TimeDisplay) -> Strin
             .files
             .map(|count| count.to_string())
             .unwrap_or_default(),
+        Column::PackedSize => entry
+            .archive
+            .as_ref()
+            .and_then(|meta| meta.packed_size.map(format_size))
+            .unwrap_or_default(),
+        Column::Attributes => entry
+            .archive
+            .as_ref()
+            .and_then(|meta| meta.attributes.clone())
+            .unwrap_or_default(),
+        Column::Crc => entry
+            .archive
+            .as_ref()
+            .and_then(|meta| meta.crc.clone())
+            .unwrap_or_default(),
+        Column::Encrypted => entry
+            .archive
+            .as_ref()
+            .and_then(|meta| meta.encrypted.clone())
+            .unwrap_or_default(),
+        Column::Method => entry
+            .archive
+            .as_ref()
+            .and_then(|meta| meta.method.clone())
+            .unwrap_or_default(),
+        Column::Block => entry
+            .archive
+            .as_ref()
+            .and_then(|meta| meta.block.clone())
+            .unwrap_or_default(),
     }
 }
 
@@ -111,6 +185,12 @@ pub struct ColumnVisibility {
     pub comment: bool,
     pub folders: bool,
     pub files: bool,
+    pub packed_size: bool,
+    pub attributes: bool,
+    pub crc: bool,
+    pub encrypted: bool,
+    pub method: bool,
+    pub block: bool,
 }
 
 impl Default for ColumnVisibility {
@@ -123,6 +203,12 @@ impl Default for ColumnVisibility {
             comment: true,
             folders: true,
             files: true,
+            packed_size: true,
+            attributes: true,
+            crc: true,
+            encrypted: true,
+            method: true,
+            block: true,
         }
     }
 }
@@ -137,6 +223,12 @@ impl ColumnVisibility {
             Column::Comment => self.comment,
             Column::Folders => self.folders,
             Column::Files => self.files,
+            Column::PackedSize => self.packed_size,
+            Column::Attributes => self.attributes,
+            Column::Crc => self.crc,
+            Column::Encrypted => self.encrypted,
+            Column::Method => self.method,
+            Column::Block => self.block,
         }
     }
 
@@ -149,11 +241,24 @@ impl ColumnVisibility {
             Column::Comment => self.comment = !self.comment,
             Column::Folders => self.folders = !self.folders,
             Column::Files => self.files = !self.files,
+            Column::PackedSize => self.packed_size = !self.packed_size,
+            Column::Attributes => self.attributes = !self.attributes,
+            Column::Crc => self.crc = !self.crc,
+            Column::Encrypted => self.encrypted = !self.encrypted,
+            Column::Method => self.method = !self.method,
+            Column::Block => self.block = !self.block,
         }
     }
 
     pub fn columns(self) -> Vec<Column> {
         Column::ALL
+            .into_iter()
+            .filter(|column| self.visible(*column))
+            .collect()
+    }
+
+    pub fn archive_columns(self) -> Vec<Column> {
+        Column::ARCHIVE
             .into_iter()
             .filter(|column| self.visible(*column))
             .collect()
@@ -433,8 +538,8 @@ fn set_selected(selection: &mut Selection, name: &str, select: bool) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TimeDisplay {
     Day,
-    Minute,
     #[default]
+    Minute,
     Second,
 }
 
@@ -463,7 +568,7 @@ pub fn format_time(secs: u64, level: TimeDisplay) -> String {
 }
 
 pub fn format_modified(secs: u64) -> String {
-    format_time(secs, TimeDisplay::Second)
+    format_time(secs, TimeDisplay::Minute)
 }
 
 pub fn format_size(value: u64) -> String {
@@ -487,7 +592,31 @@ pub fn archive_entry_to_fs(entry: &Entry) -> FsEntry {
         created: None,
         folders: None,
         files: None,
+        archive: Some(ArchiveMeta {
+            packed_size: entry.packed_size,
+            attributes: entry.attributes.clone(),
+            crc: entry.crc.clone(),
+            encrypted: entry.encrypted.clone(),
+            method: entry.method.clone(),
+            block: entry.block.clone(),
+        }),
     }
+}
+
+pub fn archive_folder_size(entries: &[Entry], parent: &str) -> Option<u64> {
+    let prefix = if parent.is_empty() {
+        String::new()
+    } else {
+        format!("{parent}/")
+    };
+    Some(
+        entries
+            .iter()
+            .filter(|entry| !entry.is_dir())
+            .filter(|entry| entry.path.starts_with(&prefix))
+            .filter_map(|entry| entry.size)
+            .sum(),
+    )
 }
 
 pub fn archive_child_counts(entries: &[Entry], parent: &str) -> (Option<usize>, Option<usize>) {
@@ -702,6 +831,7 @@ mod tests {
             created: None,
             folders: None,
             files: None,
+            archive: None,
         }
     }
 
@@ -1160,12 +1290,12 @@ mod tests {
         );
         assert_eq!(
             format_modified(seconds),
-            format_time(seconds, TimeDisplay::Second)
+            format_time(seconds, TimeDisplay::Minute)
         );
     }
 
     #[test]
-    fn format_modified_round_trips_the_fixture_timestamps() {
+    fn format_modified_round_trips_the_fixture_timestamps_at_minute_precision() {
         let modified: Vec<String> = parse_slt(FIXTURE)
             .into_iter()
             .filter_map(|entry| entry.modified)
@@ -1174,9 +1304,119 @@ mod tests {
         for value in modified {
             let seconds = slt_timestamp(&value).expect("fixture timestamp");
             let formatted = format_modified(seconds);
-            assert_eq!(formatted, "2026-12-08 10:56:26");
-            assert_eq!(slt_timestamp(&formatted), Some(seconds));
+            assert_eq!(formatted, "2026-12-08 10:56");
+            assert!(!formatted.contains('.'));
+            assert_eq!(
+                slt_timestamp(&format!("{formatted}:00")),
+                Some(seconds - seconds % 60)
+            );
         }
+    }
+
+    #[test]
+    fn time_display_defaults_to_the_upstream_minute_level() {
+        assert_eq!(TimeDisplay::default(), TimeDisplay::Minute);
+        let seconds = slt_timestamp("2026-12-08 10:56:26").expect("fixture timestamp");
+        assert_eq!(format_modified(seconds), "2026-12-08 10:56");
+    }
+
+    #[test]
+    fn format_size_groups_thousands_with_spaces() {
+        assert_eq!(format_size(0), "0");
+        assert_eq!(format_size(999), "999");
+        assert_eq!(format_size(2_048), "2 048");
+        assert_eq!(format_size(123_456), "123 456");
+        assert_eq!(format_size(1_234_567_890), "1 234 567 890");
+    }
+
+    #[test]
+    fn column_values_group_sizes_and_format_minutes() {
+        let stamp = slt_timestamp("2026-12-08 10:56:26").expect("fixture timestamp");
+        let row = entry("a.txt", false, Some(2_048), Some(stamp));
+        assert_eq!(
+            column_value(&row, Column::Size, TimeDisplay::Minute),
+            "2 048"
+        );
+        assert_eq!(
+            column_value(&row, Column::Modified, TimeDisplay::Minute),
+            "2026-12-08 10:56"
+        );
+        assert_eq!(column_value(&row, Column::Created, TimeDisplay::Minute), "");
+    }
+
+    #[test]
+    fn archive_column_headers_name_the_slt_property_captions() {
+        assert_eq!(Column::PackedSize.header(), Str::RowPackedSize);
+        assert_eq!(Column::Attributes.header(), Str::RowAttributes);
+        assert_eq!(Column::Crc.header(), Str::MenuCrc);
+        assert_eq!(Column::Encrypted.header(), Str::ColumnEncrypted);
+        assert_eq!(Column::Method.header(), Str::ColumnMethod);
+        assert_eq!(Column::Block.header(), Str::ColumnBlock);
+        assert_eq!(Str::ColumnEncrypted.text(crate::Locale::En), "Encrypted");
+        assert_eq!(Str::ColumnMethod.text(crate::Locale::En), "Method");
+        assert_eq!(Str::ColumnBlock.text(crate::Locale::En), "Block");
+    }
+
+    #[test]
+    fn archive_column_values_render_the_slt_metadata() {
+        let row = FsEntry {
+            archive: Some(ArchiveMeta {
+                packed_size: Some(58),
+                attributes: Some("A -rw-r--r--".to_owned()),
+                crc: Some("DBF51FFF".to_owned()),
+                encrypted: Some("-".to_owned()),
+                method: Some("LZMA2:12".to_owned()),
+                block: Some("0".to_owned()),
+            }),
+            ..entry("hello.txt", false, Some(23), None)
+        };
+        let time = TimeDisplay::Minute;
+        assert_eq!(column_value(&row, Column::PackedSize, time), "58");
+        assert_eq!(column_value(&row, Column::Attributes, time), "A -rw-r--r--");
+        assert_eq!(column_value(&row, Column::Crc, time), "DBF51FFF");
+        assert_eq!(column_value(&row, Column::Encrypted, time), "-");
+        assert_eq!(column_value(&row, Column::Method, time), "LZMA2:12");
+        assert_eq!(column_value(&row, Column::Block, time), "0");
+        let plain = entry("local.txt", false, Some(1), None);
+        for column in [
+            Column::PackedSize,
+            Column::Attributes,
+            Column::Crc,
+            Column::Encrypted,
+            Column::Method,
+            Column::Block,
+        ] {
+            assert_eq!(column_value(&plain, column, time), "");
+        }
+    }
+
+    #[test]
+    fn archive_folder_size_sums_every_descendant_file() {
+        let entries = parse_slt(FIXTURE);
+        assert_eq!(archive_folder_size(&entries, ""), Some(54));
+        assert_eq!(archive_folder_size(&entries, "dir"), Some(7));
+        assert_eq!(archive_folder_size(&entries, "empty"), Some(0));
+    }
+
+    #[test]
+    fn archive_and_filesystem_columns_stay_distinct() {
+        assert_eq!(
+            Column::ARCHIVE.map(|column| column.header().text(crate::Locale::En)),
+            [
+                "Name",
+                "Size",
+                "Packed Size",
+                "Modified",
+                "Attributes",
+                "CRC",
+                "Encrypted",
+                "Method",
+                "Block"
+            ]
+        );
+        let columns = ColumnVisibility::default();
+        assert_eq!(columns.columns(), Column::ALL.to_vec());
+        assert_eq!(columns.archive_columns(), Column::ARCHIVE.to_vec());
     }
 
     #[test]
@@ -1187,11 +1427,16 @@ mod tests {
             packed_size: None,
             attributes: Some("D".to_owned()),
             modified: Some("2026-12-08 10:56:26".to_owned()),
+            ..crate::Entry::default()
         };
-        assert_eq!(
-            archive_entry_to_fs(&source),
-            entry("dir", true, Some(0), slt_timestamp("2026-12-08 10:56:26"))
-        );
+        let expected = FsEntry {
+            archive: Some(ArchiveMeta {
+                attributes: Some("D".to_owned()),
+                ..ArchiveMeta::default()
+            }),
+            ..entry("dir", true, Some(0), slt_timestamp("2026-12-08 10:56:26"))
+        };
+        assert_eq!(archive_entry_to_fs(&source), expected);
     }
 
     #[test]
@@ -1281,6 +1526,7 @@ mod tests {
             packed_size: Some(12),
             attributes: Some("A".to_owned()),
             modified: Some("2026-12-08 10:56:26".to_owned()),
+            ..crate::Entry::default()
         };
         assert_eq!(
             archive_info_rows("/fake/a.7z/sub/a.txt", "a.txt", &entry),
@@ -1322,11 +1568,11 @@ mod tests {
                 (Str::RowSize, InfoValue::Text("23".to_owned())),
                 (
                     Str::RowModified,
-                    InfoValue::Text("2026-12-08 10:56:26".to_owned()),
+                    InfoValue::Text("2026-12-08 10:56".to_owned()),
                 ),
                 (
                     Str::RowAccessed,
-                    InfoValue::Text("2026-12-08 10:57:26".to_owned()),
+                    InfoValue::Text("2026-12-08 10:57".to_owned()),
                 ),
                 (Str::RowAttributes, InfoValue::Text("A".to_owned())),
             ]
@@ -1452,8 +1698,8 @@ mod tests {
             ..entry("sub", true, None, Some(stamp))
         };
         assert_eq!(
-            column_value(&folder, Column::Created, TimeDisplay::Second),
-            "2026-12-08 10:56:26"
+            column_value(&folder, Column::Created, TimeDisplay::Minute),
+            "2026-12-08 10:56"
         );
         assert_eq!(
             column_value(&folder, Column::Created, TimeDisplay::Day),
@@ -1506,6 +1752,7 @@ mod tests {
             packed_size: None,
             attributes: Some("D".to_owned()),
             modified: Some("2026-12-08 10:56:26".to_owned()),
+            ..crate::Entry::default()
         };
         let mapped = archive_entry_to_fs(&source);
         assert_eq!(mapped.created, None);

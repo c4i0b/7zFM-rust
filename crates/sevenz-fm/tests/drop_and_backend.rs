@@ -191,6 +191,7 @@ fn dragging_a_panel_row_into_the_panel_opens_the_extract_dialog_for_that_archive
                 created: None,
                 folders: None,
                 files: None,
+                archive: None,
             }])
         } else {
             Ok(Vec::new())

@@ -2116,7 +2116,7 @@ fn status_bar_shows_upstream_selected_total_and_size_date_cells_parity_s_n_selec
     assert!(status_bar_has_label(&harness, "100"));
     assert!(status_bar_has_label(
         &harness,
-        &format_time(200, TimeDisplay::Second)
+        &format_time(200, TimeDisplay::Minute)
     ));
     harness
         .root()
@@ -2127,7 +2127,7 @@ fn status_bar_shows_upstream_selected_total_and_size_date_cells_parity_s_n_selec
     assert!(status_bar_has_label(&harness, "150"));
     assert!(status_bar_has_label(
         &harness,
-        &format_time(300, TimeDisplay::Second)
+        &format_time(300, TimeDisplay::Minute)
     ));
 }
 
@@ -2195,6 +2195,7 @@ fn fs_entry(name: &str, is_dir: bool, size: Option<u64>, modified: Option<u64>) 
         created: None,
         folders: None,
         files: None,
+        archive: None,
     }
 }
 
@@ -3114,6 +3115,7 @@ fn archive_entry(path: &str, is_dir: bool, size: Option<u64>) -> sevenz_fm_core:
         packed_size: None,
         attributes: Some(if is_dir { "D" } else { "A" }.to_owned()),
         modified: Some("2026-12-08 10:00:00".to_owned()),
+        ..sevenz_fm_core::Entry::default()
     }
 }
 
@@ -6491,6 +6493,7 @@ fn options_folders_page_switches_pages_and_persists_the_working_folder_parity_d_
         created: None,
         folders: None,
         files: None,
+        archive: None,
     }];
     harness.state_mut().dispatch(Command::OpenPanelEntry {
         panel: 0,
@@ -6542,12 +6545,17 @@ fn options_settings_page_time_levels_change_panel_timestamps_parity_m_view_time_
         created: None,
         folders: None,
         files: None,
+        archive: None,
     }];
     harness.run();
     let day = format_time(NOW, TimeDisplay::Day);
     let minute = format_time(NOW, TimeDisplay::Minute);
     let second = format_time(NOW, TimeDisplay::Second);
-    harness.root().get_by_label(&second);
+    harness.root().get_by_label(&minute);
+    assert!(
+        harness.root().query_by_label(&second).is_none(),
+        "the panel defaults to upstream's minute precision"
+    );
     harness.state_mut().dispatch(Command::OpenOptions);
     harness.run();
     harness.root().get_by_label("Settings").click();
@@ -6561,8 +6569,11 @@ fn options_settings_page_time_levels_change_panel_timestamps_parity_m_view_time_
     let root = harness.root();
     root.get_by_label("Time");
     root.get_by_label(&day);
-    root.get_by_label(&minute);
-    assert!(root.query_all_by_label(&second).count() >= 2);
+    assert!(
+        root.query_all_by_label(&minute).count() >= 2,
+        "the MIN radio and the panel cell must both show the minute caption"
+    );
+    root.get_by_label(&second);
     root.query_all_by_label(&day)
         .last()
         .expect("day radio")
@@ -7451,7 +7462,7 @@ fn real_folder_rows_render_created_and_child_counts_from_metadata() {
     if let Some(created) = expected_created {
         harness
             .root()
-            .get_by_label(&format_time(created, TimeDisplay::Second));
+            .get_by_label(&format_time(created, TimeDisplay::Minute));
     }
     harness.root().get_by_label("1");
     harness.root().get_by_label("2");
@@ -7484,8 +7495,21 @@ fn archive_rows_have_no_created_value_and_count_only_real_children() {
         .expect("file row");
     assert_eq!((file.folders, file.files), (None, None));
     harness.run();
-    harness.root().get_by_label("Created");
-    harness.root().get_by_label("Comment");
+    for caption in [
+        "Packed Size",
+        "Attributes",
+        "CRC",
+        "Encrypted",
+        "Method",
+        "Block",
+    ] {
+        assert!(
+            harness.root().query_all_by_label(caption).count() > 0,
+            "the archive view must show the {caption} column"
+        );
+    }
+    assert!(harness.root().query_by_label("Created").is_none());
+    assert!(harness.root().query_by_label("Comment").is_none());
 }
 
 fn engine_recorder() -> (App, Arc<Mutex<Vec<Op>>>, mpsc::Sender<()>) {
@@ -7505,7 +7529,12 @@ fn engine_recorder() -> (App, Arc<Mutex<Vec<Op>>>, mpsc::Sender<()>) {
 
 fn open_crc_submenu(harness: &mut Harness<'static, App>) {
     open_top_menu(harness, "File");
-    harness.root().get_by_label("CRC").click();
+    harness
+        .root()
+        .query_all_by_label("CRC")
+        .next()
+        .expect("the File menu must offer CRC")
+        .click();
     harness.run();
     harness.run();
 }
@@ -10258,4 +10287,279 @@ fn toolbar_row_stays_compact_in_every_theme() {
             "{theme:?} must not inflate the toolbar row with a frame: {rect:?}"
         );
     }
+}
+
+fn panel_harness_at(size: [f32; 2]) -> Harness<'static, App> {
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    listed_panel_harness(size, app)
+}
+
+#[test]
+fn detail_rows_have_upstream_pitch_at_two_viewports() {
+    for size in [[1000.0, 700.0], [1280.0, 800.0]] {
+        let harness = panel_harness_at(size);
+        let rects: Vec<egui::Rect> = ["sub", "zdir", "alpha.txt", "beta.txt", "middle.txt"]
+            .iter()
+            .map(|name| harness.root().get_by_label(name).rect())
+            .collect();
+        for pitch in rects.windows(2).map(|pair| pair[1].min.y - pair[0].min.y) {
+            assert!(
+                (15.0..=19.0).contains(&pitch),
+                "row pitch must match upstream's 17px within 2px at {size:?}: {pitch} rects={rects:?}"
+            );
+        }
+        assert!(
+            (12.0..=18.0).contains(&rects[0].height()),
+            "rows must stay legible without the old 30px padding: {:?}",
+            rects[0]
+        );
+    }
+}
+
+#[test]
+fn column_headers_are_flat_left_aligned_and_show_the_sort_indicator() {
+    let harness = panel_harness_at([1280.0, 800.0]);
+    let name = harness.root().get_by_label("Name").rect();
+    let size = harness.root().get_by_label("Size").rect();
+    assert!(
+        name.height() <= 18.0,
+        "the header row must be short like upstream: {name:?}"
+    );
+    let texts: Vec<&egui::epaint::TextShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => Some(shape),
+            _ => None,
+        })
+        .collect();
+    let caption = |text: &str| {
+        texts
+            .iter()
+            .find(|shape| shape.galley.job.text == text)
+            .unwrap_or_else(|| panic!("missing {text} caption"))
+    };
+    assert!(
+        (caption("Name").pos.x - name.min.x).abs() < 8.0,
+        "Name caption must be left aligned"
+    );
+    assert!(
+        (caption("Size").pos.x - size.min.x).abs() < 8.0,
+        "Size caption must be left aligned"
+    );
+    let rounded = harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Rect(shape)
+            if shape.corner_radius != egui::CornerRadius::ZERO
+                && shape.rect.intersects(name)
+                && shape.rect.height() <= name.height() + 2.0)
+    });
+    assert!(!rounded, "headers must be flat, not rounded pills");
+    let separator = harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::LineSegment { points, stroke }
+            if stroke.width <= 1.0
+                && (points[0].x - name.max.x).abs() < 0.75
+                && (points[1].x - name.max.x).abs() < 0.75
+                && points[0].y <= name.min.y + 1.0
+                && points[1].y >= name.max.y - 1.0)
+    });
+    assert!(separator, "headers must have 1px separators");
+    let indicator = harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Path(path)
+            if path.visual_bounding_rect().center().x >= name.max.x - 14.0
+                && path.visual_bounding_rect().center().x <= name.max.x + 2.0
+                && name.contains(path.visual_bounding_rect().center()))
+    });
+    assert!(indicator, "the sorted Name column must carry an indicator");
+}
+
+#[test]
+fn numeric_cells_are_right_aligned_with_tabular_digits() {
+    let harness = panel_harness_at([1280.0, 800.0]);
+    let rows: Vec<&egui::epaint::TextShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape)
+                if shape.galley.job.text == "alpha.txt" || shape.galley.job.text == "100" =>
+            {
+                Some(shape)
+            }
+            _ => None,
+        })
+        .collect();
+    let name_text = rows
+        .iter()
+        .find(|shape| shape.galley.job.text == "alpha.txt")
+        .expect("the Name cell must render its text");
+    let size_text = rows
+        .iter()
+        .find(|shape| shape.galley.job.text == "100")
+        .expect("the Size cell must render its text");
+    let name_cell = harness.root().get_by_label("alpha.txt").rect();
+    let size_cell = harness.root().get_by_label("Size").rect();
+    assert!(
+        (name_text.pos.x - name_cell.min.x).abs() < 8.0,
+        "the Name cell must be left aligned"
+    );
+    assert!(
+        (size_text.pos.x + size_text.galley.rect.width() - size_cell.max.x).abs() < 8.0,
+        "the Size cell must be right aligned"
+    );
+    assert_eq!(
+        size_text.galley.job.sections[0].format.font_id.family,
+        egui::FontFamily::Monospace
+    );
+}
+
+#[test]
+fn all_seven_columns_fit_without_clipping_at_1280() {
+    let harness = panel_harness_at([1280.0, 800.0]);
+    let rects: Vec<egui::Rect> = [
+        "Name", "Size", "Modified", "Created", "Comment", "Folders", "Files",
+    ]
+    .iter()
+    .map(|caption| harness.root().get_by_label(caption).rect())
+    .collect();
+    for rect in &rects {
+        assert!(
+            rect.min.x >= 0.0 && rect.max.x <= 1280.0,
+            "every column must fit inside the viewport: {rect:?}"
+        );
+    }
+    assert!(
+        rects[0].width() > 100.0,
+        "Name must still take the remaining width: {:?}",
+        rects[0]
+    );
+}
+
+#[test]
+fn panel_list_shows_a_visible_vertical_scrollbar() {
+    let harness = panel_harness_at([1280.0, 800.0]);
+    let bars: Vec<egui::Rect> = harness
+        .root()
+        .children_recursive()
+        .filter(|node| node.accesskit_node().role() == Role::ScrollBar)
+        .map(|node| node.rect())
+        .collect();
+    assert!(
+        bars.iter().any(|rect| rect.height() > 100.0),
+        "the list must expose a visible vertical scrollbar: {bars:?}"
+    );
+}
+
+#[test]
+fn date_and_size_cells_use_grouped_upstream_formats() {
+    let stamp = sevenz_fm_core::slt_timestamp("2026-12-09 18:27:41").expect("timestamp");
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    app.panels[0].entries = vec![fs_entry("big.bin", false, Some(2_048), Some(stamp))];
+    app.panels[0].listed_once = true;
+    let mut harness = state_harness(app);
+    harness.run();
+    harness.root().get_by_label("2 048");
+    harness
+        .root()
+        .get_by_label(&format_time(stamp, TimeDisplay::Minute));
+    assert!(
+        harness
+            .root()
+            .query_by_label("2026-12-09 18:27:41")
+            .is_none(),
+        "the list must not print seconds or nanoseconds"
+    );
+}
+
+#[test]
+fn folder_rows_show_recursive_aggregate_sizes() {
+    let tree = TempTree::new("t48-folder-size");
+    std::fs::create_dir_all(tree.path().join("outer/inner")).expect("create nested folder");
+    std::fs::write(tree.path().join("outer/inner/a.bin"), vec![7; 2_048])
+        .expect("write nested file");
+    std::fs::write(tree.path().join("outer/b.txt"), vec![3; 100]).expect("write file");
+    let start = tree.path().display().to_string();
+    let mut harness = state_harness(App::new(Some(start)));
+    wait_for(&mut harness, |app| {
+        app.panels[0].listed_once && app.panels[0].list_rx.is_none()
+    });
+    let folder = harness.state().panels[0]
+        .entries
+        .iter()
+        .find(|entry| entry.name == "outer")
+        .expect("folder row")
+        .clone();
+    assert_eq!(folder.size, Some(2_148));
+    assert_eq!((folder.folders, folder.files), (Some(1), Some(2)));
+    harness.run();
+    harness.root().get_by_label("2 148");
+}
+
+#[test]
+fn archive_panel_renders_the_nine_upstream_columns() {
+    let mut app = archive_panel_app();
+    app.panel_count = 1;
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::OpenPanelEntry {
+        panel: 0,
+        name: "arc.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| !app.panels[0].archives.is_empty());
+    harness.run();
+    for caption in [
+        "Name",
+        "Size",
+        "Packed Size",
+        "Modified",
+        "Attributes",
+        "CRC",
+        "Encrypted",
+        "Method",
+        "Block",
+    ] {
+        assert!(
+            harness.root().query_all_by_label(caption).count() > 0,
+            "the mounted archive must show the {caption} column"
+        );
+    }
+    assert!(harness.root().query_by_label("Created").is_none());
+    assert!(harness.root().query_by_label("Comment").is_none());
+}
+
+#[test]
+fn legacy_archive_view_renders_slt_values_in_nine_columns() {
+    let mut harness = state_harness(app());
+    harness.run();
+    for caption in [
+        "Name",
+        "Size",
+        "Packed Size",
+        "Modified",
+        "Attributes",
+        "CRC",
+        "Encrypted",
+        "Method",
+        "Block",
+    ] {
+        assert!(
+            harness.root().query_all_by_label(caption).count() > 0,
+            "the legacy archive view must show the {caption} column"
+        );
+    }
+    for value in ["DBF51FFF", "LZMA2:12", "23"] {
+        harness
+            .root()
+            .query_all_by_label(value)
+            .next()
+            .unwrap_or_else(|| panic!("the archive list must render {value}"));
+    }
+    harness
+        .root()
+        .query_all_by_label("2026-12-08 10:56")
+        .next()
+        .expect("the Modified cell must render minute precision");
 }

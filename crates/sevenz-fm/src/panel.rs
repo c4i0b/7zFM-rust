@@ -2,11 +2,11 @@ use eframe::egui;
 use sevenz_fm_core::{
     Column, ColumnVisibility, Entry, FsEntry, HashAlgorithm, PARENT_NAME, PanelTree, Selection,
     SortKey, SortState, ancestor_paths, apply_sort, archive_child_counts, archive_entry_to_fs,
-    child_path, column_value, is_hidden_name, parent_path, sorted_entries, tree_node_name,
-    virtual_display, visible_entries,
+    archive_folder_size, child_path, column_value, is_hidden_name, parent_path, sorted_entries,
+    tree_node_name, virtual_display, visible_entries,
 };
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::UNIX_EPOCH;
 
@@ -41,6 +41,33 @@ pub enum PanelListing {
     },
 }
 
+fn folder_stats(path: &Path) -> (u64, usize, usize) {
+    let mut size = 0u64;
+    let mut folders = 0usize;
+    let mut files = 0usize;
+    let mut pending = vec![path.to_path_buf()];
+    while let Some(folder) = pending.pop() {
+        let Ok(children) = std::fs::read_dir(folder) else {
+            continue;
+        };
+        for child in children.flatten() {
+            let Ok(kind) = child.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                folders += 1;
+                pending.push(child.path());
+            } else {
+                files += 1;
+                if let Ok(meta) = child.metadata() {
+                    size += meta.len();
+                }
+            }
+        }
+    }
+    (size, folders, files)
+}
+
 pub fn real_fs_lister() -> FsListerProvider {
     Arc::new(|path: String| {
         let mut entries = Vec::new();
@@ -59,24 +86,8 @@ pub fn real_fs_lister() -> FsListerProvider {
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs());
             let (is_dir, size, folders, files) = if meta.is_dir() {
-                let counts = std::fs::read_dir(item.path()).ok().map(|children| {
-                    let mut folders = 0usize;
-                    let mut files = 0usize;
-                    for child in children.flatten() {
-                        match child.file_type() {
-                            Ok(kind) if kind.is_dir() => folders += 1,
-                            Ok(_) => files += 1,
-                            Err(_) => {}
-                        }
-                    }
-                    (folders, files)
-                });
-                (
-                    true,
-                    None,
-                    counts.map(|count| count.0),
-                    counts.map(|count| count.1),
-                )
+                let (size, folders, files) = folder_stats(&item.path());
+                (true, Some(size), Some(folders), Some(files))
             } else {
                 (false, Some(meta.len()), None, None)
             };
@@ -88,6 +99,7 @@ pub fn real_fs_lister() -> FsListerProvider {
                 created,
                 folders,
                 files,
+                archive: None,
             });
         }
         Ok(entries)
@@ -174,6 +186,7 @@ impl Panel {
                         let (folders, files) = archive_child_counts(&frame.entries, &parent);
                         row.folders = folders;
                         row.files = files;
+                        row.size = archive_folder_size(&frame.entries, &parent);
                     }
                     row
                 })
@@ -384,6 +397,9 @@ pub fn show(
                     egui::ScrollArea::vertical()
                         .id_salt(format!("panel-list-{index}"))
                         .auto_shrink([false, false])
+                        .scroll_bar_visibility(
+                            egui::containers::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                        )
                         .show(ui, |ui| {
                             let details = panel.view_mode == ViewMode::Details;
                             let icon_size = match panel.view_mode {
@@ -399,6 +415,7 @@ pub fn show(
                                 created: None,
                                 folders: None,
                                 files: None,
+                                archive: None,
                             };
                             let rows: Vec<FsEntry> =
                                 if options.show_dots && parent_path(&panel.path).is_some() {
@@ -428,57 +445,56 @@ pub fn show(
                                 return;
                             }
                             ui.vertical(|ui| {
-                                let columns = panel.columns.columns();
-                                let measured_width = |ui: &mut egui::Ui, text: String| {
-                                    ui_kit::text_width(ui, &text) + 16.0
+                                let spacing = ui.spacing().item_spacing;
+                                let interact = ui.spacing().interact_size;
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                ui.spacing_mut().interact_size.y = ui_kit::DETAIL_ROW_HEIGHT;
+                                let columns = if panel.archives.is_empty() {
+                                    panel.columns.columns()
+                                } else {
+                                    panel.columns.archive_columns()
+                                };
+                                let measured_width = |ui: &mut egui::Ui, text: &str| {
+                                    ui_kit::small_text_width(ui, text) + 10.0
                                 };
                                 let mut fixed_widths = Vec::new();
                                 for column in columns.iter().skip(1) {
-                                    let mut width =
-                                        measured_width(ui, column.header().text(locale).to_owned());
+                                    let label = column.header().text(locale);
+                                    let mut width = measured_width(ui, label);
                                     for entry in &rows {
-                                        width = width.max(measured_width(
-                                            ui,
-                                            column_value(entry, *column, options.time_display)
-                                                .to_string(),
-                                        ));
+                                        let value =
+                                            column_value(entry, *column, options.time_display);
+                                        width = width.max(measured_width(ui, &value));
                                     }
                                     fixed_widths.push(width);
                                 }
-                                let spacing = ui.spacing().item_spacing.x;
+                                let available = ui.available_width();
+                                let min_name = (available * 0.3).max(60.0);
+                                let budget = (available - min_name).max(0.0);
+                                let measured_sum: f32 = fixed_widths.iter().sum();
+                                if measured_sum > budget && measured_sum > 0.0 {
+                                    let scale = budget / measured_sum;
+                                    for width in &mut fixed_widths {
+                                        *width = (*width * scale).max(24.0);
+                                    }
+                                }
                                 let fixed_sum: f32 = fixed_widths.iter().sum();
-                                let name_width = (ui.available_width()
-                                    - fixed_sum
-                                    - spacing * (columns.len() as f32 + 1.0))
-                                    .max(ui.available_width() * 0.3)
-                                    .max(60.0);
+                                let name_width = (available - fixed_sum).max(60.0);
                                 let mut header_rects = Vec::new();
                                 if details {
                                     ui.horizontal(|ui| {
-                                        let label = Str::ColumnName.text(locale);
-                                        let response = ui_kit::column_header(ui, label, name_width);
-                                        header_rects.push(response.rect);
-                                        if response.clicked() {
-                                            commands.push(Command::FocusPanel { panel: index });
-                                            if let Some(key) = Column::Name.sort_key() {
-                                                commands
-                                                    .push(Command::SortPanel { panel: index, key });
-                                            }
-                                        }
-                                        show_column_menu(
-                                            ui,
-                                            &response,
-                                            panel,
-                                            index,
-                                            Column::Name,
-                                            commands,
-                                            locale,
-                                        );
+                                        ui.spacing_mut().item_spacing.x = 0.0;
                                         for (column, width) in
-                                            columns.iter().skip(1).zip(&fixed_widths)
+                                            std::iter::once((&Column::Name, &name_width)).chain(
+                                                columns.iter().skip(1).zip(fixed_widths.iter()),
+                                            )
                                         {
                                             let label = column.header().text(locale);
-                                            let response = ui_kit::column_header(ui, label, *width);
+                                            let sorted = (column.sort_key()
+                                                == Some(panel.sort.key))
+                                            .then_some(panel.sort.ascending);
+                                            let response =
+                                                ui_kit::column_header(ui, label, *width, sorted);
                                             header_rects.push(response.rect);
                                             if response.clicked() {
                                                 commands.push(Command::FocusPanel { panel: index });
@@ -495,16 +511,35 @@ pub fn show(
                                             );
                                         }
                                     });
-                                    for rect in &header_rects {
-                                        crate::chrome::frame(ui, *rect, false);
+                                    for pair in header_rects.windows(2) {
+                                        crate::chrome::column_divider(
+                                            ui,
+                                            pair[0].max.x,
+                                            pair[0].min.y,
+                                            pair[0].max.y,
+                                        );
                                     }
-                                    ui.separator();
+                                    if let (Some(first), Some(last)) =
+                                        (header_rects.first(), header_rects.last())
+                                    {
+                                        crate::chrome::row_separator(
+                                            ui,
+                                            egui::Rect::from_min_max(
+                                                egui::pos2(first.min.x, last.max.y - 1.0),
+                                                egui::pos2(last.max.x, last.max.y),
+                                            ),
+                                        );
+                                    }
                                 }
                                 for (row_index, entry) in rows.iter().enumerate() {
+                                    let selected = panel.selection.selected.contains(&entry.name);
                                     if options.show_grid && details && row_index % 2 == 1 {
                                         let rect = egui::Rect::from_min_size(
                                             ui.cursor().min,
-                                            egui::vec2(name_width + fixed_sum, 24.0),
+                                            egui::vec2(
+                                                name_width + fixed_sum,
+                                                ui_kit::DETAIL_ROW_HEIGHT,
+                                            ),
                                         );
                                         ui.painter().rect_filled(
                                             rect,
@@ -512,21 +547,37 @@ pub fn show(
                                             ui.visuals().faint_bg_color,
                                         );
                                     }
-                                    let row_width = if details {
-                                        name_width
-                                    } else {
-                                        ui.available_width()
-                                    };
-                                    let row = ui.horizontal(|ui| {
-                                        let response = show_row(
-                                            ui,
-                                            panel,
-                                            index,
-                                            entry,
-                                            commands,
-                                            options,
-                                            Some(egui::vec2(row_width, 20.0)),
+                                    if details && selected {
+                                        let band = egui::Rect::from_min_size(
+                                            ui.cursor().min,
+                                            egui::vec2(
+                                                name_width + fixed_sum,
+                                                ui_kit::DETAIL_ROW_HEIGHT,
+                                            ),
                                         );
+                                        crate::chrome::full_row_selection(ui, band, entry.is_dir);
+                                    }
+                                    let row = ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 0.0;
+                                        let response = if details {
+                                            show_detail_row(
+                                                ui, panel, index, entry, commands, options,
+                                                name_width,
+                                            )
+                                        } else {
+                                            show_row(
+                                                ui,
+                                                panel,
+                                                index,
+                                                entry,
+                                                commands,
+                                                options,
+                                                Some(egui::vec2(
+                                                    ui.available_width(),
+                                                    ui_kit::DETAIL_ROW_HEIGHT,
+                                                )),
+                                            )
+                                        };
                                         show_context_menu(
                                             ui, &response, panel, index, entry, commands, view,
                                         );
@@ -534,13 +585,16 @@ pub fn show(
                                             for (column, width) in
                                                 columns.iter().skip(1).zip(&fixed_widths)
                                             {
-                                                ui.add_sized(
-                                                    [*width, 20.0],
-                                                    egui::Label::new(column_value(
+                                                ui_kit::detail_value_cell(
+                                                    ui,
+                                                    &column_value(
                                                         entry,
                                                         *column,
                                                         options.time_display,
-                                                    )),
+                                                    ),
+                                                    *width,
+                                                    is_numeric_column(*column),
+                                                    selected,
                                                 );
                                             }
                                         }
@@ -548,36 +602,17 @@ pub fn show(
                                     });
                                     let row_rect = row.response.rect;
                                     crate::chrome::row_separator(ui, row_rect);
-                                    if details {
-                                        for pair in header_rects.windows(2) {
-                                            crate::chrome::column_divider(
-                                                ui,
-                                                pair[0].max.x + 3.0,
-                                                row_rect.min.y,
-                                                row_rect.max.y,
-                                            );
-                                        }
-                                    }
-                                    if details
-                                        && panel.selection.selected.contains(&entry.name)
-                                        && !header_rects.is_empty()
-                                    {
-                                        let cells: Vec<String> = columns
-                                            .iter()
-                                            .map(|column| {
-                                                column_value(entry, *column, options.time_display)
-                                                    .to_string()
-                                            })
-                                            .collect();
-                                        crate::chrome::full_row_selection(
+                                    for pair in header_rects.windows(2) {
+                                        crate::chrome::column_divider(
                                             ui,
-                                            row_rect,
-                                            &header_rects,
-                                            &cells,
-                                            entry.is_dir,
+                                            pair[0].max.x,
+                                            row_rect.min.y,
+                                            row_rect.max.y,
                                         );
                                     }
                                 }
+                                ui.spacing_mut().item_spacing = spacing;
+                                ui.spacing_mut().interact_size = interact;
                             });
                         });
                 });
@@ -587,22 +622,27 @@ pub fn show(
     crate::chrome::frame(ui, panel_response.response.rect, false);
 }
 
-fn show_row(
-    ui: &mut egui::Ui,
+fn is_numeric_column(column: Column) -> bool {
+    matches!(
+        column,
+        Column::Size
+            | Column::PackedSize
+            | Column::Folders
+            | Column::Files
+            | Column::Block
+            | Column::Crc
+    )
+}
+
+fn row_interaction(
+    ui: &egui::Ui,
+    response: &egui::Response,
     panel: &Panel,
     index: usize,
     entry: &FsEntry,
     commands: &mut Vec<Command>,
     options: &ViewOptions,
-    min_size: Option<egui::Vec2>,
-) -> egui::Response {
-    let selected = panel.selection.selected.contains(&entry.name);
-    let mut button =
-        egui::Button::selectable(selected, &entry.name).sense(egui::Sense::click_and_drag());
-    if let Some(size) = min_size {
-        button = button.min_size(size);
-    }
-    let response = ui.add(button);
+) {
     let modifiers = ui.input(|i| i.modifiers);
     if response.clicked() {
         commands.push(Command::SelectPanelRow {
@@ -625,6 +665,40 @@ fn show_row(
         commands.push(command);
     }
     response.dnd_set_drag_payload(entry.name.clone());
+}
+
+fn show_row(
+    ui: &mut egui::Ui,
+    panel: &Panel,
+    index: usize,
+    entry: &FsEntry,
+    commands: &mut Vec<Command>,
+    options: &ViewOptions,
+    min_size: Option<egui::Vec2>,
+) -> egui::Response {
+    let selected = panel.selection.selected.contains(&entry.name);
+    let mut button =
+        egui::Button::selectable(selected, &entry.name).sense(egui::Sense::click_and_drag());
+    if let Some(size) = min_size {
+        button = button.min_size(size);
+    }
+    let response = ui.add(button);
+    row_interaction(ui, &response, panel, index, entry, commands, options);
+    response
+}
+
+fn show_detail_row(
+    ui: &mut egui::Ui,
+    panel: &Panel,
+    index: usize,
+    entry: &FsEntry,
+    commands: &mut Vec<Command>,
+    options: &ViewOptions,
+    width: f32,
+) -> egui::Response {
+    let selected = panel.selection.selected.contains(&entry.name);
+    let response = ui_kit::detail_name_cell(ui, &entry.name, width, selected);
+    row_interaction(ui, &response, panel, index, entry, commands, options);
     response
 }
 
@@ -641,7 +715,7 @@ fn show_column_menu(
     egui::Popup::context_menu(response)
         .id(ui.scope_id().with(egui::IdSalt::new((index, salt))))
         .show(|ui| {
-            for column in Column::ALL {
+            for column in Column::ALL.into_iter().chain(Column::EXTRA) {
                 let label = column.header().text(locale);
                 let button = egui::Button::new(label).selected(panel.columns.visible(column));
                 let response = if column == Column::Name {

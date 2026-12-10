@@ -321,6 +321,7 @@ mod tests {
                         created: None,
                         folders: None,
                         files: None,
+                        archive: None,
                     },
                     FsEntry {
                         name: "top.txt".into(),
@@ -330,6 +331,7 @@ mod tests {
                         created: None,
                         folders: None,
                         files: None,
+                        archive: None,
                     },
                 ],
                 p if p == child_path("/base", "sub") => vec![
@@ -341,6 +343,7 @@ mod tests {
                         created: None,
                         folders: None,
                         files: None,
+                        archive: None,
                     },
                     FsEntry {
                         name: "inner.txt".into(),
@@ -350,6 +353,7 @@ mod tests {
                         created: None,
                         folders: None,
                         files: None,
+                        archive: None,
                     },
                 ],
                 p if p == child_path(&child_path("/base", "sub"), "deep") => vec![FsEntry {
@@ -360,6 +364,7 @@ mod tests {
                     created: None,
                     folders: None,
                     files: None,
+                    archive: None,
                 }],
                 _ => panic!("unexpected path {path}"),
             })

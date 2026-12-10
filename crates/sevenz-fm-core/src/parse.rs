@@ -1,10 +1,14 @@
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Entry {
     pub path: String,
     pub size: Option<u64>,
     pub packed_size: Option<u64>,
     pub attributes: Option<String>,
     pub modified: Option<String>,
+    pub crc: Option<String>,
+    pub encrypted: Option<String>,
+    pub method: Option<String>,
+    pub block: Option<String>,
 }
 
 impl Entry {
@@ -80,13 +84,7 @@ fn normalized_entry_path(value: &str, windows: bool) -> String {
 }
 
 fn entry_from_block(block: &[&str]) -> Option<Entry> {
-    let mut entry = Entry {
-        path: String::new(),
-        size: None,
-        packed_size: None,
-        attributes: None,
-        modified: None,
-    };
+    let mut entry = Entry::default();
     for line in block {
         match field(line) {
             Some(("Type", _)) => return None,
@@ -95,6 +93,10 @@ fn entry_from_block(block: &[&str]) -> Option<Entry> {
             Some(("Packed Size", value)) => entry.packed_size = value.trim().parse().ok(),
             Some(("Attributes", value)) => entry.attributes = Some(value.trim().to_owned()),
             Some(("Modified", value)) => entry.modified = Some(value.trim().to_owned()),
+            Some(("CRC", value)) => entry.crc = Some(value.trim().to_owned()),
+            Some(("Encrypted", value)) => entry.encrypted = Some(value.trim().to_owned()),
+            Some(("Method", value)) => entry.method = Some(value.trim().to_owned()),
+            Some(("Block", value)) => entry.block = Some(value.trim().to_owned()),
             _ => {}
         }
     }
@@ -161,6 +163,7 @@ pub fn child_entries(entries: &[Entry], dir: &str) -> Vec<Entry> {
                 packed_size: None,
                 attributes: Some("D".to_owned()),
                 modified: entry.modified.clone(),
+                ..Entry::default()
             });
         } else {
             let mut child = entry.clone();
@@ -263,6 +266,23 @@ mod tests {
                 "ünïcödé-Ω.txt"
             ]
         );
+    }
+
+    #[test]
+    fn slt_carries_every_archive_list_column() {
+        let entries = parse_slt(FIXTURE);
+        let file = by_path(&entries, "hello.txt");
+        assert_eq!(file.packed_size, None);
+        assert_eq!(file.attributes.as_deref(), Some("A -rw-r--r--"));
+        assert_eq!(file.crc.as_deref(), Some("DBF51FFF"));
+        assert_eq!(file.encrypted.as_deref(), Some("-"));
+        assert_eq!(file.method.as_deref(), Some("LZMA2:12"));
+        assert_eq!(file.block.as_deref(), Some("0"));
+        let dir = by_path(&entries, "dir");
+        assert_eq!(dir.packed_size, Some(0));
+        assert_eq!(dir.crc.as_deref(), Some(""));
+        assert_eq!(dir.method.as_deref(), Some(""));
+        assert_eq!(dir.block.as_deref(), Some(""));
     }
 
     #[test]
@@ -372,6 +392,7 @@ mod tests {
             packed_size: None,
             attributes: Some("A".to_owned()),
             modified: None,
+            ..Entry::default()
         }];
         let root = child_entries(&entries, "");
         assert_eq!(root.len(), 1);
@@ -394,6 +415,7 @@ mod tests {
             packed_size: None,
             attributes: Some("A".to_owned()),
             modified: None,
+            ..Entry::default()
         }];
         assert!(child_entries(&entries, "dir").is_empty());
         assert_eq!(child_entries(&entries, "").len(), 1);
