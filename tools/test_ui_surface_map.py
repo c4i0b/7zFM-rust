@@ -83,7 +83,7 @@ class UiSurfaceMapTest(unittest.TestCase):
                 )
 
     def test_no_window_or_popup_is_reinlined(self):
-        for name in ("lib.rs", "panel.rs"):
+        for name in ("lib.rs", "app.rs", "dialogs.rs", "panel.rs"):
             text = source(name)
             self.assertNotIn("egui::Window::new", text, f"{name}: window shell must be a component")
             self.assertNotIn(
@@ -93,9 +93,9 @@ class UiSurfaceMapTest(unittest.TestCase):
             )
 
     def test_menu_shell_stays_at_its_pinned_site(self):
-        self.assertEqual(source("lib.rs").count("ui_kit::menu_bar("), 1)
-        self.assertEqual(source("lib.rs").count('egui::Panel::top("menubar")'), 1)
-        self.assertNotIn("egui::Panel::bottom", source("lib.rs"))
+        self.assertEqual(source("app.rs").count("ui_kit::menu_bar("), 1)
+        self.assertEqual(source("app.rs").count('egui::Panel::top("menubar")'), 1)
+        self.assertNotIn("egui::Panel::bottom", source("app.rs"))
         owners = dict(surface_rows())
         self.assertIn("inline", owners["Menu bar shell"])
 

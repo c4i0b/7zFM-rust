@@ -24,6 +24,19 @@ BUDGETS = {
     "docs/decisions.md": 115,
 }
 GENERATED = frozenset({"docs/parity-checklist.md"})
+SOURCE_ROOTS = ("crates/sevenz-fm/src", "crates/sevenz-fm-core/src")
+SOURCE_BUDGET = 1800
+
+
+def check_sources(root, budget):
+    errors = []
+    for directory in SOURCE_ROOTS:
+        for path in sorted((root / directory).rglob("*.rs")):
+            count = len(path.read_text().splitlines())
+            if count > budget:
+                relative = path.relative_to(root).as_posix()
+                errors.append(f"{relative}: {count} lines exceeds source budget {budget}")
+    return errors
 
 
 def maintained_docs(root):
@@ -66,6 +79,13 @@ def main():
         print(f"doc-size guard: {len(errors)} failure(s)", file=sys.stderr)
         return 1
     print("doc-size guard: all maintained docs within budget and indexed")
+    source_errors = check_sources(ROOT, SOURCE_BUDGET)
+    for error in source_errors:
+        print(f"source-size guard: {error}", file=sys.stderr)
+    if source_errors:
+        print(f"source-size guard: {len(source_errors)} failure(s)", file=sys.stderr)
+        return 1
+    print(f"source-size guard: all source files within {SOURCE_BUDGET} lines")
     return 0
 
 

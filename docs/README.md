@@ -4,6 +4,8 @@ One policy per doc. Trust labels: `live` (maintained truth), `reference` (stable
 
 Line budgets, declared in `tools/test_doc_size.py` and enforced by tools-test: AGENTS.md 60, README.md 30, development.md 130, architecture.md 120, roadmap.md 140, tasks.md 115, testing.md 60, stack.md 80, features.md 200, parity.md 130, gaps.md 180, ATTRIBUTION.md 20, decisions.md 115. The generated checklist is exempt.
 
+Source growth: every `crates/*/src/**/*.rs` file has an 1800-line budget in the same script and tools-test; there are no generated-source exceptions.
+
 - development.md (live): host contract, tooling container, credentials, weekly bump, CI and coding policy. Consult before changing tooling, workflows or credentials.
 - architecture.md (live): crate and module responsibility map, structural rules (sole argv producer, one validation gate, split trigger), data flow, the 7zz contract, password and path-safety policy, and the command registry. Consult before adding crates or moving logic between them.
 - roadmap.md (live): the ordered task list, done and planned. Update it in the same commit that lands or drops behavior.
