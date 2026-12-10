@@ -89,7 +89,8 @@ Workflow rules and worktree/gate conventions live in docs/development.md, Develo
 | T57 | All ten approved themes, Segoe default, Automatic/Light/Dark switch | done | P1 | [T57](tasks/T57.md) |
 | T59 | Implement the prototype's structural visuals | done | — | [T59](tasks/T59.md) |
 | T60 | Split the task queue into one file per task and cap doc growth | done | P0 | [T60](tasks/T60.md) |
-| T61 | Full UI componentization audit (finish what T44 left inline) | open | P1 | [T61](tasks/T61.md) |
+| T61 | Full UI componentization audit (finish what T44 left inline) | done | P1 | [T61](tasks/T61.md) |
+| T62 | Split the oversized source modules and guard source-file growth | open | P1 | [T62](tasks/T62.md) |
 | T40 | Verify the two-asset release remotely (P1, after T39) | done | P1 | [T40](tasks/T40.md) |
 | G1 | Golden capture harness (throwaway) | done | — | [G1](tasks/G1.md) |
 | G2 | Region comparison and divergence report | done | — | [G2](tasks/G2.md) |
