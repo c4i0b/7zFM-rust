@@ -820,6 +820,11 @@ pub fn path_combo_surface(ui: &mut egui::Ui) {
 }
 
 pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
+    const FIELD_HEIGHT: f32 = 22.0;
+    const FIELD_ICON: f32 = 16.0;
+    const FIELD_GAP: f32 = 2.0;
+    const FIELD_ARROW: f32 = 20.0;
+    const FIELD_FONT: f32 = 12.0;
     let AddressRow {
         path,
         input,
@@ -837,6 +842,9 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
     let mut navigate = None;
     let popup_id = id.with("path-combo");
     let row = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.spacing_mut().interact_size.y = FIELD_HEIGHT;
+        ui.spacing_mut().button_padding.y = 1.0;
         let up = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
         up.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, up_label.to_owned()));
         crate::chrome::parent_arrow(ui, up.rect.center(), ui.visuals().text_color());
@@ -845,31 +853,41 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
         {
             navigate = Some(parent);
         }
+        ui.add(egui::Separator::default().vertical().spacing(2.0));
 
-        let icon_rect = ui
-            .allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover())
-            .0;
+        let (field_rect, surface) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width(), FIELD_HEIGHT),
+            egui::Sense::hover(),
+        );
+        surface.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Group, true, "path field".to_owned())
+        });
+        let color = ui.visuals().text_color();
         let icon = if path == "/" {
-            crate::chrome::Icon::Drive
+            (crate::chrome::Icon::Drive, "path drive icon")
         } else {
-            crate::chrome::Icon::Folder
+            (crate::chrome::Icon::Folder, "path folder icon")
         };
-        crate::chrome::icon(ui, icon, icon_rect, ui.visuals().text_color(), false);
-
         let mut dropdown = None;
         let mut field = None;
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let button = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
-            button.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, dropdown_label.to_owned())
+        let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(field_rect));
+        field_ui.spacing_mut().item_spacing.x = FIELD_GAP;
+        field_ui.horizontal(|ui| {
+            let (icon_rect, image) =
+                ui.allocate_exact_size(egui::vec2(FIELD_ICON, FIELD_ICON), egui::Sense::hover());
+            crate::chrome::icon(ui, icon.0, icon_rect, color, false);
+            image.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Image, true, icon.1.to_owned())
             });
-            crate::chrome::combo_arrow(ui, button.rect.center(), ui.visuals().text_color());
-            dropdown = Some(button);
+            let text_width =
+                (field_rect.width() - FIELD_ICON - FIELD_ARROW - 2.0 * FIELD_GAP).max(8.0);
             let edit = ui.add(
                 egui::TextEdit::singleline(input)
                     .id(id)
                     .hint_text(hint)
-                    .desired_width(ui.available_width()),
+                    .frame(egui::Frame::NONE)
+                    .font(egui::FontId::proportional(FIELD_FONT))
+                    .desired_width(text_width),
             );
             if (edit.has_focus() || edit.lost_focus())
                 && ui.input(|i| i.key_pressed(egui::Key::Enter))
@@ -877,6 +895,12 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
                 navigate = Some(input.clone());
             }
             field = Some(edit);
+            let button = ui.add(egui::Button::new("").min_size(egui::vec2(FIELD_ARROW, 18.0)));
+            button.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, dropdown_label.to_owned())
+            });
+            crate::chrome::combo_arrow(ui, button.rect.center(), color);
+            dropdown = Some(button);
         });
         (up, dropdown, field)
     });

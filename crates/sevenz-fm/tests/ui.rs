@@ -8851,6 +8851,108 @@ fn address_row_is_one_row_without_a_duplicate_path_line_or_go_button() {
 }
 
 #[test]
+fn address_field_holds_the_folder_icon_and_stays_flat() {
+    let harness = listed_panel_harness([900.0, 600.0], {
+        let mut app = default_panel_app();
+        app.panel_count = 1;
+        app
+    });
+    let path = fake_path(&["root"]);
+    let field = harness
+        .root()
+        .get_by_role_and_label(Role::Group, "path field")
+        .rect();
+    let icon = harness
+        .root()
+        .get_by_role_and_label(Role::Image, "path folder icon")
+        .rect();
+    let input = harness
+        .root()
+        .get_all_by_value(&path)
+        .find(|node| node.accesskit_node().role() == Role::TextInput)
+        .unwrap()
+        .rect();
+    let up = harness
+        .root()
+        .get_by_label(Str::AddressUp.text(Locale::En))
+        .rect();
+    let dropdown = harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .rect();
+    assert!(
+        field.contains(icon.center())
+            && icon.min.x >= field.min.x
+            && icon.min.x <= field.min.x + 4.0,
+        "the folder icon must sit at the left edge inside the path field: {field:?} {icon:?}"
+    );
+    assert!(
+        input.min.x >= icon.max.x && input.min.x - icon.max.x <= 4.0,
+        "the text must start immediately after the icon: {icon:?} {input:?}"
+    );
+    assert!(
+        (icon.center().y - input.center().y).abs() <= 2.0
+            && (dropdown.center().y - input.center().y).abs() <= 2.0,
+        "icon, text and chevron must share one vertical center: {icon:?} {input:?} {dropdown:?}"
+    );
+    assert!(
+        field.contains(dropdown.center())
+            && dropdown.max.x <= field.max.x
+            && up.max.x <= field.min.x + 2.0,
+        "the chevron belongs inside the field and the parent arrow outside it: {up:?} {field:?} {dropdown:?}"
+    );
+    assert!(
+        field.height() >= 18.0 && field.height() <= 24.0,
+        "the address band must stay compact like upstream's combo: {field:?}"
+    );
+    let text = harness
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == path => Some(shape),
+            _ => None,
+        })
+        .expect("the path text must be painted in the address field");
+    assert!(
+        text.galley.job.sections[0].format.font_id.size <= 12.5,
+        "the address text must use the upstream-sized font: {:?}",
+        text.galley.job.sections[0].format.font_id
+    );
+    let filled = harness
+        .output()
+        .shapes
+        .iter()
+        .any(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape)
+                if shape.rect.contains(field.center())
+                    && shape.rect.width() > 500.0
+                    && shape.rect.height() < 40.0 =>
+            {
+                shape.fill != egui::Color32::TRANSPARENT
+                    || shape.corner_radius != egui::CornerRadius::ZERO
+            }
+            _ => false,
+        });
+    assert!(
+        !filled,
+        "the path field must be one flat surface with no filled or rounded background"
+    );
+    let separator = harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
+            if (points[0].x - points[1].x).abs() < 0.5
+                && points[0].x >= up.max.x - 2.0
+                && points[0].x <= field.min.x + 2.0
+                && points[0].y <= field.max.y
+                && points[1].y >= field.min.y)
+    });
+    assert!(
+        separator,
+        "a thin separator must divide the parent arrow from the combo: {up:?} {field:?}"
+    );
+}
+
+#[test]
 fn address_dropdown_lists_ancestors_and_root_locations_below_the_field() {
     let mut harness = state_harness(panel_app());
     harness.run();
@@ -10678,11 +10780,22 @@ fn navigation_controls_have_no_boxes_and_the_address_band_keeps_its_edges() {
                     && shape.rect.min.y > 70.0
                     && shape.rect.min.y < 160.0 =>
             {
-                Some(shape.rect)
+                Some(shape)
             }
             _ => None,
         })
-        .expect("the editable address field has a background");
+        .expect("the editable address field must paint its surface");
+    assert_eq!(
+        field.fill,
+        egui::Color32::TRANSPARENT,
+        "the address field must not keep egui's dark edit background"
+    );
+    assert_eq!(
+        field.corner_radius,
+        egui::CornerRadius::ZERO,
+        "the address field must be flat, not rounded"
+    );
+    let field = field.rect;
     let boxed = shapes.iter().any(|clipped| match &clipped.shape {
         egui::Shape::Rect(shape) if shape.stroke.width > 0.0 => {
             let rect = shape.rect;
