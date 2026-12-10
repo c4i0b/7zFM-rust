@@ -59,16 +59,65 @@ fn toolbar_button(
     show_text: bool,
 ) -> egui::Response {
     let texture = toolbar_icon(ui, slot, id, bytes);
-    let size = if large { 40.0 } else { 24.0 };
-    let image = egui::Image::from_texture(&texture).fit_to_exact_size(egui::vec2(size, size));
-    let button = if show_text {
-        egui::Button::image_and_text(image, label)
+    let icon: f32 = if large { 40.0 } else { 24.0 };
+    let galley = if show_text {
+        Some(egui::WidgetText::from(label.to_owned()).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::FontSelection::Default,
+        ))
     } else {
-        egui::Button::image(image)
+        None
+    };
+    let text_size = galley.as_ref().map(|g| g.size()).unwrap_or_default();
+    let scale = icon / 24.0;
+    let width = (text_size.x.max(24.0) + 4.0) * scale;
+    let height = icon
+        + if show_text {
+            (1.0 + text_size.y) * scale
+        } else {
+            0.0
+        };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    let pressed = response.is_pointer_button_down_on();
+    let hovered = response.hovered() || pressed;
+    let visuals = if pressed {
+        ui.visuals().widgets.active
+    } else if response.hovered() {
+        ui.visuals().widgets.hovered
+    } else {
+        ui.visuals().widgets.inactive
+    };
+    if hovered {
+        ui.painter().rect(
+            rect,
+            egui::CornerRadius::ZERO,
+            visuals.weak_bg_fill,
+            visuals.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
     }
-    .min_size(egui::vec2(size + 6.0, size + 6.0));
-    let response = ui.add(button);
-    crate::chrome::frame(ui, response.rect, response.is_pointer_button_down_on());
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.center().x, rect.min.y + icon / 2.0),
+        egui::vec2(icon, icon),
+    );
+    ui.painter().image(
+        texture.id(),
+        icon_rect,
+        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+        egui::Color32::WHITE,
+    );
+    if let Some(galley) = galley {
+        ui.painter().galley(
+            egui::pos2(
+                rect.center().x - galley.size().x / 2.0,
+                icon_rect.max.y + 1.0,
+            ),
+            galley,
+            visuals.text_color(),
+        );
+    }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
     response
 }

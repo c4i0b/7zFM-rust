@@ -792,11 +792,13 @@ Landing note: `panel::show` now renders one horizontal address row per panel —
 
 ### T54: Toolbar geometry parity (compact, no per-button frames)
 
-Status: open. Priority P1 after T51. Owner side-by-side: upstream's toolbar is one compact row (~40px) of the seven buttons with 24px icons and the label below, uniform spacing across the whole set (`App.cpp:144-197`, `resource.rc:170-183`); ours draws each button inside a padded bevel frame with visible gaps between groups, which both enlarges the bar (~71px measured in golden2) and breaks the upstream grouping.
+Status: done (one commit; compact seven-button row, hover-only feedback, kittest geometry pins, `just check` green incl `just parity`; see the landing note). Priority P1 after T51. Owner side-by-side: upstream's toolbar is one compact row (~40px) of the seven buttons with 24px icons and the label below, uniform spacing across the whole set (`App.cpp:144-197`, `resource.rc:170-183`); ours draws each button inside a padded bevel frame with visible gaps between groups, which both enlarges the bar (~71px measured in golden2) and breaks the upstream grouping.
 
 Scope: with the classic theme reverted (T45), render the toolbar as upstream: no per-button bevel/padding box, icon-over-label, uniform item spacing across Add..Info, correct hover/pressed feedback only, height within a few px of upstream. Keep the embedded upstream bitmaps, the show-text/large-buttons toggles (T23) and the G4 order pin.
 
 DoD: numeric `Rect`/height assertions matching upstream within ~4px; order/labels/toggles still pinned; `just check` green; one commit; docs updated; pushed.
+
+Landing note: `ui_kit::toolbar_button` no longer adds an `egui::Button::image_and_text` inside a `chrome::frame`; it allocates one clickable item, paints the embedded 24x24 bitmap above a measured caption galley, and paints the theme's hover/active fill and stroke only while hovered or pressed. Removing the per-button frame is the red behind `toolbar_is_one_compact_row_with_icon_above_label_and_no_per_button_boxes_parity_cfg_toolbar_spacing` (43px rect height, 8px uniform gaps across all seven, no small `Shape::Rect` inside a resting button, icon mesh above the label) and `toolbar_button_feedback_appears_only_on_hover`; `toolbar_row_stays_compact_in_every_theme` bounds the row in all ten themes. Large Buttons scales the whole item so the pre-existing strict width AND height increase pins still hold; Show Buttons Text still narrows the item while its widget_info label stays. The two numeric gap tests, the G4 order/label pin, the `icons_rendered` order pin, the bitmap-size pins, the T59 not-bevel-by-default/bevel-under-Classic pins and all `parity_<row id>` tags pass unchanged. The old 32px side-by-side button rect became 43px with the caption below, matching upstream's ~40px row within 3px; no catalog row, command, i18n key, workflow or dependency changed.
 
 ### T55: Window title follows the focused panel path
 

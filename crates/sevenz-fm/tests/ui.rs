@@ -10117,3 +10117,145 @@ fn the_navigation_sidebar_and_breadcrumb_render_in_the_panel() {
         "the current breadcrumb segment must be underlined"
     );
 }
+
+#[test]
+fn toolbar_is_one_compact_row_with_icon_above_label_and_no_per_button_boxes_parity_cfg_toolbar_spacing()
+ {
+    let mut harness = state_harness(app());
+    harness.run();
+    let root = harness.root();
+    let rects: Vec<_> = ["Add", "Extract", "Test", "Copy", "Move", "Delete", "Info"]
+        .iter()
+        .map(|label| root.get_by_label(label).rect())
+        .collect();
+    for rect in &rects {
+        assert!(
+            (36.0..=44.0).contains(&rect.height()),
+            "upstream's toolbar is one ~40px row; got {rect:?}"
+        );
+    }
+    let gaps: Vec<f32> = rects
+        .windows(2)
+        .map(|pair| pair[1].min.x - pair[0].max.x)
+        .collect();
+    for gap in &gaps {
+        assert!((6.0..=10.0).contains(gap), "uniform toolbar gap {gap}");
+        assert!(
+            (gaps[0] - gap).abs() < 0.5,
+            "all seven buttons share one spacing, no group gap: {gaps:?}"
+        );
+    }
+    let shapes = &harness.output().shapes;
+    let per_button_box = shapes.iter().any(|clipped| {
+        if let egui::Shape::Rect(shape) = &clipped.shape {
+            shape.rect.width() > 0.0
+                && shape.rect.width() < rects[0].width() * 2.0
+                && shape.rect.min.y > 35.0
+                && shape.rect.max.y < 90.0
+                && rects.iter().any(|rect| rect.intersects(shape.rect))
+        } else {
+            false
+        }
+    });
+    assert!(
+        !per_button_box,
+        "toolbar buttons must have no padded/bevelled boxes"
+    );
+    let mesh_rect = |mesh: &egui::Mesh| -> Option<egui::Rect> {
+        if mesh.vertices.is_empty() {
+            return None;
+        }
+        let (min_x, max_x, min_y, max_y) = mesh.vertices.iter().fold(
+            (
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+            ),
+            |(min_x, max_x, min_y, max_y), v| {
+                (
+                    min_x.min(v.pos.x),
+                    max_x.max(v.pos.x),
+                    min_y.min(v.pos.y),
+                    max_y.max(v.pos.y),
+                )
+            },
+        );
+        Some(egui::Rect::from_min_max(
+            egui::pos2(min_x, min_y),
+            egui::pos2(max_x, max_y),
+        ))
+    };
+    let icon = shapes.iter().find_map(|clipped| {
+        if let egui::Shape::Mesh(mesh) = &clipped.shape {
+            let rect = mesh_rect(mesh)?;
+            rects
+                .iter()
+                .any(|button| button.contains(rect.center()))
+                .then_some(rect)
+        } else {
+            None
+        }
+    });
+    let icon = icon.expect("each toolbar button paints its 24x24 bitmap");
+    assert!(
+        (23.0..=25.0).contains(&icon.width()),
+        "the standard button bitmap stays 24x24: {icon:?}"
+    );
+    let label_below = shapes.iter().any(|clipped| {
+        if let egui::Shape::Text(shape) = &clipped.shape {
+            rects
+                .iter()
+                .any(|rect| rect.contains(shape.pos) && shape.pos.y > icon.max.y)
+        } else {
+            false
+        }
+    });
+    assert!(label_below, "the caption must sit below the icon");
+}
+
+#[test]
+fn toolbar_button_feedback_appears_only_on_hover() {
+    let mut harness = state_harness(app());
+    harness.run();
+    let rect = harness.root().get_by_label("Extract").rect();
+    let button_fill = |harness: &Harness<'static, App>| {
+        harness.output().shapes.iter().any(|clipped| {
+            if let egui::Shape::Rect(shape) = &clipped.shape {
+                shape.rect.width() > 0.0
+                    && shape.rect.width() <= rect.width()
+                    && rect.contains(shape.rect.center())
+            } else {
+                false
+            }
+        })
+    };
+    assert!(!button_fill(&harness), "a resting button has no box");
+    harness
+        .input_mut()
+        .events
+        .push(egui::Event::PointerMoved(rect.center()));
+    harness.run();
+    assert!(
+        button_fill(&harness),
+        "hovering paints the button feedback only, without changing layout"
+    );
+    assert_eq!(harness.root().get_by_label("Extract").rect(), rect);
+}
+
+#[test]
+fn toolbar_row_stays_compact_in_every_theme() {
+    for theme in ThemeId::ALL {
+        let mut harness = state_harness({
+            let mut app = app();
+            app.theme = theme;
+            app
+        });
+        harness.run();
+        let rect = harness.root().get_by_label("Extract").rect();
+        assert!(
+            (30.0..=46.0).contains(&rect.height()),
+            "{theme:?} must not inflate the toolbar row with a frame: {rect:?}"
+        );
+    }
+}
