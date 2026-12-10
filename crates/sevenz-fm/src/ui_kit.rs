@@ -1,4 +1,7 @@
 use eframe::egui;
+use sevenz_fm_core::{
+    Column, FsEntry, Locale, ProgressCounts, SortKey, Str, TimeDisplay, column_value,
+};
 
 use crate::ViewOptions;
 
@@ -464,17 +467,236 @@ pub fn status_bar(ui: &mut egui::Ui, path: &str, cells: &[String]) {
     });
 }
 
+pub struct WindowSpec<'a> {
+    pub resizable: bool,
+    pub collapsible: bool,
+    pub id: Option<egui::Id>,
+    pub open: Option<&'a mut bool>,
+    pub width: Option<f32>,
+}
+
+pub fn window<R>(
+    ctx: &egui::Context,
+    title: impl Into<egui::WidgetText>,
+    spec: WindowSpec<'_>,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let WindowSpec {
+        resizable,
+        collapsible,
+        id,
+        open,
+        width,
+    } = spec;
+    let mut window = egui::Window::new(title)
+        .resizable(resizable)
+        .collapsible(collapsible);
+    if let Some(id) = id {
+        window = window.id(id);
+    }
+    if let Some(open) = open {
+        window = window.open(open);
+    }
+    if let Some(width) = width {
+        window = window.default_width(width).min_width(width);
+    }
+    window.show(ctx, body).and_then(|response| response.inner)
+}
+
 pub fn prompt_window<R>(
     ctx: &egui::Context,
     title: impl Into<egui::WidgetText>,
     resizable: bool,
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
-    egui::Window::new(title)
-        .resizable(resizable)
-        .collapsible(false)
-        .show(ctx, body)
-        .and_then(|response| response.inner)
+    window(
+        ctx,
+        title,
+        WindowSpec {
+            resizable,
+            collapsible: false,
+            id: None,
+            open: None,
+            width: None,
+        },
+        body,
+    )
+}
+
+pub fn output_lines(ui: &mut egui::Ui, lines: &[String], max_height: f32) {
+    egui::ScrollArea::vertical()
+        .max_height(max_height)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for line in lines {
+                ui.monospace(line);
+            }
+        });
+}
+
+pub fn progress_body(
+    ui: &mut egui::Ui,
+    description: &str,
+    lines: &[String],
+    counts: ProgressCounts,
+    locale: Locale,
+    cancel: &mut bool,
+) {
+    ui.strong(description);
+    ui.horizontal(|ui| {
+        ui.label(Str::FilesLabel.text(locale));
+        ui.label(
+            counts
+                .files
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label(Str::ProgressErrors.text(locale));
+        ui.label(
+            counts
+                .errors
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label(Str::ProgressStatus.text(locale));
+        if let Some(last) = lines.last() {
+            ui.monospace(last);
+        }
+    });
+    output_lines(ui, &lines[..lines.len().saturating_sub(1)], 120.0);
+    if ui.button(Str::Cancel.text(locale)).clicked() {
+        *cancel = true;
+    }
+}
+
+pub fn masked_field(
+    ui: &mut egui::Ui,
+    value: &mut String,
+    hint: &str,
+    masked: bool,
+    width: Option<f32>,
+) -> egui::Response {
+    let field = egui::TextEdit::singleline(value)
+        .password(masked)
+        .hint_text(hint);
+    let field = if let Some(width) = width {
+        field.desired_width(width)
+    } else {
+        field
+    };
+    ui.add(field)
+}
+
+pub fn error_label(ui: &mut egui::Ui, message: &str) -> egui::Response {
+    ui.colored_label(egui::Color32::RED, message)
+}
+
+pub fn unlabeled_field_row(
+    ui: &mut egui::Ui,
+    value: &mut String,
+    hint: &str,
+    browse: &str,
+    enabled: bool,
+) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            clicked = ui.button(browse).clicked();
+            ui.add_enabled(
+                enabled,
+                egui::TextEdit::singleline(value)
+                    .hint_text(hint)
+                    .desired_width(ui.available_width()),
+            );
+        });
+    });
+    clicked
+}
+
+pub fn history_row(ui: &mut egui::Ui, path: &str, remove_label: &str) -> (bool, bool) {
+    ui.horizontal(|ui| {
+        let open = ui.button(path).clicked();
+        let label = format!("{remove_label} {path}");
+        let remove = ui.button(label).clicked();
+        (open, remove)
+    })
+    .inner
+}
+
+pub fn combo_field<T: Clone + PartialEq>(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected_text: &str,
+    current: &T,
+    options: &[(T, &str)],
+) -> Option<T> {
+    let mut picked = None;
+    egui::ComboBox::from_label(label)
+        .selected_text(selected_text)
+        .show_ui(ui, |ui| {
+            for (value, text) in options {
+                let response = ui.selectable_label(*current == *value, *text);
+                if response.clicked() && picked.is_none() {
+                    picked = Some(value.clone());
+                }
+            }
+        });
+    picked
+}
+
+pub fn named_field_row(
+    ui: &mut egui::Ui,
+    value: &mut String,
+    label: &str,
+    hint: &str,
+    width: f32,
+    strong: bool,
+) -> egui::Response {
+    ui.horizontal(|ui| {
+        if strong {
+            ui.strong(label);
+        } else {
+            ui.label(label);
+        }
+        ui.add(
+            egui::TextEdit::singleline(value)
+                .hint_text(hint)
+                .desired_width(width),
+        )
+    })
+    .inner
+}
+
+pub fn key_value_grid(
+    ui: &mut egui::Ui,
+    id: &'static str,
+    header: Option<(&str, &str)>,
+    rows: &[(String, String)],
+    strong_labels: bool,
+) {
+    egui::Grid::new(id)
+        .num_columns(2)
+        .striped(true)
+        .show(ui, |ui| {
+            if let Some((left, right)) = header {
+                ui.label(left);
+                ui.strong(right);
+                ui.end_row();
+            }
+            for (label, value) in rows {
+                if strong_labels {
+                    ui.strong(label);
+                } else {
+                    ui.label(label);
+                }
+                ui.label(value);
+                ui.end_row();
+            }
+        });
 }
 
 pub fn choice_row(ui: &mut egui::Ui, buttons: &[&str]) -> Option<usize> {
@@ -489,4 +711,311 @@ pub fn choice_row(ui: &mut egui::Ui, buttons: &[&str]) -> Option<usize> {
         }
     });
     picked
+}
+
+pub fn menu_entry(ui: &mut egui::Ui, key: Str, locale: Locale, enabled: bool) -> egui::Response {
+    let label = key.text(locale);
+    let mut button = egui::Button::new(label);
+    if let Some(shortcut) = key.accelerator() {
+        button = button.shortcut_text(shortcut);
+    }
+    let response = ui.add_enabled(enabled, button);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    response
+}
+
+pub fn plain_menu_entry(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
+    ui.add_enabled(enabled, egui::Button::new(label))
+}
+
+pub fn popup(response: &egui::Response, id: egui::Id, body: impl FnOnce(&mut egui::Ui)) {
+    egui::Popup::context_menu(response).id(id).show(body);
+}
+
+pub fn column_menu(
+    response: &egui::Response,
+    id: egui::Id,
+    locale: Locale,
+    visible: impl Fn(Column) -> bool,
+) -> Option<Column> {
+    let mut picked = None;
+    popup(response, id, |ui| {
+        for column in Column::ALL.into_iter().chain(Column::EXTRA) {
+            let label = column.header().text(locale);
+            let button = egui::Button::new(label).selected(visible(column));
+            let response = if column == Column::Name {
+                ui.add_enabled(false, button)
+            } else {
+                ui.add(button)
+            };
+            if response.clicked() {
+                picked = Some(column);
+            }
+        }
+    });
+    picked
+}
+
+pub struct AddressRow<'a> {
+    pub path: &'a str,
+    pub input: &'a mut String,
+    pub id: egui::Id,
+    pub focus: bool,
+    pub up_label: &'a str,
+    pub dropdown_label: &'a str,
+    pub hint: &'a str,
+    pub ancestors: Vec<String>,
+    pub favorites: &'a [String],
+    pub history: &'a [String],
+}
+
+pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
+    let AddressRow {
+        path,
+        input,
+        id,
+        focus,
+        up_label,
+        dropdown_label,
+        hint,
+        ancestors,
+        favorites,
+        history,
+    } = row;
+    if focus {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    let mut navigate = None;
+    ui.horizontal(|ui| {
+        let up = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
+        up.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, up_label.to_owned()));
+        let stroke = egui::Stroke::new(1.6, ui.visuals().text_color());
+        let center = up.rect.center();
+        ui.painter().line_segment(
+            [
+                egui::Pos2::new(center.x - 4.0, center.y + 2.0),
+                egui::Pos2::new(center.x, center.y - 2.0),
+            ],
+            stroke,
+        );
+        ui.painter().line_segment(
+            [
+                egui::Pos2::new(center.x, center.y - 2.0),
+                egui::Pos2::new(center.x + 4.0, center.y + 2.0),
+            ],
+            stroke,
+        );
+        crate::chrome::frame(ui, up.rect, false);
+        if up.clicked()
+            && let Some(parent) = sevenz_fm_core::parent_path(path)
+        {
+            navigate = Some(parent);
+        }
+
+        let icon_rect = ui
+            .allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover())
+            .0;
+        let icon = if path == "/" {
+            crate::chrome::Icon::Drive
+        } else {
+            crate::chrome::Icon::Folder
+        };
+        crate::chrome::icon(ui, icon, icon_rect, ui.visuals().text_color(), false);
+
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let (dropdown, _) = egui::menu::MenuButton::from_button(
+                egui::Button::new("").min_size(egui::vec2(18.0, 18.0)),
+            )
+            .ui(ui, |ui| {
+                crate::chrome::breadcrumb(ui, path);
+                ui.separator();
+                for ancestor in &ancestors {
+                    if ui.button(ancestor).clicked() {
+                        navigate = Some(ancestor.clone());
+                    }
+                }
+                ui.separator();
+                for item in favorites.iter().chain(history.iter()) {
+                    if ui.button(item).clicked() {
+                        navigate = Some(item.clone());
+                    }
+                }
+            });
+            dropdown.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, dropdown_label.to_owned())
+            });
+            crate::chrome::chevron(ui, dropdown.rect.center(), true, ui.visuals().text_color());
+            crate::chrome::frame(ui, dropdown.rect, false);
+            let edit = ui.add(
+                egui::TextEdit::singleline(input)
+                    .id(id)
+                    .hint_text(hint)
+                    .desired_width(ui.available_width()),
+            );
+            crate::chrome::frame(ui, edit.rect, true);
+            if (edit.has_focus() || edit.lost_focus())
+                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            {
+                navigate = Some(input.clone());
+            }
+        });
+    });
+    navigate
+}
+
+pub fn panel_header(
+    ui: &mut egui::Ui,
+    row: AddressRow<'_>,
+    pending: Option<&str>,
+    locale: Locale,
+) -> Option<String> {
+    ui.add_space(4.0);
+    let navigate = address_row(ui, row);
+    if let Some(pending) = pending {
+        ui.label(Str::Listing.fmt(locale, &[("{path}", pending)]));
+    }
+    ui.separator();
+    navigate
+}
+
+pub fn sidebar_pane(ui: &mut egui::Ui, width: f32, body: impl FnOnce(&mut egui::Ui)) {
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        let area = ui.max_rect();
+        let id = crate::theme::current(ui.ctx());
+        let dark = ui.visuals().dark_mode;
+        ui.painter()
+            .rect_filled(area, 0.0, crate::chrome::sidebar_fill(id, dark));
+        body(ui);
+        crate::chrome::frame(ui, area, false);
+        crate::chrome::sidebar_elevation(ui, area);
+    });
+}
+
+pub fn detail_widths(
+    ui: &egui::Ui,
+    columns: &[Column],
+    rows: &[FsEntry],
+    locale: Locale,
+    time: TimeDisplay,
+    name_fraction: f32,
+) -> (f32, Vec<f32>) {
+    let available = ui.available_width();
+    let measured = |ui: &egui::Ui, text: &str| small_text_width(ui, text) + 10.0;
+    let mut widths = Vec::new();
+    for column in columns.iter().skip(1) {
+        let mut width = measured(ui, column.header().text(locale));
+        for row in rows {
+            let value = column_value(row, *column, time);
+            width = width.max(measured(ui, &value));
+        }
+        widths.push(width);
+    }
+    let min_name = (available * name_fraction).max(60.0);
+    let budget = (available - min_name).max(0.0);
+    let measured_sum: f32 = widths.iter().sum();
+    if measured_sum > budget && measured_sum > 0.0 {
+        let scale = budget / measured_sum;
+        for width in &mut widths {
+            *width = (*width * scale).max(24.0);
+        }
+    }
+    let name_width = (available - widths.iter().sum::<f32>()).max(60.0);
+    (name_width, widths)
+}
+
+pub fn detail_header(
+    ui: &mut egui::Ui,
+    locale: Locale,
+    name_width: f32,
+    columns: &[Column],
+    widths: &[f32],
+    sorted: Option<(SortKey, bool)>,
+) -> Vec<(Column, egui::Response)> {
+    let mut headers = Vec::new();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for (column, width) in std::iter::once((&Column::Name, &name_width))
+            .chain(columns.iter().skip(1).zip(widths.iter()))
+        {
+            let label = column.header().text(locale);
+            let sorted_column = sorted
+                .filter(|(key, _)| column.sort_key() == Some(*key))
+                .map(|(_, ascending)| ascending);
+            let response = column_header(ui, label, *width, sorted_column);
+            headers.push((*column, response));
+        }
+    });
+    headers
+}
+
+pub fn detail_band(ui: &egui::Ui, width: f32) -> egui::Rect {
+    egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, DETAIL_ROW_HEIGHT))
+}
+
+pub const DETAIL_NUMERIC_COLUMNS: &[Column] = &[
+    Column::Size,
+    Column::PackedSize,
+    Column::Folders,
+    Column::Files,
+    Column::Block,
+    Column::Crc,
+];
+
+pub const ARCHIVE_NUMERIC_COLUMNS: &[Column] =
+    &[Column::Size, Column::PackedSize, Column::Crc, Column::Block];
+
+pub struct DetailRow<'a> {
+    pub entry: &'a FsEntry,
+    pub time: TimeDisplay,
+    pub name_width: f32,
+    pub columns: &'a [Column],
+    pub widths: &'a [f32],
+    pub numeric_columns: &'a [Column],
+    pub selected: bool,
+}
+
+pub fn detail_row(ui: &mut egui::Ui, row: DetailRow<'_>) -> egui::Response {
+    let DetailRow {
+        entry,
+        time,
+        name_width,
+        columns,
+        widths,
+        numeric_columns,
+        selected,
+    } = row;
+    let response = detail_name_cell(ui, &entry.name, name_width, selected);
+    for (column, width) in columns.iter().skip(1).zip(widths.iter()) {
+        detail_value_cell(
+            ui,
+            &column_value(entry, *column, time),
+            *width,
+            numeric_columns.contains(column),
+            selected,
+        );
+    }
+    response
+}
+
+pub fn menu_bar(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
+    egui::menu::MenuBar::new().ui(ui, body);
+}
+
+pub fn toolbar_panel(
+    ui: &mut egui::Ui,
+    options: ViewOptions,
+    icons: &mut Icons,
+    rendered: &mut Vec<&'static str>,
+    labels: [&'static str; 7],
+) -> Option<ToolbarSlot> {
+    let response =
+        egui::Panel::top("toolbar").show(ui, |ui| toolbar(ui, options, icons, rendered, labels));
+    crate::chrome::frame(ui, response.response.rect, false);
+    crate::chrome::elevation(ui, response.response.rect);
+    response.inner
+}
+
+pub fn status_panel(ui: &mut egui::Ui, path: &str, cells: &[String]) {
+    egui::Panel::bottom("statusbar").show(ui, |ui| status_bar(ui, path, cells));
 }

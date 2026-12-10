@@ -2,8 +2,8 @@ use eframe::egui;
 use sevenz_fm_core::{
     Column, ColumnVisibility, Entry, FsEntry, HashAlgorithm, PARENT_NAME, PanelTree, Selection,
     SortKey, SortState, ancestor_paths, apply_sort, archive_child_counts, archive_entry_to_fs,
-    archive_folder_size, child_path, column_value, is_hidden_name, parent_path, sorted_entries,
-    tree_node_name, virtual_display, visible_entries,
+    archive_folder_size, child_path, is_hidden_name, parent_path, sorted_entries, tree_node_name,
+    virtual_display, visible_entries,
 };
 use std::io;
 use std::path::{Path, PathBuf};
@@ -256,126 +256,44 @@ pub fn show(
             };
             frame.show(ui, |ui| {
                 ui.set_min_height(ui.available_height());
-                ui.add_space(4.0);
                 let address_id = ui.scope_id().with(egui::IdSalt::new(index));
                 let focus_address = panel.focus_address;
                 panel.focus_address = false;
-                if focus_address {
-                    ui.memory_mut(|memory| memory.request_focus(address_id));
+                let pending = if panel.list_rx.is_some() {
+                    Some(
+                        panel
+                            .pending_path
+                            .as_deref()
+                            .unwrap_or(&panel.path)
+                            .to_owned(),
+                    )
+                } else {
+                    None
+                };
+                let navigate = ui_kit::panel_header(
+                    ui,
+                    ui_kit::AddressRow {
+                        path: &panel.path,
+                        input: &mut panel.address_input,
+                        id: address_id,
+                        focus: focus_address,
+                        up_label: Str::AddressUp.text(locale),
+                        dropdown_label: Str::PathDropdown.text(locale),
+                        hint: Str::PathHint.text(locale),
+                        ancestors: ancestor_paths(&panel.path),
+                        favorites: view.favorites,
+                        history: view.history,
+                    },
+                    pending.as_deref(),
+                    locale,
+                );
+                if let Some(path) = navigate {
+                    commands.push(Command::NavigatePanel { panel: index, path });
                 }
-                ui.horizontal(|ui| {
-                    let up = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
-                    up.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::Role::Button,
-                            true,
-                            Str::AddressUp.text(locale).to_owned(),
-                        )
-                    });
-                    let stroke = egui::Stroke::new(1.6, ui.visuals().text_color());
-                    let center = up.rect.center();
-                    ui.painter().line_segment(
-                        [
-                            egui::Pos2::new(center.x - 4.0, center.y + 2.0),
-                            egui::Pos2::new(center.x, center.y - 2.0),
-                        ],
-                        stroke,
-                    );
-                    ui.painter().line_segment(
-                        [
-                            egui::Pos2::new(center.x, center.y - 2.0),
-                            egui::Pos2::new(center.x + 4.0, center.y + 2.0),
-                        ],
-                        stroke,
-                    );
-                    crate::chrome::frame(ui, up.rect, false);
-                    if up.clicked()
-                        && let Some(path) = parent_path(&panel.path)
-                    {
-                        commands.push(Command::NavigatePanel { panel: index, path });
-                    }
-
-                    let icon_rect = ui
-                        .allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover())
-                        .0;
-                    let icon = if panel.path == "/" {
-                        crate::chrome::Icon::Drive
-                    } else {
-                        crate::chrome::Icon::Folder
-                    };
-                    crate::chrome::icon(ui, icon, icon_rect, ui.visuals().text_color(), false);
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (dropdown, _) = egui::menu::MenuButton::from_button(
-                            egui::Button::new("").min_size(egui::vec2(18.0, 18.0)),
-                        )
-                        .ui(ui, |ui| {
-                            crate::chrome::breadcrumb(ui, &panel.path);
-                            ui.separator();
-                            for path in ancestor_paths(&panel.path) {
-                                if ui.button(&path).clicked() {
-                                    commands.push(Command::NavigatePanel { panel: index, path });
-                                }
-                            }
-                            ui.separator();
-                            for path in view.favorites.iter().chain(view.history.iter()) {
-                                if ui.button(path).clicked() {
-                                    commands.push(Command::NavigatePanel {
-                                        panel: index,
-                                        path: path.clone(),
-                                    });
-                                }
-                            }
-                        });
-                        dropdown.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::Role::Button,
-                                true,
-                                Str::PathDropdown.text(locale).to_owned(),
-                            )
-                        });
-                        crate::chrome::chevron(
-                            ui,
-                            dropdown.rect.center(),
-                            true,
-                            ui.visuals().text_color(),
-                        );
-                        crate::chrome::frame(ui, dropdown.rect, false);
-                        let edit = ui.add(
-                            egui::TextEdit::singleline(&mut panel.address_input)
-                                .id(address_id)
-                                .hint_text(Str::PathHint.text(locale))
-                                .desired_width(ui.available_width()),
-                        );
-                        crate::chrome::frame(ui, edit.rect, true);
-                        if (edit.has_focus() || edit.lost_focus())
-                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                        {
-                            commands.push(Command::NavigatePanel {
-                                panel: index,
-                                path: panel.address_input.clone(),
-                            });
-                        }
-                    });
-                });
-                if panel.list_rx.is_some() {
-                    let pending = panel.pending_path.as_deref().unwrap_or(&panel.path);
-                    ui.label(Str::Listing.fmt(locale, &[("{path}", pending)]));
-                }
-                ui.separator();
                 ui.horizontal_top(|ui| {
                     if panel.archives.is_empty() {
                         let tree_width = (ui.available_width() * 0.35).max(80.0);
-                        let id = crate::theme::current(ui.ctx());
-                        let dark = ui.visuals().dark_mode;
-                        ui.vertical(|ui| {
-                            ui.set_width(tree_width);
-                            let area = ui.max_rect();
-                            ui.painter().rect_filled(
-                                area,
-                                0.0,
-                                crate::chrome::sidebar_fill(id, dark),
-                            );
+                        ui_kit::sidebar_pane(ui, tree_width, |ui| {
                             show_tree(
                                 ui,
                                 panel,
@@ -389,8 +307,6 @@ pub fn show(
                                     history: view.history,
                                 },
                             );
-                            crate::chrome::frame(ui, area, false);
-                            crate::chrome::sidebar_elevation(ui, area);
                         });
                         ui.separator();
                     }
@@ -454,63 +370,38 @@ pub fn show(
                                 } else {
                                     panel.columns.archive_columns()
                                 };
-                                let measured_width = |ui: &mut egui::Ui, text: &str| {
-                                    ui_kit::small_text_width(ui, text) + 10.0
-                                };
-                                let mut fixed_widths = Vec::new();
-                                for column in columns.iter().skip(1) {
-                                    let label = column.header().text(locale);
-                                    let mut width = measured_width(ui, label);
-                                    for entry in &rows {
-                                        let value =
-                                            column_value(entry, *column, options.time_display);
-                                        width = width.max(measured_width(ui, &value));
-                                    }
-                                    fixed_widths.push(width);
-                                }
-                                let available = ui.available_width();
-                                let min_name = (available * 0.3).max(60.0);
-                                let budget = (available - min_name).max(0.0);
-                                let measured_sum: f32 = fixed_widths.iter().sum();
-                                if measured_sum > budget && measured_sum > 0.0 {
-                                    let scale = budget / measured_sum;
-                                    for width in &mut fixed_widths {
-                                        *width = (*width * scale).max(24.0);
-                                    }
-                                }
+                                let (name_width, fixed_widths) = ui_kit::detail_widths(
+                                    ui,
+                                    &columns,
+                                    &rows,
+                                    locale,
+                                    options.time_display,
+                                    0.3,
+                                );
                                 let fixed_sum: f32 = fixed_widths.iter().sum();
-                                let name_width = (available - fixed_sum).max(60.0);
                                 let mut header_rects = Vec::new();
                                 if details {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 0.0;
-                                        for (column, width) in
-                                            std::iter::once((&Column::Name, &name_width)).chain(
-                                                columns.iter().skip(1).zip(fixed_widths.iter()),
-                                            )
-                                        {
-                                            let label = column.header().text(locale);
-                                            let sorted = (column.sort_key()
-                                                == Some(panel.sort.key))
-                                            .then_some(panel.sort.ascending);
-                                            let response =
-                                                ui_kit::column_header(ui, label, *width, sorted);
-                                            header_rects.push(response.rect);
-                                            if response.clicked() {
-                                                commands.push(Command::FocusPanel { panel: index });
-                                                if let Some(key) = column.sort_key() {
-                                                    commands.push(Command::SortPanel {
-                                                        panel: index,
-                                                        key,
-                                                    });
-                                                }
+                                    let headers = ui_kit::detail_header(
+                                        ui,
+                                        locale,
+                                        name_width,
+                                        &columns,
+                                        &fixed_widths,
+                                        Some((panel.sort.key, panel.sort.ascending)),
+                                    );
+                                    for (column, response) in headers {
+                                        header_rects.push(response.rect);
+                                        if response.clicked() {
+                                            commands.push(Command::FocusPanel { panel: index });
+                                            if let Some(key) = column.sort_key() {
+                                                commands
+                                                    .push(Command::SortPanel { panel: index, key });
                                             }
-                                            show_column_menu(
-                                                ui, &response, panel, index, *column, commands,
-                                                locale,
-                                            );
                                         }
-                                    });
+                                        show_column_menu(
+                                            ui, &response, panel, index, column, commands, locale,
+                                        );
+                                    }
                                     for pair in header_rects.windows(2) {
                                         crate::chrome::column_divider(
                                             ui,
@@ -534,13 +425,7 @@ pub fn show(
                                 for (row_index, entry) in rows.iter().enumerate() {
                                     let selected = panel.selection.selected.contains(&entry.name);
                                     if options.show_grid && details && row_index % 2 == 1 {
-                                        let rect = egui::Rect::from_min_size(
-                                            ui.cursor().min,
-                                            egui::vec2(
-                                                name_width + fixed_sum,
-                                                ui_kit::DETAIL_ROW_HEIGHT,
-                                            ),
-                                        );
+                                        let rect = ui_kit::detail_band(ui, name_width + fixed_sum);
                                         ui.painter().rect_filled(
                                             rect,
                                             0.0,
@@ -548,22 +433,29 @@ pub fn show(
                                         );
                                     }
                                     if details && selected {
-                                        let band = egui::Rect::from_min_size(
-                                            ui.cursor().min,
-                                            egui::vec2(
-                                                name_width + fixed_sum,
-                                                ui_kit::DETAIL_ROW_HEIGHT,
-                                            ),
-                                        );
+                                        let band = ui_kit::detail_band(ui, name_width + fixed_sum);
                                         crate::chrome::full_row_selection(ui, band, entry.is_dir);
                                     }
                                     let row = ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 0.0;
                                         let response = if details {
-                                            show_detail_row(
-                                                ui, panel, index, entry, commands, options,
-                                                name_width,
-                                            )
+                                            let response = ui_kit::detail_row(
+                                                ui,
+                                                ui_kit::DetailRow {
+                                                    entry,
+                                                    time: options.time_display,
+                                                    name_width,
+                                                    columns: &columns,
+                                                    widths: &fixed_widths,
+                                                    numeric_columns: ui_kit::DETAIL_NUMERIC_COLUMNS,
+                                                    selected,
+                                                },
+                                            );
+                                            row_interaction(
+                                                ui, &response, panel, index, entry, commands,
+                                                options,
+                                            );
+                                            response
                                         } else {
                                             show_row(
                                                 ui,
@@ -581,23 +473,6 @@ pub fn show(
                                         show_context_menu(
                                             ui, &response, panel, index, entry, commands, view,
                                         );
-                                        if details {
-                                            for (column, width) in
-                                                columns.iter().skip(1).zip(&fixed_widths)
-                                            {
-                                                ui_kit::detail_value_cell(
-                                                    ui,
-                                                    &column_value(
-                                                        entry,
-                                                        *column,
-                                                        options.time_display,
-                                                    ),
-                                                    *width,
-                                                    is_numeric_column(*column),
-                                                    selected,
-                                                );
-                                            }
-                                        }
                                         response
                                     });
                                     let row_rect = row.response.rect;
@@ -620,18 +495,6 @@ pub fn show(
         },
     );
     crate::chrome::frame(ui, panel_response.response.rect, false);
-}
-
-fn is_numeric_column(column: Column) -> bool {
-    matches!(
-        column,
-        Column::Size
-            | Column::PackedSize
-            | Column::Folders
-            | Column::Files
-            | Column::Block
-            | Column::Crc
-    )
 }
 
 fn row_interaction(
@@ -687,21 +550,6 @@ fn show_row(
     response
 }
 
-fn show_detail_row(
-    ui: &mut egui::Ui,
-    panel: &Panel,
-    index: usize,
-    entry: &FsEntry,
-    commands: &mut Vec<Command>,
-    options: &ViewOptions,
-    width: f32,
-) -> egui::Response {
-    let selected = panel.selection.selected.contains(&entry.name);
-    let response = ui_kit::detail_name_cell(ui, &entry.name, width, selected);
-    row_interaction(ui, &response, panel, index, entry, commands, options);
-    response
-}
-
 fn show_column_menu(
     ui: &mut egui::Ui,
     response: &egui::Response,
@@ -712,25 +560,17 @@ fn show_column_menu(
     locale: Locale,
 ) {
     let salt = column as usize;
-    egui::Popup::context_menu(response)
-        .id(ui.scope_id().with(egui::IdSalt::new((index, salt))))
-        .show(|ui| {
-            for column in Column::ALL.into_iter().chain(Column::EXTRA) {
-                let label = column.header().text(locale);
-                let button = egui::Button::new(label).selected(panel.columns.visible(column));
-                let response = if column == Column::Name {
-                    ui.add_enabled(false, button)
-                } else {
-                    ui.add(button)
-                };
-                if response.clicked() {
-                    commands.push(Command::ToggleColumn {
-                        panel: index,
-                        column,
-                    });
-                }
-            }
+    if let Some(toggled) = ui_kit::column_menu(
+        response,
+        ui.scope_id().with(egui::IdSalt::new((index, salt))),
+        locale,
+        |column| panel.columns.visible(column),
+    ) {
+        commands.push(Command::ToggleColumn {
+            panel: index,
+            column: toggled,
         });
+    }
 }
 
 fn open_entry_command(index: usize, path: &str, entry: &FsEntry) -> Option<Command> {
@@ -749,21 +589,6 @@ fn open_entry_command(index: usize, path: &str, entry: &FsEntry) -> Option<Comma
     } else {
         None
     }
-}
-
-fn menu_entry(ui: &mut egui::Ui, key: Str, locale: Locale, enabled: bool) -> egui::Response {
-    let label = key.text(locale);
-    let mut button = egui::Button::new(label);
-    if let Some(shortcut) = key.accelerator() {
-        button = button.shortcut_text(shortcut);
-    }
-    let response = ui.add_enabled(enabled, button);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    response
-}
-
-fn plain_menu_entry(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
-    ui.add_enabled(enabled, egui::Button::new(label))
 }
 
 fn select_target(commands: &mut Vec<Command>, panel: &Panel, index: usize, entry: &FsEntry) {
@@ -805,9 +630,10 @@ fn show_context_menu(
 ) {
     let locale = view.locale;
     let tools = view.tools;
-    egui::Popup::context_menu(response)
-        .id(ui.scope_id().with(egui::IdSalt::new((index, &entry.name))))
-        .show(|ui| {
+    ui_kit::popup(
+        response,
+        ui.scope_id().with(egui::IdSalt::new((index, &entry.name))),
+        |ui| {
             let is_entry = entry.name != PARENT_NAME;
             let targets = target_names(panel, entry);
             let single_file = panel.archives.is_empty()
@@ -832,12 +658,12 @@ fn show_context_menu(
                 None
             };
             if let Some(command) = open
-                && menu_entry(ui, Str::MenuOpen, locale, true).clicked()
+                && ui_kit::menu_entry(ui, Str::MenuOpen, locale, true).clicked()
             {
                 commands.push(command);
             }
             if sevenz_fm_core::is_archive_candidate(&entry.name)
-                && menu_entry(ui, Str::MenuOpenInside, locale, true).clicked()
+                && ui_kit::menu_entry(ui, Str::MenuOpenInside, locale, true).clicked()
             {
                 commands.push(Command::OpenPanelEntry {
                     panel: index,
@@ -846,7 +672,7 @@ fn show_context_menu(
             }
             if is_entry
                 && !entry.is_dir
-                && menu_entry(ui, Str::MenuOpenOutside, locale, true).clicked()
+                && ui_kit::menu_entry(ui, Str::MenuOpenOutside, locale, true).clicked()
             {
                 select_target(commands, panel, index, entry);
                 commands.push(Command::LaunchTool {
@@ -857,7 +683,7 @@ fn show_context_menu(
             if is_entry
                 && !entry.is_dir
                 && tools.viewer
-                && menu_entry(ui, Str::MenuFileView, locale, true).clicked()
+                && ui_kit::menu_entry(ui, Str::MenuFileView, locale, true).clicked()
             {
                 select_target(commands, panel, index, entry);
                 commands.push(Command::LaunchTool {
@@ -868,7 +694,7 @@ fn show_context_menu(
             if is_entry
                 && !entry.is_dir
                 && tools.editor
-                && menu_entry(ui, Str::MenuFileEdit, locale, true).clicked()
+                && ui_kit::menu_entry(ui, Str::MenuFileEdit, locale, true).clicked()
             {
                 select_target(commands, panel, index, entry);
                 commands.push(Command::LaunchTool {
@@ -877,29 +703,29 @@ fn show_context_menu(
                 });
             }
             ui.separator();
-            if menu_entry(ui, Str::MenuRename, locale, true).clicked() {
+            if ui_kit::menu_entry(ui, Str::MenuRename, locale, true).clicked() {
                 commands.push(Command::OpenRename { panel: index });
             }
-            if menu_entry(ui, Str::MenuCopyTo, locale, true).clicked() {
+            if ui_kit::menu_entry(ui, Str::MenuCopyTo, locale, true).clicked() {
                 commands.push(Command::RequestCopy { panel: index });
             }
-            if menu_entry(ui, Str::MenuMoveTo, locale, true).clicked() {
+            if ui_kit::menu_entry(ui, Str::MenuMoveTo, locale, true).clicked() {
                 commands.push(Command::RequestMove { panel: index });
             }
-            if menu_entry(ui, Str::MenuDelete, locale, true).clicked() {
+            if ui_kit::menu_entry(ui, Str::MenuDelete, locale, true).clicked() {
                 commands.push(Command::RequestDelete { panel: index });
             }
             ui.separator();
-            if menu_entry(ui, Str::MenuSplitFile, locale, single_file).clicked() {
+            if ui_kit::menu_entry(ui, Str::MenuSplitFile, locale, single_file).clicked() {
                 select_target(commands, panel, index, entry);
                 commands.push(Command::RequestSplit { panel: index });
             }
-            if menu_entry(ui, Str::MenuCombineFiles, locale, all_files).clicked() {
+            if ui_kit::menu_entry(ui, Str::MenuCombineFiles, locale, all_files).clicked() {
                 select_target(commands, panel, index, entry);
                 commands.push(Command::RequestCombine { panel: index });
             }
             ui.separator();
-            if menu_entry(ui, Str::MenuProperties, locale, true).clicked() {
+            if ui_kit::menu_entry(ui, Str::MenuProperties, locale, true).clicked() {
                 commands.push(Command::ShowInfo { panel: index });
             }
             egui::menu::SubMenuButton::new(Str::MenuCrc.text(locale)).ui(ui, |ui| {
@@ -922,16 +748,18 @@ fn show_context_menu(
                 }
             });
             ui.separator();
-            if menu_entry(ui, Str::CreateFolder, locale, true).clicked() {
+            if ui_kit::menu_entry(ui, Str::CreateFolder, locale, true).clicked() {
                 commands.push(Command::OpenNewFolder { panel: index });
             }
-            if menu_entry(ui, Str::MenuCreateFile, locale, true).clicked() {
+            if ui_kit::menu_entry(ui, Str::MenuCreateFile, locale, true).clicked() {
                 commands.push(Command::OpenCreateFile { panel: index });
             }
             ui.separator();
             let can_add = !targets.is_empty() && panel.archives.is_empty();
             egui::menu::SubMenuButton::new(Str::MenuSevenZip.text(locale)).ui(ui, |ui| {
-                if plain_menu_entry(ui, Str::MenuAddToArchive.text(locale), can_add).clicked() {
+                if ui_kit::plain_menu_entry(ui, Str::MenuAddToArchive.text(locale), can_add)
+                    .clicked()
+                {
                     select_target(commands, panel, index, entry);
                     commands.push(Command::OpenAddDialogForPanel { panel: index });
                 }
@@ -945,7 +773,7 @@ fn show_context_menu(
                 ] {
                     let name = sevenz_fm_core::add_archive_name(&paths, extension);
                     let label = Str::MenuAddTo.fmt(locale, &[("{name}", &name)]);
-                    if plain_menu_entry(ui, &label, can_add).clicked() {
+                    if ui_kit::plain_menu_entry(ui, &label, can_add).clicked() {
                         select_target(commands, panel, index, entry);
                         commands.push(Command::AddPanelToArchive {
                             panel: index,
@@ -954,7 +782,8 @@ fn show_context_menu(
                     }
                 }
             });
-        });
+        },
+    );
 }
 
 #[derive(Clone, Copy)]

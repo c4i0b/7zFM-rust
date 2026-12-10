@@ -762,52 +762,6 @@ fn notify(ctx: &Option<egui::Context>) {
     }
 }
 
-fn render_progress_body(
-    ui: &mut egui::Ui,
-    description: &str,
-    lines: &[String],
-    counts: ProgressCounts,
-    locale: Locale,
-    cancel: &mut bool,
-) {
-    ui.strong(description);
-    ui.horizontal(|ui| {
-        ui.label(Str::FilesLabel.text(locale));
-        ui.label(
-            counts
-                .files
-                .map(|value| value.to_string())
-                .unwrap_or_default(),
-        );
-    });
-    ui.horizontal(|ui| {
-        ui.label(Str::ProgressErrors.text(locale));
-        ui.label(
-            counts
-                .errors
-                .map(|value| value.to_string())
-                .unwrap_or_default(),
-        );
-    });
-    ui.horizontal(|ui| {
-        ui.label(Str::ProgressStatus.text(locale));
-        if let Some(last) = lines.last() {
-            ui.monospace(last);
-        }
-    });
-    egui::ScrollArea::vertical()
-        .max_height(120.0)
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            for line in lines.iter().take(lines.len().saturating_sub(1)) {
-                ui.monospace(line);
-            }
-        });
-    if ui.button(Str::Cancel.text(locale)).clicked() {
-        *cancel = true;
-    }
-}
-
 fn localized_info_rows(locale: Locale, rows: Vec<(Str, InfoValue)>) -> Vec<(String, String)> {
     rows.into_iter()
         .map(|(key, value)| {
@@ -4502,24 +4456,44 @@ impl App {
                 let description = op.description.clone();
                 let lines = op.lines.clone();
                 let counts = op.counts;
-                egui::Window::new(title)
-                    .id(egui::Id::unique(id))
-                    .resizable(true)
-                    .collapsible(false)
-                    .show(ctx, |ui| {
-                        render_progress_body(ui, &description, &lines, counts, locale, &mut cancel);
-                    });
+                ui_kit::window(
+                    ctx,
+                    title,
+                    ui_kit::WindowSpec {
+                        resizable: true,
+                        collapsible: false,
+                        id: Some(egui::Id::unique(id)),
+                        open: None,
+                        width: None,
+                    },
+                    |ui| {
+                        ui_kit::progress_body(
+                            ui,
+                            &description,
+                            &lines,
+                            counts,
+                            locale,
+                            &mut cancel,
+                        );
+                    },
+                );
             }
         }
         if let Some(op) = &self.fs_op {
             let description = op.description.clone();
             let lines = op.lines.clone();
-            egui::Window::new(Str::Progress.text(locale))
-                .id(egui::Id::unique("progress-file"))
-                .resizable(true)
-                .collapsible(false)
-                .show(ctx, |ui| {
-                    render_progress_body(
+            ui_kit::window(
+                ctx,
+                Str::Progress.text(locale),
+                ui_kit::WindowSpec {
+                    resizable: true,
+                    collapsible: false,
+                    id: Some(egui::Id::unique("progress-file")),
+                    open: None,
+                    width: None,
+                },
+                |ui| {
+                    ui_kit::progress_body(
                         ui,
                         &description,
                         &lines,
@@ -4527,7 +4501,8 @@ impl App {
                         locale,
                         &mut cancel,
                     );
-                });
+                },
+            );
         }
         if cancel {
             self.dispatch(Command::RequestCancel);
@@ -4559,14 +4534,16 @@ impl App {
         let message = self.password_prompt.message.clone();
         ui_kit::prompt_window(ctx, Str::EnterPasswordWindow.text(locale), false, |ui| {
             if let Some(message) = &message {
-                ui.colored_label(egui::Color32::RED, message);
+                ui_kit::error_label(ui, message);
             }
             ui.horizontal(|ui| {
                 ui.strong(Str::EnterPasswordLabel.text(locale));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.password_prompt.password)
-                        .password(!self.password_prompt.show_password)
-                        .hint_text(Str::PasswordHint.text(locale)),
+                ui_kit::masked_field(
+                    ui,
+                    &mut self.password_prompt.password,
+                    Str::PasswordHint.text(locale),
+                    !self.password_prompt.show_password,
+                    None,
                 );
                 ui.checkbox(
                     &mut self.password_prompt.show_password,
@@ -4598,7 +4575,7 @@ impl App {
             ui.strong(Str::DestinationContains.text(locale));
             ui.label(Str::ReplaceQuestionWithThis.text(locale));
             if let Some(message) = &message {
-                ui.colored_label(egui::Color32::RED, message);
+                ui_kit::error_label(ui, message);
             }
             ui.weak(Str::ExtractionScope.text(locale));
             match ui_kit::choice_row(
@@ -4937,14 +4914,14 @@ impl App {
         let mut submit = false;
         let mut cancel = false;
         ui_kit::prompt_window(ctx, Str::RenameTitle.text(locale), false, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong(Str::RenameLabel.text(locale));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.rename.input)
-                        .hint_text(Str::RenameLabel.text(locale))
-                        .desired_width(200.0),
-                );
-            });
+            ui_kit::named_field_row(
+                ui,
+                &mut self.rename.input,
+                Str::RenameLabel.text(locale),
+                Str::RenameLabel.text(locale),
+                200.0,
+                true,
+            );
             match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
                 Some(0) => submit = true,
                 Some(_) => cancel = true,
@@ -5000,23 +4977,29 @@ impl App {
         let mut navigate: Option<String> = None;
         let mut remove: Option<String> = None;
         let paths = self.folder_history.clone();
-        egui::Window::new(Str::FoldersHistoryTitle.text(locale))
-            .open(&mut open)
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        ui_kit::window(
+            ctx,
+            Str::FoldersHistoryTitle.text(locale),
+            ui_kit::WindowSpec {
+                resizable: true,
+                collapsible: false,
+                id: None,
+                open: Some(&mut open),
+                width: None,
+            },
+            |ui| {
                 for path in paths {
-                    ui.horizontal(|ui| {
-                        if ui.button(&path).clicked() {
-                            navigate = Some(path.clone());
-                        }
-                        let label = format!("{} {}", Str::MenuDelete.text(locale), path);
-                        if ui.button(label).clicked() {
-                            remove = Some(path.clone());
-                        }
-                    });
+                    let (open, delete) =
+                        ui_kit::history_row(ui, &path, Str::MenuDelete.text(locale));
+                    if open {
+                        navigate = Some(path.clone());
+                    }
+                    if delete {
+                        remove = Some(path);
+                    }
                 }
-            });
+            },
+        );
         if let Some(path) = navigate {
             self.dispatch(Command::NavigatePanel {
                 panel: self.focused_panel,
@@ -5037,11 +5020,17 @@ impl App {
         }
         let mut open = true;
         let mut close = false;
-        egui::Window::new(Str::AboutTitle.text(locale))
-            .open(&mut open)
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        ui_kit::window(
+            ctx,
+            Str::AboutTitle.text(locale),
+            ui_kit::WindowSpec {
+                resizable: false,
+                collapsible: false,
+                id: None,
+                open: Some(&mut open),
+                width: None,
+            },
+            |ui| {
                 ui.label(Str::AboutVersion.text(locale));
                 ui.label(Str::AboutDate.text(locale));
                 ui.label(Str::AboutCopyright.text(locale));
@@ -5053,7 +5042,8 @@ impl App {
                     ui.hyperlink_to(Str::AboutHomepage.text(locale), "https://www.7-zip.org/");
                 });
                 theme::bevel_frame(ui.painter(), ui.min_rect(), true);
-            });
+            },
+        );
         if !open || close {
             self.about_open = false;
         }
@@ -5085,13 +5075,17 @@ impl App {
         let mut language = None;
         let mode = self.work_folder.mode;
         let current_page = self.options.page;
-        egui::Window::new(Str::Options.text(locale))
-            .open(&mut open)
-            .resizable(false)
-            .default_width(360.0)
-            .min_width(360.0)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        ui_kit::window(
+            ctx,
+            Str::Options.text(locale),
+            ui_kit::WindowSpec {
+                resizable: false,
+                collapsible: false,
+                id: None,
+                open: Some(&mut open),
+                width: Some(360.0),
+            },
+            |ui| {
                 ui.horizontal(|ui| {
                     for (candidate, caption) in [
                         (OptionsPage::SevenZip, Str::PageSevenZip.text(locale)),
@@ -5126,22 +5120,15 @@ impl App {
                                 work_mode = Some(candidate);
                             }
                         }
-                        ui.horizontal(|ui| {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.button(Str::BrowseEllipsis.text(locale)).clicked() {
-                                        browse = Some(DialogKind::OptionsWorkFolder);
-                                    }
-                                    ui.add_enabled(
-                                        mode == WorkFolderMode::Specified,
-                                        egui::TextEdit::singleline(&mut work_path)
-                                            .hint_text(Str::PathHint.text(locale))
-                                            .desired_width(ui.available_width()),
-                                    );
-                                },
-                            );
-                        });
+                        if ui_kit::unlabeled_field_row(
+                            ui,
+                            &mut work_path,
+                            Str::PathHint.text(locale),
+                            Str::BrowseEllipsis.text(locale),
+                            mode == WorkFolderMode::Specified,
+                        ) {
+                            browse = Some(DialogKind::OptionsWorkFolder);
+                        }
                     }
                     OptionsPage::Editor => {
                         for (label, value, kind) in [
@@ -5195,7 +5182,8 @@ impl App {
                         help = true;
                     }
                 });
-            });
+            },
+        );
         if let Some(page) = page {
             self.dispatch(Command::SelectOptionsPage { page });
         }
@@ -5267,28 +5255,34 @@ impl App {
         let mut open = true;
         let mut close = false;
         let messages = self.messages.clone();
-        egui::Window::new(Str::MessagesTitle.text(locale))
-            .open(&mut open)
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                egui::Grid::new("diagnostic-messages")
-                    .num_columns(2)
-                    .striped(true)
-                    .show(ui, |ui| {
-                        ui.label("");
-                        ui.strong(Str::MessageColumn.text(locale));
-                        ui.end_row();
-                        for (index, message) in messages.iter().enumerate() {
-                            ui.label(index.to_string());
-                            ui.label(message);
-                            ui.end_row();
-                        }
-                    });
+        ui_kit::window(
+            ctx,
+            Str::MessagesTitle.text(locale),
+            ui_kit::WindowSpec {
+                resizable: true,
+                collapsible: false,
+                id: None,
+                open: Some(&mut open),
+                width: None,
+            },
+            |ui| {
+                let rows = messages
+                    .iter()
+                    .enumerate()
+                    .map(|(index, message)| (index.to_string(), message.clone()))
+                    .collect::<Vec<_>>();
+                ui_kit::key_value_grid(
+                    ui,
+                    "diagnostic-messages",
+                    Some(("", Str::MessageColumn.text(locale))),
+                    &rows,
+                    false,
+                );
                 if ui.button(Str::Close.text(locale)).clicked() {
                     close = true;
                 }
-            });
+            },
+        );
         if !open || close {
             if close {
                 self.dispatch(Command::CloseMessages);
@@ -5304,31 +5298,39 @@ impl App {
         }
         let mut submit = false;
         let mut cancel = false;
-        egui::Window::new(Str::MenuBenchmark.text(locale))
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        ui_kit::window(
+            ctx,
+            Str::MenuBenchmark.text(locale),
+            ui_kit::WindowSpec {
+                resizable: true,
+                collapsible: false,
+                id: None,
+                open: None,
+                width: None,
+            },
+            |ui| {
                 for (label, value) in [
                     (Str::IterationsLabel, &mut self.benchmark.iterations),
                     (Str::Threads, &mut self.benchmark.threads),
                     (Str::Dictionary, &mut self.benchmark.dict_mb),
                     (Str::TimeMsLabel, &mut self.benchmark.time_ms),
                 ] {
-                    ui.horizontal(|ui| {
-                        ui.label(label.text(locale));
-                        ui.add(
-                            egui::TextEdit::singleline(value)
-                                .hint_text(Str::DefaultHint.text(locale))
-                                .desired_width(90.0),
-                        );
-                    });
+                    ui_kit::named_field_row(
+                        ui,
+                        value,
+                        label.text(locale),
+                        Str::DefaultHint.text(locale),
+                        90.0,
+                        false,
+                    );
                 }
                 match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
                     Some(0) => submit = true,
                     Some(_) => cancel = true,
                     None => {}
                 }
-            });
+            },
+        );
         if submit {
             self.dispatch(Command::SubmitBenchmark);
         } else if cancel {
@@ -5348,35 +5350,43 @@ impl App {
         } else {
             Str::MenuDeleteFromArchive.text(locale)
         };
-        egui::Window::new(title)
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        ui_kit::window(
+            ctx,
+            title,
+            ui_kit::WindowSpec {
+                resizable: false,
+                collapsible: false,
+                id: None,
+                open: None,
+                width: None,
+            },
+            |ui| {
                 ui.monospace(&self.archive_edit.archive);
-                ui.horizontal(|ui| {
-                    ui.label(Str::EntryName.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.archive_edit.entry)
-                            .hint_text(Str::PathHint.text(locale))
-                            .desired_width(220.0),
-                    );
-                });
+                ui_kit::named_field_row(
+                    ui,
+                    &mut self.archive_edit.entry,
+                    Str::EntryName.text(locale),
+                    Str::PathHint.text(locale),
+                    220.0,
+                    false,
+                );
                 if rename {
-                    ui.horizontal(|ui| {
-                        ui.label(Str::RenameLabel.text(locale));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.archive_edit.new_name)
-                                .hint_text(Str::FileNameHint.text(locale))
-                                .desired_width(220.0),
-                        );
-                    });
+                    ui_kit::named_field_row(
+                        ui,
+                        &mut self.archive_edit.new_name,
+                        Str::RenameLabel.text(locale),
+                        Str::FileNameHint.text(locale),
+                        220.0,
+                        false,
+                    );
                 }
                 match ui_kit::choice_row(ui, &[Str::Ok.text(locale), Str::Cancel.text(locale)]) {
                     Some(0) => submit = true,
                     Some(_) => cancel = true,
                     None => {}
                 }
-            });
+            },
+        );
         if submit {
             self.dispatch(Command::SubmitArchiveEdit);
         } else if cancel {
@@ -5392,25 +5402,26 @@ impl App {
         let title = self.engine_output.title.clone();
         let lines = self.engine_output.lines.clone();
         let checksum = self.engine_output.checksum;
-        egui::Window::new(title)
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        ui_kit::window(
+            ctx,
+            title,
+            ui_kit::WindowSpec {
+                resizable: false,
+                collapsible: false,
+                id: None,
+                open: None,
+                width: None,
+            },
+            |ui| {
                 if checksum {
                     ui.label(Str::ChecksumCrcData.text(locale));
                 }
-                egui::ScrollArea::vertical()
-                    .max_height(200.0)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        for line in &lines {
-                            ui.monospace(line);
-                        }
-                    });
+                ui_kit::output_lines(ui, &lines, 200.0);
                 if ui.button(Str::Close.text(locale)).clicked() {
                     close = true;
                 }
-            });
+            },
+        );
         if close {
             self.dispatch(Command::CloseEngineOutput);
         }
@@ -5423,25 +5434,23 @@ impl App {
         let title = self.info_dialog.title.clone();
         let mut open = self.info_dialog.open;
         let mut close = false;
-        egui::Window::new(title)
-            .open(&mut open)
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                egui::Grid::new("info-grid")
-                    .num_columns(2)
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for (label, value) in &self.info_dialog.rows {
-                            ui.strong(label);
-                            ui.label(value);
-                            ui.end_row();
-                        }
-                    });
+        ui_kit::window(
+            ctx,
+            title,
+            ui_kit::WindowSpec {
+                resizable: true,
+                collapsible: false,
+                id: None,
+                open: Some(&mut open),
+                width: None,
+            },
+            |ui| {
+                ui_kit::key_value_grid(ui, "info-grid", None, &self.info_dialog.rows, true);
                 if ui.button(Str::Close.text(locale)).clicked() {
                     close = true;
                 }
-            });
+            },
+        );
         self.info_dialog.open = open;
         if close {
             self.dispatch(Command::CloseInfo);
@@ -5453,10 +5462,17 @@ impl App {
         let mut cancel = false;
         let mut help = false;
         let mut open = self.add.open;
-        egui::Window::new(Str::AddToArchive.text(locale))
-            .open(&mut open)
-            .resizable(false)
-            .show(ctx, |ui| {
+        ui_kit::window(
+            ctx,
+            Str::AddToArchive.text(locale),
+            ui_kit::WindowSpec {
+                resizable: false,
+                collapsible: true,
+                id: None,
+                open: Some(&mut open),
+                width: None,
+            },
+            |ui| {
                 if ui_kit::dialog_field_row(
                     ui,
                     &mut self.add.archive_path,
@@ -5469,63 +5485,55 @@ impl App {
                     });
                 }
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_label(Str::FormatLabel.text(locale))
-                        .selected_text(self.add.format.label().text(locale))
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.add.format,
-                                Format::SevenZ,
-                                Str::FormatSevenZ.text(locale),
-                            );
-                            ui.selectable_value(
-                                &mut self.add.format,
-                                Format::Zip,
-                                Str::FormatZip.text(locale),
-                            );
-                        });
-                    egui::ComboBox::from_label(Str::LevelLabel.text(locale))
-                        .selected_text(self.add.level.label().text(locale))
-                        .show_ui(ui, |ui| {
-                            for level in [
-                                Level::Store,
-                                Level::Fastest,
-                                Level::Fast,
-                                Level::Normal,
-                                Level::Maximum,
-                                Level::Ultra,
-                            ] {
-                                ui.selectable_value(
-                                    &mut self.add.level,
-                                    level,
-                                    level.label().text(locale),
-                                );
-                            }
-                        });
+                    if let Some(format) = ui_kit::combo_field(
+                        ui,
+                        Str::FormatLabel.text(locale),
+                        self.add.format.label().text(locale),
+                        &self.add.format,
+                        &[
+                            (Format::SevenZ, Str::FormatSevenZ.text(locale)),
+                            (Format::Zip, Str::FormatZip.text(locale)),
+                        ],
+                    ) {
+                        self.add.format = format;
+                    }
+                    let levels = [
+                        (Level::Store, Level::Store.label().text(locale)),
+                        (Level::Fastest, Level::Fastest.label().text(locale)),
+                        (Level::Fast, Level::Fast.label().text(locale)),
+                        (Level::Normal, Level::Normal.label().text(locale)),
+                        (Level::Maximum, Level::Maximum.label().text(locale)),
+                        (Level::Ultra, Level::Ultra.label().text(locale)),
+                    ];
+                    if let Some(level) = ui_kit::combo_field(
+                        ui,
+                        Str::LevelLabel.text(locale),
+                        self.add.level.label().text(locale),
+                        &self.add.level,
+                        &levels,
+                    ) {
+                        self.add.level = level;
+                    }
                 });
                 if self.add.format == Format::SevenZ {
                     ui.horizontal(|ui| {
-                        egui::ComboBox::from_label(Str::MethodLabel.text(locale))
-                            .selected_text(self.add.method.map_or_else(
-                                || Str::MethodDefault.text(locale).to_owned(),
-                                |m| m.label().text(locale).to_owned(),
-                            ))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut self.add.method,
-                                    None,
-                                    Str::MethodDefault.text(locale),
-                                );
-                                ui.selectable_value(
-                                    &mut self.add.method,
-                                    Some(Method::Lzma2),
-                                    Str::MethodLzma2.text(locale),
-                                );
-                                ui.selectable_value(
-                                    &mut self.add.method,
-                                    Some(Method::Lzma),
-                                    Str::MethodLzma.text(locale),
-                                );
-                            });
+                        let selected = self.add.method.map_or_else(
+                            || Str::MethodDefault.text(locale).to_owned(),
+                            |m| m.label().text(locale).to_owned(),
+                        );
+                        if let Some(method) = ui_kit::combo_field(
+                            ui,
+                            Str::MethodLabel.text(locale),
+                            &selected,
+                            &self.add.method,
+                            &[
+                                (None, Str::MethodDefault.text(locale)),
+                                (Some(Method::Lzma2), Str::MethodLzma2.text(locale)),
+                                (Some(Method::Lzma), Str::MethodLzma.text(locale)),
+                            ],
+                        ) {
+                            self.add.method = method;
+                        }
                         ui.checkbox(&mut self.add.solid, Str::SolidBlock.text(locale));
                     });
                 }
@@ -5556,22 +5564,33 @@ impl App {
                     );
                 });
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_label(Str::UpdateModeLabel.text(locale))
-                        .selected_text(self.add.update.label().text(locale))
-                        .show_ui(ui, |ui| {
-                            for mode in [
-                                UpdateMode::AddAndReplace,
-                                UpdateMode::UpdateAndAdd,
-                                UpdateMode::FreshenExisting,
-                                UpdateMode::Synchronize,
-                            ] {
-                                ui.selectable_value(
-                                    &mut self.add.update,
-                                    mode,
-                                    mode.label().text(locale),
-                                );
-                            }
-                        });
+                    let modes = [
+                        (
+                            UpdateMode::AddAndReplace,
+                            UpdateMode::AddAndReplace.label().text(locale),
+                        ),
+                        (
+                            UpdateMode::UpdateAndAdd,
+                            UpdateMode::UpdateAndAdd.label().text(locale),
+                        ),
+                        (
+                            UpdateMode::FreshenExisting,
+                            UpdateMode::FreshenExisting.label().text(locale),
+                        ),
+                        (
+                            UpdateMode::Synchronize,
+                            UpdateMode::Synchronize.label().text(locale),
+                        ),
+                    ];
+                    if let Some(mode) = ui_kit::combo_field(
+                        ui,
+                        Str::UpdateModeLabel.text(locale),
+                        self.add.update.label().text(locale),
+                        &self.add.update,
+                        &modes,
+                    ) {
+                        self.add.update = mode;
+                    }
                 });
                 ui.strong(Str::Options.text(locale));
                 ui.horizontal(|ui| {
@@ -5587,18 +5606,20 @@ impl App {
                 ui.strong(Str::EncryptionGroup.text(locale));
                 ui.horizontal(|ui| {
                     ui.strong(Str::PasswordLabel.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.add.password)
-                            .password(!self.add.show_password)
-                            .hint_text(Str::PasswordHint.text(locale))
-                            .desired_width(90.0),
+                    ui_kit::masked_field(
+                        ui,
+                        &mut self.add.password,
+                        Str::PasswordHint.text(locale),
+                        !self.add.show_password,
+                        Some(90.0),
                     );
                     ui.strong(Str::RepeatLabel.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.add.password_repeat)
-                            .password(!self.add.show_password)
-                            .hint_text(Str::RepeatHint.text(locale))
-                            .desired_width(90.0),
+                    ui_kit::masked_field(
+                        ui,
+                        &mut self.add.password_repeat,
+                        Str::RepeatHint.text(locale),
+                        !self.add.show_password,
+                        Some(90.0),
                     );
                 });
                 ui.horizontal(|ui| {
@@ -5647,7 +5668,8 @@ impl App {
                         help = true;
                     }
                 });
-            });
+            },
+        );
         self.add.open = open;
         if request {
             self.dispatch(Command::RequestAdd);
@@ -5676,10 +5698,17 @@ impl App {
         let mut show_password = self.extract.show_password;
         let title = Str::ExtractTitle.fmt(locale, &[("{archive}", &self.extract.archive)]);
         let items = self.extract.items.clone();
-        egui::Window::new(title)
-            .resizable(false)
-            .collapsible(false)
-            .show(ctx, |ui| {
+        ui_kit::window(
+            ctx,
+            title,
+            ui_kit::WindowSpec {
+                resizable: false,
+                collapsible: false,
+                id: None,
+                open: None,
+                width: None,
+            },
+            |ui| {
                 if ui_kit::dialog_field_row(
                     ui,
                     &mut dest,
@@ -5702,44 +5731,41 @@ impl App {
                 });
                 ui.checkbox(&mut eliminate_dup, Str::EliminateDup.text(locale));
                 ui.horizontal(|ui| {
-                    egui::ComboBox::from_label(Str::OverwriteModeLabel.text(locale))
-                        .selected_text(overwrite_mode_label(overwrite, locale))
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut overwrite,
-                                None,
-                                Str::OverwriteAsk.text(locale),
-                            );
-                            ui.selectable_value(
-                                &mut overwrite,
-                                Some(OverwriteMode::Overwrite),
-                                Str::OverwriteWithoutPrompt.text(locale),
-                            );
-                            ui.selectable_value(
-                                &mut overwrite,
-                                Some(OverwriteMode::Skip),
-                                Str::OverwriteSkip.text(locale),
-                            );
-                            ui.selectable_value(
-                                &mut overwrite,
-                                Some(OverwriteMode::RenameNew),
-                                Str::OverwriteAutoRename.text(locale),
-                            );
-                            ui.selectable_value(
-                                &mut overwrite,
-                                Some(OverwriteMode::RenameExisting),
-                                Str::OverwriteRenameExisting.text(locale),
-                            );
-                        });
+                    let modes = [
+                        (None, Str::OverwriteAsk.text(locale)),
+                        (
+                            Some(OverwriteMode::Overwrite),
+                            Str::OverwriteWithoutPrompt.text(locale),
+                        ),
+                        (Some(OverwriteMode::Skip), Str::OverwriteSkip.text(locale)),
+                        (
+                            Some(OverwriteMode::RenameNew),
+                            Str::OverwriteAutoRename.text(locale),
+                        ),
+                        (
+                            Some(OverwriteMode::RenameExisting),
+                            Str::OverwriteRenameExisting.text(locale),
+                        ),
+                    ];
+                    if let Some(mode) = ui_kit::combo_field(
+                        ui,
+                        Str::OverwriteModeLabel.text(locale),
+                        overwrite_mode_label(overwrite, locale),
+                        &overwrite,
+                        &modes,
+                    ) {
+                        overwrite = mode;
+                    }
                 });
                 ui.strong(Str::PasswordGroup.text(locale));
                 ui.horizontal(|ui| {
                     ui.strong(Str::PasswordLabel.text(locale));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut password)
-                            .password(!show_password)
-                            .hint_text(Str::PasswordHint.text(locale))
-                            .desired_width(90.0),
+                    ui_kit::masked_field(
+                        ui,
+                        &mut password,
+                        Str::PasswordHint.text(locale),
+                        !show_password,
+                        Some(90.0),
                     );
                 });
                 ui.checkbox(&mut show_password, Str::ShowPassword.text(locale));
@@ -5756,7 +5782,8 @@ impl App {
                     Some(_) => help = true,
                     None => {}
                 }
-            });
+            },
+        );
         self.extract.dest = dest;
         self.extract.password = (!password.is_empty()).then_some(password);
         self.extract.full_paths = full_paths;
@@ -5795,28 +5822,15 @@ impl App {
     fn render_archive_list(&self, ui: &mut egui::Ui, locale: Locale) -> Option<String> {
         let rows = self.archive_list_rows();
         let columns = ColumnVisibility::default().archive_columns();
-        let measured = |ui: &mut egui::Ui, text: &str| ui_kit::small_text_width(ui, text) + 10.0;
-        let mut widths = Vec::new();
-        for column in columns.iter().skip(1) {
-            let mut width = measured(ui, column.header().text(locale));
-            for row in &rows {
-                let value = column_value(row, *column, self.view_options.time_display);
-                width = width.max(measured(ui, &value));
-            }
-            widths.push(width);
-        }
-        let available = ui.available_width();
-        let min_name = (available * 0.25).max(60.0);
-        let budget = (available - min_name).max(0.0);
-        let measured_sum: f32 = widths.iter().sum();
-        if measured_sum > budget && measured_sum > 0.0 {
-            let scale = budget / measured_sum;
-            for width in &mut widths {
-                *width = (*width * scale).max(24.0);
-            }
-        }
+        let (name_width, widths) = ui_kit::detail_widths(
+            ui,
+            &columns,
+            &rows,
+            locale,
+            self.view_options.time_display,
+            0.25,
+        );
         let fixed: f32 = widths.iter().sum();
-        let name_width = (available - fixed).max(60.0);
         let spacing = ui.spacing().item_spacing;
         let interact = ui.spacing().interact_size;
         let mut toggled = None;
@@ -5828,43 +5842,28 @@ impl App {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.spacing_mut().interact_size.y = ui_kit::DETAIL_ROW_HEIGHT;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui_kit::column_header(ui, Str::ColumnName.text(locale), name_width, None);
-                    for (column, width) in columns.iter().skip(1).zip(&widths) {
-                        ui_kit::column_header(ui, column.header().text(locale), *width, None);
-                    }
-                });
+                ui_kit::detail_header(ui, locale, name_width, &columns, &widths, None);
                 for row in &rows {
                     let selected = self.selected.contains(&row.name);
                     if selected {
-                        let band = egui::Rect::from_min_size(
-                            ui.cursor().min,
-                            egui::vec2(name_width + fixed, ui_kit::DETAIL_ROW_HEIGHT),
-                        );
+                        let band = ui_kit::detail_band(ui, name_width + fixed);
                         crate::chrome::full_row_selection(ui, band, row.is_dir);
                     }
                     let response = ui
                         .horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
-                            let response =
-                                ui_kit::detail_name_cell(ui, &row.name, name_width, selected);
-                            for (column, width) in columns.iter().skip(1).zip(&widths) {
-                                ui_kit::detail_value_cell(
-                                    ui,
-                                    &column_value(row, *column, self.view_options.time_display),
-                                    *width,
-                                    matches!(
-                                        column,
-                                        Column::Size
-                                            | Column::PackedSize
-                                            | Column::Crc
-                                            | Column::Block
-                                    ),
+                            ui_kit::detail_row(
+                                ui,
+                                ui_kit::DetailRow {
+                                    entry: row,
+                                    time: self.view_options.time_display,
+                                    name_width,
+                                    columns: &columns,
+                                    widths: &widths,
+                                    numeric_columns: ui_kit::ARCHIVE_NUMERIC_COLUMNS,
                                     selected,
-                                );
-                            }
-                            response
+                                },
+                            )
                         })
                         .inner;
                     if response.clicked() {
@@ -5973,7 +5972,7 @@ impl App {
         self.icons_rendered.clear();
         let menubar = egui::Panel::top("menubar").show(ui, |ui| {
             let mut command: Option<Command> = None;
-            egui::menu::MenuBar::new().ui(ui, |ui| {
+            ui_kit::menu_bar(ui, |ui| {
                 egui::menu::MenuButton::new(Str::MenuFile.text(locale)).ui(ui, |ui| {
                     if ui.button(Str::MenuOpenArchive.text(locale)).clicked() {
                         command = Some(Command::RequestDialog {
@@ -6326,62 +6325,57 @@ impl App {
         });
         chrome::frame(ui, menubar.response.rect, false);
         chrome::elevation(ui, menubar.response.rect);
-        let toolbar = egui::Panel::top("toolbar").show(ui, |ui| {
-            let options = self.view_options;
-            let clicked = ui_kit::toolbar(
-                ui,
-                options,
-                &mut self.icons,
-                &mut self.icons_rendered,
-                [
-                    Str::AddButton.text(locale),
-                    Str::ToolExtract.text(locale),
-                    Str::ToolTest.text(locale),
-                    Str::ToolCopy.text(locale),
-                    Str::ToolMove.text(locale),
-                    Str::MenuDelete.text(locale),
-                    Str::ToolInfo.text(locale),
-                ],
-            );
-            match clicked {
-                Some(ToolbarSlot::Add) => {
-                    self.dispatch(if self.archive.is_some() {
-                        Command::OpenAddDialog
-                    } else {
-                        Command::OpenAddDialogForPanel {
-                            panel: self.focused_panel,
-                        }
-                    });
-                }
-                Some(ToolbarSlot::Extract) => {
-                    self.dispatch(if self.archive.is_some() {
-                        Command::RequestExtract {
-                            paths: self.selected.iter().cloned().collect(),
-                        }
-                    } else {
-                        Command::RequestExtractFromPanel {
-                            panel: self.focused_panel,
-                        }
-                    });
-                }
-                Some(ToolbarSlot::Test) => self.dispatch(Command::RequestTest),
-                Some(ToolbarSlot::Copy) => self.dispatch(Command::RequestCopy {
-                    panel: self.focused_panel,
-                }),
-                Some(ToolbarSlot::Move) => self.dispatch(Command::RequestMove {
-                    panel: self.focused_panel,
-                }),
-                Some(ToolbarSlot::Delete) => self.dispatch(Command::RequestDelete {
-                    panel: self.focused_panel,
-                }),
-                Some(ToolbarSlot::Info) => self.dispatch(Command::ShowInfo {
-                    panel: self.focused_panel,
-                }),
-                None => {}
+        let clicked = ui_kit::toolbar_panel(
+            ui,
+            self.view_options,
+            &mut self.icons,
+            &mut self.icons_rendered,
+            [
+                Str::AddButton.text(locale),
+                Str::ToolExtract.text(locale),
+                Str::ToolTest.text(locale),
+                Str::ToolCopy.text(locale),
+                Str::ToolMove.text(locale),
+                Str::MenuDelete.text(locale),
+                Str::ToolInfo.text(locale),
+            ],
+        );
+        match clicked {
+            Some(ToolbarSlot::Add) => {
+                self.dispatch(if self.archive.is_some() {
+                    Command::OpenAddDialog
+                } else {
+                    Command::OpenAddDialogForPanel {
+                        panel: self.focused_panel,
+                    }
+                });
             }
-        });
-        chrome::frame(ui, toolbar.response.rect, false);
-        chrome::elevation(ui, toolbar.response.rect);
+            Some(ToolbarSlot::Extract) => {
+                self.dispatch(if self.archive.is_some() {
+                    Command::RequestExtract {
+                        paths: self.selected.iter().cloned().collect(),
+                    }
+                } else {
+                    Command::RequestExtractFromPanel {
+                        panel: self.focused_panel,
+                    }
+                });
+            }
+            Some(ToolbarSlot::Test) => self.dispatch(Command::RequestTest),
+            Some(ToolbarSlot::Copy) => self.dispatch(Command::RequestCopy {
+                panel: self.focused_panel,
+            }),
+            Some(ToolbarSlot::Move) => self.dispatch(Command::RequestMove {
+                panel: self.focused_panel,
+            }),
+            Some(ToolbarSlot::Delete) => self.dispatch(Command::RequestDelete {
+                panel: self.focused_panel,
+            }),
+            Some(ToolbarSlot::Info) => self.dispatch(Command::ShowInfo {
+                panel: self.focused_panel,
+            }),
+            None => {}
+        }
         let (status_entries, status_selected, status_focused) = if self.archive.is_some() {
             (
                 self.entries
@@ -6428,33 +6422,30 @@ impl App {
             .and_then(|entry| entry.modified)
             .map(|secs| format_time(secs, self.view_options.time_display))
             .unwrap_or_default();
-        egui::Panel::bottom("statusbar").show(ui, |ui| {
-            let status_status = self.status.clone();
-            let mut cells = vec![
-                status_count.clone(),
-                status_selected_size.clone(),
-                status_focused_size.clone(),
-                status_focused_date.clone(),
-            ];
-            if let Some(status) = &status_status {
-                cells.push(status.clone());
-            }
-            if let Some(error) = &self.error {
-                cells.push(Str::ErrorPrefix.fmt(locale, &[("{error}", error)]));
-            }
-            if self.native_wayland_notice {
-                cells.push(Str::WaylandDropNotice.text(locale).to_owned());
-            }
-            let path = if self.archive.is_some() {
-                self.archive
-                    .as_deref()
-                    .unwrap_or(Str::NoneArchive.text(locale))
-                    .to_owned()
-            } else {
-                self.panels[self.focused_panel].path.clone()
-            };
-            ui_kit::status_bar(ui, &path, &cells);
-        });
+        let status_path = if self.archive.is_some() {
+            self.archive
+                .as_deref()
+                .unwrap_or(Str::NoneArchive.text(locale))
+                .to_owned()
+        } else {
+            self.panels[self.focused_panel].path.clone()
+        };
+        let mut status_cells = vec![
+            status_count,
+            status_selected_size,
+            status_focused_size,
+            status_focused_date,
+        ];
+        if let Some(status) = &self.status {
+            status_cells.push(status.clone());
+        }
+        if let Some(error) = &self.error {
+            status_cells.push(Str::ErrorPrefix.fmt(locale, &[("{error}", error)]));
+        }
+        if self.native_wayland_notice {
+            status_cells.push(Str::WaylandDropNotice.text(locale).to_owned());
+        }
+        ui_kit::status_panel(ui, &status_path, &status_cells);
         egui::CentralPanel::default().show(ui, |ui| {
             let mut archive_toggle = None;
             let (_, dropped) = ui.dnd_drop_zone::<String, ()>(egui::Frame::default(), |ui| {

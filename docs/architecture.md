@@ -84,3 +84,36 @@ Consequences of that shape:
 - the command set is front-end agnostic: any future surface beyond this window reuses it
 
 It does not replace the kittest mechanism described in testing.md: kittest asserts that a command was dispatched and its effect rendered, not just that a button was clicked.
+## UI surface ownership
+Every render surface maps to one row: a component in `ui_kit.rs`/`chrome.rs`, or an inline site with its reason. `tools/test_ui_surface_map.py` checks the named components exist, the row set stays complete and no `egui::Window`/`egui::Popup` is re-inlined in `lib.rs` or `panel.rs`.
+
+| Surface | Owner |
+|---|---|
+| Menu bar shell | inline — kittest pins one menu node; wrapping the top panel in a helper duplicates it |
+| Menu bar entries, accelerators, popups | `menu_bar`, `menu_entry`, `plain_menu_entry`, `popup` |
+| Toolbar row, icons, captions, frame | `toolbar_panel`, `toolbar` |
+| Status cells, error and notice text | `status_panel`, `status_bar`, `error_label` |
+| Central panel and in-app drop zone | inline — stateful command routing, no repeated layout |
+| Panel frame and focus stroke | inline — scope id and focus state unique to each panel |
+| Address row, dropdown, pending label | `panel_header`, `address_row`, `breadcrumb` |
+| Sidebar fill, sections, rows, icons | `sidebar_pane`, `section`, `sidebar_row`, `icon` |
+| Tree row, expansion, pending toggle | `tree_row`, `chevron` + inline — recursion owns the PanelTree state |
+| Detail column measurement | `detail_widths` |
+| Detail header and sort triangle | `detail_header`, `column_header` |
+| Detail row name and value cells | `detail_row`, `detail_name_cell`, `detail_value_cell` |
+| Selection band, grid stripe, separators | `detail_band`, `full_row_selection`, `row_separator`, `column_divider` |
+| Column visibility popup | `column_menu` |
+| Icon and list view rows | inline — selectable button with per-view min size |
+| Modal window shell (all dialogs) | `window`, `prompt_window` |
+| Dialog label, field and browse rows | `dialog_field_row`, `unlabeled_field_row`, `named_field_row` |
+| Masked password fields | `masked_field` |
+| Choice button rows | `choice_row` |
+| Combo choice rows | `combo_field` |
+| Progress body, counts, line stream | `progress_body`, `output_lines` |
+| Properties and Messages grids | `key_value_grid` |
+| Folder history rows | `history_row` |
+| About body | inline — fixed upstream caption and hyperlink order |
+| Options pages | inline — page-specific controls, no repeated layout |
+| Add dialog option group | inline — four fixed-width fields unique to Add |
+| Overwrite detail panes | inline — maps 7zz text; upstream detail pane not parsed |
+| Bevel seams | `bevel_frame` |
