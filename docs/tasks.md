@@ -92,7 +92,7 @@ Workflow rules and worktree/gate conventions live in docs/development.md, Develo
 | T61 | Full UI componentization audit (finish what T44 left inline) | done | P1 | [T61](tasks/T61.md) |
 | T62 | Split the oversized source modules and guard source-file growth | done | P1 | [T62](tasks/T62.md) |
 | T63 | Realign the bottom status bar with upstream 7zFM | done | P0 | [T63](tasks/T63.md) |
-| T64 | Realign the address dropdown with the upstream path combo | open | P0 | [T64](tasks/T64.md) |
+| T64 | Realign the address dropdown with the upstream path combo | done | P0 | [T64](tasks/T64.md) |
 | T40 | Verify the two-asset release remotely (P1, after T39) | done | P1 | [T40](tasks/T40.md) |
 | G1 | Golden capture harness (throwaway) | done | — | [G1](tasks/G1.md) |
 | G2 | Region comparison and divergence report | done | — | [G2](tasks/G2.md) |
