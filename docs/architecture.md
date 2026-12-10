@@ -15,7 +15,7 @@ Two crates, one boundary rule:
   - `model.rs`: pure panel/domain model — `FsEntry`, `SortKey`/`SortState` and `sorted_entries`/`apply_sort`, `Selection` (row selection, operated names, info target), `PanelTree`, path helpers, `format_modified`, `archive_entry_to_fs`, `copy_info`, folder-name validation and info-row mapping
   - `i18n/`: `mod.rs` holds the compiled `Str` key enum, `Locale` detection, the key/table glue and the accelerator map; `en.rs`, `pt_br.rs`, `es.rs`, `zh_cn.rs`, `ru.rs`, `de.rs` and `fr.rs` hold one static language table each; pure data, with the GUI holding the selected locale and the rendering snapshot
   - `lib.rs`: re-exports only; every public core path keeps working through it
-- `crates/sevenz-fm`: the egui GUI, binary `7zfm-rust`. Rendering, dispatch and state glue only: `lib.rs` holds declarations, re-exports, constants and the CJK font installer; `op.rs` holds op/fs state and control types; `providers.rs` holds the real seams; `app.rs` holds `App` state, constructors, dispatch and the main render; `flows.rs` holds request/submit methods; `drains.rs` holds drain, retry and finish methods; `dialogs.rs` holds the prompt/dialog render methods; `command.rs` holds the `Command` enum, `ui_kit.rs`/`chrome.rs` the repeated components, `panel.rs` widgets and the panel shell, `main.rs` the binary entry; any pure logic that grows here moves down to `sevenz-fm-core::model` or `::i18n`
+- `crates/sevenz-fm`: the egui GUI, binary `7zfm-rust`. Rendering, dispatch and state glue only: `lib.rs` holds declarations, re-exports, constants and the CJK font installer; `op.rs` holds op/fs state and control types; `providers.rs` holds the real seams; `app.rs` holds `App` state, constructors, dispatch and the main render; `flows.rs` holds request/submit methods; `drains.rs` holds drain, retry and finish methods; `dialogs.rs` holds the prompt/dialog render methods; `command.rs` holds the `Command` enum, `ui_kit.rs`/`chrome.rs` the repeated components (including `ColumnLayout`, the order/width state owned by each panel for FS and archive surfaces and by `App` for the legacy view), `panel.rs` widgets and the panel shell, `main.rs` the binary entry; any pure logic that grows here moves down to `sevenz-fm-core::model` or `::i18n`
 
 ## Structural rules
 
@@ -99,8 +99,8 @@ Every render surface maps to one row: a component in `ui_kit.rs`/`chrome.rs`, or
 | Address row, combo dropdown, pending label | `panel_header`, `address_row`, `path_choice`, `parent_arrow`, `combo_arrow`, `path_combo_surface` |
 | Sidebar fill, sections, rows, icons | `sidebar_pane`, `section`, `sidebar_row`, `icon` |
 | Tree row, expansion, pending toggle | `tree_row`, `chevron` + inline — recursion owns the PanelTree state |
-| Detail column measurement | `detail_widths` |
-| Detail header and sort triangle | `detail_header`, `column_header` |
+| Detail column measurement | `detail_widths` (content measurement plus ColumnLayout overrides) |
+| Detail header and sort triangle | `detail_header` (divider resize/reorder/auto-fit) and `column_header` (stable per-column drag ids) |
 | Detail row name and value cells | `detail_row`, `detail_name_cell`, `detail_value_cell` |
 | Selection band, grid stripe, separators | `detail_band`, `full_row_selection`, `row_separator`, `column_divider` |
 | Column visibility popup | `column_menu` |

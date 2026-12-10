@@ -1,9 +1,8 @@
+use crate::ViewOptions;
 use eframe::egui;
 use sevenz_fm_core::{
     Column, FsEntry, Locale, ProgressCounts, SortKey, Str, TimeDisplay, column_value,
 };
-
-use crate::ViewOptions;
 
 pub const ICON_ADD: &[u8] = include_bytes!("assets/add2.rgba");
 pub const ICON_EXTRACT: &[u8] = include_bytes!("assets/extract2.rgba");
@@ -409,14 +408,14 @@ pub fn detail_value_cell(
 
 pub fn column_header(
     ui: &mut egui::Ui,
+    id: egui::Id,
     label: &str,
     width: f32,
     sorted: Option<bool>,
 ) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(width, DETAIL_HEADER_HEIGHT),
-        egui::Sense::click(),
-    );
+    let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, DETAIL_HEADER_HEIGHT));
+    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+    ui.advance_cursor_after_rect(rect);
     ui.painter().text(
         egui::pos2(rect.min.x + 2.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
@@ -953,8 +952,99 @@ pub fn sidebar_pane(ui: &mut egui::Ui, width: f32, body: impl FnOnce(&mut egui::
     });
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ColumnLayout {
+    order: Vec<Column>,
+    widths: Vec<(Column, f32)>,
+}
+
+impl ColumnLayout {
+    pub fn ordered(&self, columns: &[Column]) -> Vec<Column> {
+        if self.order.is_empty() {
+            return columns.to_vec();
+        }
+        let mut remaining: Vec<Column> = columns
+            .iter()
+            .copied()
+            .filter(|column| *column != Column::Name)
+            .collect();
+        let mut ordered = Vec::new();
+        if columns.contains(&Column::Name) {
+            ordered.push(Column::Name);
+        }
+        for column in self.order.iter().copied() {
+            if let Some(index) = remaining.iter().position(|item| *item == column) {
+                ordered.push(remaining.remove(index));
+            }
+        }
+        ordered.extend(remaining);
+        ordered
+    }
+
+    fn sync(&mut self, columns: &[Column]) {
+        if self.order.is_empty() {
+            self.order = columns
+                .iter()
+                .copied()
+                .filter(|column| *column != Column::Name)
+                .collect();
+            return;
+        }
+        self.order.retain(|column| columns.contains(column));
+        for column in columns {
+            if *column != Column::Name && !self.order.contains(column) {
+                self.order.push(*column);
+            }
+        }
+    }
+
+    fn reorder(&mut self, source: Column, target: Column) {
+        if source == Column::Name || target == Column::Name || source == target {
+            return;
+        }
+        if let (Some(from), Some(to)) = (
+            self.order.iter().position(|column| *column == source),
+            self.order.iter().position(|column| *column == target),
+        ) {
+            let column = self.order.remove(from);
+            self.order.insert(to, column);
+        }
+    }
+
+    fn width(&self, column: Column) -> Option<f32> {
+        self.widths
+            .iter()
+            .find(|(entry, _)| *entry == column)
+            .map(|(_, width)| *width)
+    }
+
+    fn set_width(&mut self, column: Column, width: f32) {
+        if let Some(entry) = self.widths.iter_mut().find(|(entry, _)| *entry == column) {
+            entry.1 = width;
+        } else {
+            self.widths.push((column, width));
+        }
+    }
+}
+
+fn detail_content_width(
+    ui: &egui::Ui,
+    column: Column,
+    rows: &[FsEntry],
+    locale: Locale,
+    time: TimeDisplay,
+) -> f32 {
+    let measured = |ui: &egui::Ui, text: &str| small_text_width(ui, text) + 10.0;
+    let mut width = measured(ui, column.header().text(locale));
+    for row in rows {
+        width = width.max(measured(ui, &column_value(row, column, time)));
+    }
+    width
+}
+
 pub fn detail_widths(
     ui: &egui::Ui,
+    layout: &ColumnLayout,
     columns: &[Column],
     rows: &[FsEntry],
     locale: Locale,
@@ -962,18 +1052,20 @@ pub fn detail_widths(
     name_fraction: f32,
 ) -> (f32, Vec<f32>) {
     let available = ui.available_width();
-    let measured = |ui: &egui::Ui, text: &str| small_text_width(ui, text) + 10.0;
-    let mut widths = Vec::new();
-    for column in columns.iter().skip(1) {
-        let mut width = measured(ui, column.header().text(locale));
-        for row in rows {
-            let value = column_value(row, *column, time);
-            width = width.max(measured(ui, &value));
-        }
-        widths.push(width);
-    }
-    let min_name = (available * name_fraction).max(60.0);
-    let budget = (available - min_name).max(0.0);
+    let mut widths: Vec<f32> = columns
+        .iter()
+        .skip(1)
+        .map(|column| {
+            layout
+                .width(*column)
+                .unwrap_or_else(|| detail_content_width(ui, *column, rows, locale, time))
+        })
+        .collect();
+    let name_width = layout.width(Column::Name);
+    let budget = match name_width {
+        Some(name) => (available - name.max(60.0)).max(0.0),
+        None => (available - (available * name_fraction).max(60.0)).max(0.0),
+    };
     let measured_sum: f32 = widths.iter().sum();
     if measured_sum > budget && measured_sum > 0.0 {
         let scale = budget / measured_sum;
@@ -981,19 +1073,39 @@ pub fn detail_widths(
             *width = (*width * scale).max(24.0);
         }
     }
-    let name_width = (available - widths.iter().sum::<f32>()).max(60.0);
-    (name_width, widths)
+    let name = name_width
+        .unwrap_or_else(|| (available - widths.iter().sum::<f32>()).max(60.0))
+        .max(60.0);
+    (name, widths)
 }
 
-pub fn detail_header(
-    ui: &mut egui::Ui,
-    locale: Locale,
-    name_width: f32,
-    columns: &[Column],
-    widths: &[f32],
-    sorted: Option<(SortKey, bool)>,
-) -> Vec<(Column, egui::Response)> {
+pub struct DetailHeader<'a> {
+    pub id: egui::Id,
+    pub locale: Locale,
+    pub layout: &'a mut ColumnLayout,
+    pub name_width: f32,
+    pub columns: &'a [Column],
+    pub widths: &'a [f32],
+    pub rows: &'a [FsEntry],
+    pub time: TimeDisplay,
+    pub sorted: Option<(SortKey, bool)>,
+}
+
+pub fn detail_header(ui: &mut egui::Ui, header: DetailHeader<'_>) -> Vec<(Column, egui::Response)> {
+    let DetailHeader {
+        id,
+        locale,
+        layout,
+        name_width,
+        columns,
+        widths,
+        rows,
+        time,
+        sorted,
+    } = header;
+    layout.sync(columns);
     let mut headers = Vec::new();
+    let mut rects = Vec::new();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         for (column, width) in std::iter::once((&Column::Name, &name_width))
@@ -1003,10 +1115,72 @@ pub fn detail_header(
             let sorted_column = sorted
                 .filter(|(key, _)| column.sort_key() == Some(*key))
                 .map(|(_, ascending)| ascending);
-            let response = column_header(ui, label, *width, sorted_column);
+            let response = column_header(
+                ui,
+                id.with(format!("header-{column:?}")),
+                label,
+                *width,
+                sorted_column,
+            );
+            rects.push(response.rect);
             headers.push((*column, response));
         }
     });
+    let total = rects
+        .first()
+        .zip(rects.last())
+        .map(|(first, last)| last.max.x - first.min.x)
+        .unwrap_or(0.0);
+    for (index, rect) in rects.iter().enumerate().take(rects.len().saturating_sub(1)) {
+        let boundary = rect.max.x;
+        let strip = egui::Rect::from_min_max(
+            egui::pos2(boundary - 3.0, rect.min.y),
+            egui::pos2(boundary + 3.0, rect.max.y),
+        );
+        let column = headers[index].0;
+        let response = ui.interact(
+            strip,
+            id.with(format!("divider-{column:?}")),
+            egui::Sense::click_and_drag(),
+        );
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
+        }
+        let floor = if column == Column::Name { 60.0 } else { 24.0 };
+        let current = if index == 0 {
+            name_width
+        } else {
+            widths[index - 1]
+        };
+        let cap = if column == Column::Name {
+            (total - 60.0).max(floor)
+        } else {
+            (current + name_width - 60.0).max(floor)
+        };
+        if response.dragged() {
+            layout.set_width(
+                column,
+                (current + response.drag_delta().x).clamp(floor, cap),
+            );
+        }
+        if response.double_clicked() {
+            let fitted = detail_content_width(ui, column, rows, locale, time);
+            layout.set_width(column, fitted.clamp(floor, cap));
+        }
+    }
+    if let Some(source) = headers
+        .iter()
+        .find(|(column, response)| *column != Column::Name && response.dragged())
+        .map(|(column, _)| *column)
+        && let Some(target) = headers
+            .iter()
+            .find(|(column, response)| {
+                *column != source && *column != Column::Name && response.contains_pointer()
+            })
+            .map(|(column, _)| *column)
+    {
+        layout.reorder(source, target);
+    }
     headers
 }
 

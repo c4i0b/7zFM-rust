@@ -155,6 +155,7 @@ pub struct App {
     pub(crate) list_attempt: Option<(String, String)>,
     pub native_wayland_notice: bool,
     pub panels: [panel::Panel; 2],
+    pub archive_layout: ColumnLayout,
     pub panel_count: usize,
     pub focused_panel: usize,
     pub icons: Icons,
@@ -236,6 +237,7 @@ impl App {
             list_attempt: None,
             native_wayland_notice: false,
             panels: [panel::Panel::new(start.clone()), panel::Panel::new(start)],
+            archive_layout: ColumnLayout::default(),
             panel_count: 1,
             focused_panel: 0,
             icons: Icons::default(),
@@ -616,11 +618,18 @@ impl App {
         rows
     }
 
-    pub(crate) fn render_archive_list(&self, ui: &mut egui::Ui, locale: Locale) -> Option<String> {
+    pub(crate) fn render_archive_list(
+        &mut self,
+        ui: &mut egui::Ui,
+        locale: Locale,
+    ) -> Option<String> {
         let rows = self.archive_list_rows();
-        let columns = ColumnVisibility::default().archive_columns();
+        let columns = self
+            .archive_layout
+            .ordered(&ColumnVisibility::default().archive_columns());
         let (name_width, widths) = ui_kit::detail_widths(
             ui,
+            &self.archive_layout,
             &columns,
             &rows,
             locale,
@@ -639,7 +648,20 @@ impl App {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.spacing_mut().interact_size.y = ui_kit::DETAIL_ROW_HEIGHT;
-                ui_kit::detail_header(ui, locale, name_width, &columns, &widths, None);
+                ui_kit::detail_header(
+                    ui,
+                    ui_kit::DetailHeader {
+                        id: egui::Id::unique("archive-columns"),
+                        locale,
+                        layout: &mut self.archive_layout,
+                        name_width,
+                        columns: &columns,
+                        widths: &widths,
+                        rows: &rows,
+                        time: self.view_options.time_display,
+                        sorted: None,
+                    },
+                );
                 for row in &rows {
                     let selected = self.selected.contains(&row.name);
                     if selected {

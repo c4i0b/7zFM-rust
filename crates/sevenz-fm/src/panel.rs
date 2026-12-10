@@ -12,7 +12,7 @@ use std::time::UNIX_EPOCH;
 
 use crate::command::{Command, ViewMode};
 use crate::ui_kit;
-use crate::{Locale, MountOutcome, MountRequest, Str, ViewOptions};
+use crate::{ColumnLayout, Locale, MountOutcome, MountRequest, Str, ViewOptions};
 
 pub type FsListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 pub type FlatListerProvider = Arc<dyn Fn(String) -> io::Result<Vec<FsEntry>> + Send + Sync>;
@@ -169,6 +169,8 @@ pub struct Panel {
     pub flat: bool,
     pub view_mode: ViewMode,
     pub columns: ColumnVisibility,
+    pub fs_layout: ColumnLayout,
+    pub archive_layout: ColumnLayout,
     pub focus_address: bool,
 }
 
@@ -190,6 +192,8 @@ impl Panel {
             flat: false,
             view_mode: ViewMode::Details,
             columns: ColumnVisibility::default(),
+            fs_layout: ColumnLayout::default(),
+            archive_layout: ColumnLayout::default(),
             focus_address: false,
         }
     }
@@ -383,13 +387,15 @@ pub fn show(
                                 let interact = ui.spacing().interact_size;
                                 ui.spacing_mut().item_spacing.y = 0.0;
                                 ui.spacing_mut().interact_size.y = ui_kit::DETAIL_ROW_HEIGHT;
-                                let columns = if panel.archives.is_empty() {
-                                    panel.columns.columns()
+                                let (visible, layout) = if panel.archives.is_empty() {
+                                    (panel.columns.columns(), &mut panel.fs_layout)
                                 } else {
-                                    panel.columns.archive_columns()
+                                    (panel.columns.archive_columns(), &mut panel.archive_layout)
                                 };
+                                let columns = layout.ordered(&visible);
                                 let (name_width, fixed_widths) = ui_kit::detail_widths(
                                     ui,
+                                    layout,
                                     &columns,
                                     &rows,
                                     locale,
@@ -401,11 +407,17 @@ pub fn show(
                                 if details {
                                     let headers = ui_kit::detail_header(
                                         ui,
-                                        locale,
-                                        name_width,
-                                        &columns,
-                                        &fixed_widths,
-                                        Some((panel.sort.key, panel.sort.ascending)),
+                                        ui_kit::DetailHeader {
+                                            id: egui::Id::unique(format!("panel-{index}-columns")),
+                                            locale,
+                                            layout,
+                                            name_width,
+                                            columns: &columns,
+                                            widths: &fixed_widths,
+                                            rows: &rows,
+                                            time: options.time_display,
+                                            sorted: Some((panel.sort.key, panel.sort.ascending)),
+                                        },
                                     );
                                     for (column, response) in headers {
                                         header_rects.push(response.rect);

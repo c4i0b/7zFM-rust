@@ -11178,6 +11178,207 @@ fn all_seven_columns_fit_without_clipping_at_1280() {
     );
 }
 
+fn drag_between(harness: &mut Harness<'static, App>, from: egui::Pos2, to: egui::Pos2) {
+    harness.hover_at(from);
+    harness.step();
+    harness.drag_at(from);
+    harness.step();
+    harness.hover_at(to);
+    harness.step();
+    harness.drop_at(to);
+    harness.run();
+}
+
+fn double_click_at(harness: &mut Harness<'static, App>, pos: egui::Pos2) {
+    for _ in 0..2 {
+        harness.event(egui::Event::PointerMoved(pos));
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    harness.run();
+}
+
+#[test]
+fn dragging_a_column_divider_resizes_the_header_and_its_value_cells() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let size_before = harness.root().get_by_label("Size").rect();
+    let name_before = harness.root().get_by_label("Name").rect();
+    let modified_before = harness.root().get_by_label("Modified").rect();
+    let value_before = harness.root().get_by_label("100").rect();
+    assert!((value_before.width() - size_before.width()).abs() < 1.0);
+
+    let divider = egui::pos2(size_before.max.x, size_before.center().y);
+    drag_between(&mut harness, divider, divider + egui::vec2(40.0, 0.0));
+
+    let size_after = harness.root().get_by_label("Size").rect();
+    let modified_after = harness.root().get_by_label("Modified").rect();
+    let value_after = harness.root().get_by_label("100").rect();
+    assert!(
+        size_after.width() > size_before.width() + 30.0,
+        "dragging the divider must widen the column: {size_before:?} -> {size_after:?}"
+    );
+    assert!(
+        (value_after.width() - size_after.width()).abs() < 1.0,
+        "the value cells must follow the header width: {value_after:?} vs {size_after:?}"
+    );
+    let name_after = harness.root().get_by_label("Name").rect();
+    assert!(
+        (modified_after.width() - modified_before.width()).abs() < 1.0
+            && name_before.width() > name_after.width() + 30.0,
+        "the extra width comes out of the flexible Name column: {name_before:?} -> {name_after:?}"
+    );
+
+    let divider = egui::pos2(size_after.max.x, size_after.center().y);
+    drag_between(&mut harness, divider, divider - egui::vec2(500.0, 0.0));
+    let floored = harness.root().get_by_label("Size").rect();
+    assert!(
+        (23.0..=25.0).contains(&floored.width()),
+        "the column must stop at the 24px floor: {floored:?}"
+    );
+    let value_floored = harness.root().get_by_label("100").rect();
+    assert!((value_floored.width() - floored.width()).abs() < 1.0);
+}
+
+#[test]
+fn double_clicking_a_divider_fits_the_longest_displayed_value() {
+    let mut app = default_panel_app();
+    app.panel_count = 1;
+    let mut harness = Harness::builder()
+        .with_size([1280.0, 800.0])
+        .with_step_dt(1.0 / 120.0)
+        .with_max_steps(64)
+        .build_ui_state(|ui, app: &mut App| app.render(ui), app);
+    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none() && !app.panels[0].entries.is_empty()
+    });
+    let original = harness.root().get_by_label("Modified").rect();
+    let stamp = format_time(300, TimeDisplay::Minute);
+    let texts: Vec<&egui::epaint::TextShape> = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => Some(shape),
+            _ => None,
+        })
+        .collect();
+    let value_width = texts
+        .iter()
+        .find(|shape| shape.galley.job.text == stamp)
+        .unwrap_or_else(|| panic!("missing {stamp} value"))
+        .galley
+        .rect
+        .width();
+    let header_width = texts
+        .iter()
+        .find(|shape| shape.galley.job.text == "Modified")
+        .unwrap_or_else(|| panic!("missing Modified caption"))
+        .galley
+        .rect
+        .width();
+    assert!(
+        value_width > header_width,
+        "the value must be the widest content in the column"
+    );
+
+    let divider = egui::pos2(original.max.x, original.center().y);
+    drag_between(&mut harness, divider, divider - egui::vec2(300.0, 0.0));
+    let shrunk = harness.root().get_by_label("Modified").rect();
+    assert!(
+        shrunk.width() < 30.0,
+        "the column must shrink first: {shrunk:?}"
+    );
+
+    let divider = egui::pos2(shrunk.max.x, shrunk.center().y);
+    double_click_at(&mut harness, divider);
+    let fitted = harness.root().get_by_label("Modified").rect();
+    assert!(
+        (fitted.width() - original.width()).abs() < 2.0,
+        "auto-fit must restore the widest content: {shrunk:?} -> {fitted:?}, expected {original:?}"
+    );
+    assert!(
+        fitted.width() >= value_width + 9.0 && fitted.width() < value_width + 12.0,
+        "auto-fit measures the longest value, not the header: {fitted:?}, text {value_width}"
+    );
+}
+
+#[test]
+fn dragging_a_header_reorders_columns_but_keeps_name_first() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    let size_before = harness.root().get_by_label("Size").rect();
+    let modified_before = harness.root().get_by_label("Modified").rect();
+    assert!(size_before.max.x <= modified_before.min.x + 1.0);
+
+    drag_between(&mut harness, size_before.center(), modified_before.center());
+
+    let size_after = harness.root().get_by_label("Size").rect();
+    let modified_after = harness.root().get_by_label("Modified").rect();
+    assert!(
+        modified_after.max.x <= size_after.min.x + 1.0,
+        "dragging Size onto Modified must swap them: {size_after:?} / {modified_after:?}"
+    );
+    let stamp = format_time(100, TimeDisplay::Minute);
+    let value = harness.root().get_by_label("100").rect();
+    let date = harness.root().get_by_label(&stamp).rect();
+    assert!(
+        date.max.x <= value.min.x + 1.0,
+        "row cells must follow the header order: {date:?} / {value:?}"
+    );
+
+    let name_before = harness.root().get_by_label("Name").rect();
+    drag_between(&mut harness, name_before.center(), modified_after.center());
+    let name_after = harness.root().get_by_label("Name").rect();
+    let first = harness.root().get_by_label("Modified").rect();
+    assert!(
+        (name_after.min.x - name_before.min.x).abs() < 1.0 && name_after.max.x <= first.min.x,
+        "Name must stay first: {name_before:?} -> {name_after:?}"
+    );
+}
+
+#[test]
+fn a_resized_column_layout_survives_panel_navigation() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    wait_panel_ready(&mut harness, 0);
+    let before = harness.root().get_by_label("Size").rect();
+    let divider = egui::pos2(before.max.x, before.center().y);
+    drag_between(&mut harness, divider, divider + egui::vec2(60.0, 0.0));
+    let resized = harness.root().get_by_label("Size").rect();
+    assert!(resized.width() > before.width() + 40.0);
+
+    harness.root().get_by_label("sub").click();
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    let inside = harness.root().get_by_label("Size").rect();
+    assert!(
+        (inside.width() - resized.width()).abs() < 1.0,
+        "navigation must keep the column width: {resized:?} -> {inside:?}"
+    );
+
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: fake_path(&["root"]),
+    });
+    harness.run();
+    wait_panel_ready(&mut harness, 0);
+    let back = harness.root().get_by_label("Size").rect();
+    assert!(
+        (back.width() - resized.width()).abs() < 1.0,
+        "returning must keep the column width: {resized:?} -> {back:?}"
+    );
+}
+
 #[test]
 fn panel_list_shows_a_visible_vertical_scrollbar() {
     let harness = panel_harness_at([1280.0, 800.0]);
