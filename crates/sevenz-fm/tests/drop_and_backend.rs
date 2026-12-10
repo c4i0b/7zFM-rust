@@ -151,6 +151,88 @@ fn dropping_several_files_derives_the_archive_name_from_their_parent_folder() {
 }
 
 #[test]
+fn dragging_an_archive_row_into_the_window_opens_the_extract_dialog_for_the_dropped_path() {
+    let fixture = include_str!("../../../tests/fixtures/sample.slt.txt");
+    let mut harness = state_harness(App::from_entries(
+        Some("sample.7z".to_owned()),
+        sevenz_fm_core::parse_slt(fixture),
+    ));
+    harness.run();
+
+    let row = harness.root().get_by_label("hello.txt").rect();
+    harness.drag_at(row.center());
+    harness.run();
+    let target = egui::pos2(250.0, 400.0);
+    harness.hover_at(target);
+    harness.run();
+    harness.drop_at(target);
+    harness.run();
+
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestExtract {
+            paths: vec!["hello.txt".to_owned()],
+        })
+    );
+    assert!(harness.state().extract.open);
+    assert_eq!(harness.state().extract.paths, vec!["hello.txt"]);
+}
+
+#[test]
+fn dragging_a_panel_row_into_the_panel_opens_the_extract_dialog_for_that_archive() {
+    let mut app = App::new(None);
+    app.fs_lister = Arc::new(|path| {
+        if path == "/fake/root" {
+            Ok(vec![sevenz_fm::FsEntry {
+                name: "sample.7z".to_owned(),
+                is_dir: false,
+                size: Some(120),
+                modified: None,
+                created: None,
+                folders: None,
+                files: None,
+            }])
+        } else {
+            Ok(Vec::new())
+        }
+    });
+    app.panels[0].path = "/fake/root".to_owned();
+    let mut harness = state_harness(app);
+    for _ in 0..500 {
+        harness.run();
+        if !harness.state().panels[0].entries.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    let row = harness.root().get_by_label("sample.7z").rect();
+    harness.drag_at(row.center());
+    harness.run();
+    let target = egui::pos2(250.0, 400.0);
+    harness.hover_at(target);
+    harness.run();
+    harness.drop_at(target);
+    harness.run();
+
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::RequestExtract {
+            paths: vec!["sample.7z".to_owned()],
+        })
+    );
+    assert!(harness.state().extract.open);
+    assert_eq!(
+        harness.state().extract.archive,
+        derived_archive("/fake/root", "sample.7z")
+    );
+    assert_eq!(
+        harness.state().extract.dest,
+        derived_archive("/fake/root", "sample")
+    );
+}
+
+#[test]
 fn native_wayland_renders_a_file_drop_notice() {
     let mut app = App::new(None);
     app.set_backend_decision(BackendDecision {

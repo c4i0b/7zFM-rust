@@ -565,6 +565,7 @@ fn show_row(
     {
         commands.push(command);
     }
+    response.dnd_set_drag_payload(entry.name.clone());
     response
 }
 

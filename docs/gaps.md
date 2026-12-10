@@ -211,7 +211,7 @@ These rows are `intentional-diff`: the difference is understood and cited, so no
 
 ### Drag-out to the desktop is not available (T29 Part C)
 
-Upstream implements OLE drag-out from a panel in `CPP/7zip/UI/FileManager/PanelDrag.cpp:1438+` (the `DROPFILES`/`IDropSource` path). This build's rows are draggable only inside the window (drag-to-extract onto the drop zone); winit 0.30.13 has no OS-level `start_drag` API and egui's `dnd_set_drag_payload` is in-app only, so OS-level drag-out cannot be offered without a winit backport/fork/upgrade. The in-app drag-to-extract is the alternative. No dead drag target is rendered and no OS-level parity is claimed. The winit 0.30.13 Wayland DnD backport (`emilk/egui#8805`) and the `storytold/winit` fork pin that fixed `storytold/photocraft#386` are deferred dependency decisions, as recorded in features.md.
+Upstream implements OLE drag-out from a panel in `CPP/7zip/UI/FileManager/PanelDrag.cpp:1438+` (the `DROPFILES`/`IDropSource` path). This build's rows are draggable only inside the window (drag-to-extract through the Extract dialog, T49); winit 0.30.13 has no OS-level `start_drag` API and egui's `dnd_set_drag_payload` is in-app only, so OS-level drag-out cannot be offered without a winit backport/fork/upgrade. The in-app drag-to-extract through the dialog is the alternative. No dead drag target is rendered and no OS-level parity is claimed. The winit 0.30.13 Wayland DnD backport (`emilk/egui#8805`) and the `storytold/winit` fork pin that fixed `storytold/photocraft#386` are deferred dependency decisions, as recorded in features.md.
 
 ### Drop-in files create an archive (T29 Part A)
 

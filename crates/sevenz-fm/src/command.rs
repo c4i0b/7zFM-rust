@@ -5,7 +5,6 @@ use sevenz_fm_core::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
     OpenArchive,
-    ExtractDestination,
     PanelExtractDestination,
     AddArchivePath,
     AddFiles,
@@ -94,9 +93,6 @@ pub enum Command {
     },
     OpenAddDialogForDropped {
         paths: Vec<String>,
-    },
-    SetDestination {
-        path: String,
     },
     RemoveFileFromAddDialog {
         index: usize,

@@ -66,7 +66,6 @@ fn assert_rendered_surfaces(harness: &mut Harness<'static, App>, locale: Locale)
             root.get_by_label_contains(fragment);
         }
     }
-    root.get_by_label_contains(Str::ExtractTo.text(locale));
 }
 
 #[test]
@@ -142,24 +141,43 @@ fn dialogs_errors_and_status_follow_the_selected_language() {
 #[test]
 fn localized_error_surface_uses_the_table() {
     for locale in Locale::ALL {
-        let mut harness = make_harness(App::with_locale(None, locale));
+        let mut app = app();
+        app.set_locale(locale);
+        app.op_runner = Arc::new(|_op, _control| {
+            Err(std::io::Error::other(
+                "7zz exited with 2: cannot open".to_owned(),
+            ))
+        });
+        let mut harness = make_harness(app);
+        harness.run();
+        harness.root().get_by_label("hello.txt").click();
         harness.run();
         harness
             .root()
-            .get_by_label(Str::ExtractSelection.text(locale))
+            .get_by_label(Str::ToolExtract.text(locale))
             .click();
         harness.run();
         assert_eq!(
             harness.state().last_command(),
-            Some(&Command::RequestExtract { paths: Vec::new() }),
+            Some(&Command::RequestExtract {
+                paths: vec!["hello.txt".to_owned()]
+            }),
             "{locale:?} did not dispatch the extract command"
         );
-        let expected = Str::ErrorPrefix.fmt(locale, &[("{error}", Str::ChooseDest.text(locale))]);
-        assert_eq!(
-            harness.state().error.as_deref(),
-            Some(Str::ChooseDest.text(locale)),
-            "{locale:?} set the wrong error"
-        );
+        harness
+            .root()
+            .get_by_label_contains(&Str::ExtractTitle.fmt(locale, &[("{archive}", "sample.7z")]))
+            .get_by_label(Str::Ok.text(locale))
+            .click();
+        for _ in 0..500 {
+            harness.run();
+            if harness.state().error.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let expected =
+            Str::ErrorPrefix.fmt(locale, &[("{error}", "7zz exited with 2: cannot open")]);
         assert!(
             harness.root().query_by_label_contains(&expected).is_some(),
             "{locale:?} did not render {expected:?}"
@@ -172,7 +190,6 @@ fn cancel_confirmation_uses_the_selected_language() {
     for locale in Locale::ALL {
         let mut app = app();
         app.set_locale(locale);
-        app.dest = "/tmp/sevenz-fm-ui-i18n".to_owned();
         app.op_runner = Arc::new(|_op, mut control| {
             control.emit_line("working".to_owned());
             control.wait_for_cancel();
@@ -180,16 +197,17 @@ fn cancel_confirmation_uses_the_selected_language() {
         });
         let mut harness = make_harness(app);
         harness.run();
+        harness.root().get_by_label("hello.txt").click();
+        harness.run();
         harness
             .root()
             .get_by_label(Str::ToolExtract.text(locale))
             .click();
         harness.run();
-        harness.root().get_by_label("hello.txt").click();
-        harness.run();
         harness
             .root()
-            .get_by_label(&Str::ExtractN.fmt(locale, &[("{n}", "1")]))
+            .get_by_label_contains(&Str::ExtractTitle.fmt(locale, &[("{archive}", "sample.7z")]))
+            .get_by_label(Str::Ok.text(locale))
             .click();
         harness.run();
         harness
