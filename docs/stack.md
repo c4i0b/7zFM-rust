@@ -22,6 +22,10 @@ Hard-won API notes for the current line (older examples do not compile as-is):
 - `ui.dnd_drag_source` puts a drag-sense overlay on top of its contents, so clicks never reach them. For widgets that must both click and drag, give the widget itself `Sense::click_and_drag()` and set the payload with `Response::dnd_set_drag_payload`
 - file drops into the window (`raw.dropped_files`) work on X11 and XWayland but not on native Wayland with the winit line eframe currently pins. The open-paths story and fallback live in features.md: do not promise drop-in on Wayland until egui adopts the fixed winit
 
+### UI scale
+
+`pixels_per_point = zoom_factor × native_pixels_per_point` (`egui-0.38.0/src/context.rs:2740-2804`). eframe/winit already feed the monitor's native value (`egui-winit/src/lib.rs:346,383-392`; winit x11 `util/randr.rs:38-56`), so the app only sets the optional global zoom once, on `CreationContext.egui_ctx` inside the native `AppCreator` closure, after window creation and before the first pass (`eframe-0.38.0/src/native/glow_integration.rs:411-437`). `set_zoom_factor` before the first pass is supported (`egui-0.38.0/src/context.rs:2793-2804`); the harness uses `HarnessBuilder::with_context_setup` (`egui_kittest-0.38.0/src/builder.rs:233-247`) and `with_pixels_per_point` for the OS-DPI path. Neither changes logical rects, only `pixels_per_point`. Setting zoom in `App::new`/`render` is forbidden: kittest renders `App` directly and every geometry pin would shift. GNOME's `text-scaling-factor` is not followed by winit; following it would need a `gsettings` subprocess or a new `zbus`/`gio` dependency.
+
 eframe, egui_kittest (lockstep), and rfd are 0.x dependencies, so `cargo update` does not cross their minor versions. These updates are deliberate manual changes performed in lockstep and gated by `just check`.
 
 ## File list (no egui_extras)

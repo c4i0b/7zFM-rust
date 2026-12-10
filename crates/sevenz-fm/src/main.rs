@@ -39,6 +39,9 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         sevenz_fm::APP_NAME,
         options,
-        Box::new(move |_cc| Ok(Box::new(sevenz_fm::App::new(archive)))),
+        Box::new(move |cc| {
+            cc.egui_ctx.set_zoom_factor(sevenz_fm::DEFAULT_ZOOM);
+            Ok(Box::new(sevenz_fm::App::new(archive)))
+        }),
     )
 }

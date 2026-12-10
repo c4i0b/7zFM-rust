@@ -11,6 +11,25 @@ pub const NAVY: egui::Color32 = egui::Color32::from_rgb(0x00, 0x00, 0x80);
 pub const SEGOE_SANS_FONT: &[u8] = include_bytes!("assets/liberation-sans-regular.ttf");
 pub const SEGOE_MONO_FONT: &[u8] = include_bytes!("assets/liberation-mono-regular.ttf");
 
+pub const FONT_BUTTON_FALLBACK: f32 = 14.0;
+pub const FONT_SMALL_FALLBACK: f32 = 11.5;
+pub const FONT_REGULAR: f32 = 12.0;
+pub const FONT_EXPANDER: f32 = 10.0;
+pub const FONT_ICON_LABEL: f32 = 9.0;
+
+pub fn font(ui: &egui::Ui, text_style: egui::TextStyle, fallback: f32) -> egui::FontId {
+    ui.ctx()
+        .style_of(if ui.visuals().dark_mode {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        })
+        .text_styles
+        .get(&text_style)
+        .cloned()
+        .unwrap_or_else(|| egui::FontId::proportional(fallback))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ThemeId {
     Egui,

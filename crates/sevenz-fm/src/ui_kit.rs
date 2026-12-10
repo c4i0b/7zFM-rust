@@ -253,16 +253,11 @@ pub const DETAIL_ICON_PAD: f32 = 2.0;
 pub const DETAIL_ICON_GAP: f32 = 2.0;
 
 fn detail_font(ui: &egui::Ui, numeric: bool) -> egui::FontId {
-    let style = ui.ctx().style_of(if ui.visuals().dark_mode {
-        egui::Theme::Dark
-    } else {
-        egui::Theme::Light
-    });
-    let mut font = style
-        .text_styles
-        .get(&egui::TextStyle::Small)
-        .cloned()
-        .unwrap_or_else(|| egui::FontId::proportional(11.5));
+    let mut font = crate::theme::font(
+        ui,
+        egui::TextStyle::Small,
+        crate::theme::FONT_SMALL_FALLBACK,
+    );
     if numeric {
         font.family = egui::FontFamily::Monospace;
     }
@@ -387,20 +382,15 @@ pub fn icon_row(ui: &mut egui::Ui, row: IconRow<'_>) -> egui::Response {
             .min_size(min_size),
     );
     let rect = response.rect;
-    let mut font = ui
-        .style_of(if ui.visuals().dark_mode {
-            egui::Theme::Dark
-        } else {
-            egui::Theme::Light
-        })
-        .text_styles
-        .get(&egui::TextStyle::Small)
-        .cloned()
-        .unwrap_or_else(|| egui::FontId::proportional(11.5));
+    let mut font = crate::theme::font(
+        ui,
+        egui::TextStyle::Small,
+        crate::theme::FONT_SMALL_FALLBACK,
+    );
     let color = cell_color(ui, selected);
     let kind = crate::chrome::entry_icon(entry);
     if layout == IconRowLayout::Small {
-        font.size = 9.0;
+        font.size = crate::theme::FONT_ICON_LABEL;
     }
     let (icon_rect, text_pos, align, available) = match layout {
         IconRowLayout::Large | IconRowLayout::Small => {
@@ -913,7 +903,6 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> (Option<String>, f
     const FIELD_ICON: f32 = 16.0;
     const FIELD_GAP: f32 = 2.0;
     const FIELD_ARROW: f32 = 20.0;
-    const FIELD_FONT: f32 = 12.0;
     let AddressRow {
         path,
         input,
@@ -979,7 +968,7 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> (Option<String>, f
                     .id(id)
                     .hint_text(hint)
                     .frame(egui::Frame::NONE)
-                    .font(egui::FontId::proportional(FIELD_FONT))
+                    .font(egui::FontId::proportional(crate::theme::FONT_REGULAR))
                     .desired_width(text_width),
             );
             if (edit.has_focus() || edit.lost_focus())

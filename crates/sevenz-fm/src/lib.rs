@@ -28,6 +28,7 @@ pub use ui_kit::{
 };
 
 pub const APP_NAME: &str = "7zFM-rust";
+pub const DEFAULT_ZOOM: f32 = 1.25;
 pub const APP_ICON: &[u8] = include_bytes!("assets/fm48.rgba");
 pub const APP_ICON_SIZE: [usize; 2] = [48, 48];
 pub const CJK_FONT: &[u8] = include_bytes!("assets/droid-sans-fallback-cjk-subset.ttf");

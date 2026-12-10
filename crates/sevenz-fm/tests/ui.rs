@@ -2266,6 +2266,81 @@ fn status_bar_places_the_four_upstream_cells_at_fixed_part_boundaries() {
 }
 
 #[test]
+fn app_zoom_and_native_dpi_keep_logical_geometry_and_scale_pixels() {
+    let sample = |zoom: bool, native: f32| {
+        let builder = Harness::builder()
+            .with_size([500.0, 600.0])
+            .with_max_steps(16)
+            .with_pixels_per_point(native);
+        let builder = if zoom {
+            builder.with_context_setup(|ctx| ctx.set_zoom_factor(sevenz_fm::DEFAULT_ZOOM))
+        } else {
+            builder
+        };
+        let mut harness =
+            builder.build_ui_state(|ui, app: &mut App| app.render(ui), default_panel_app());
+        harness.run();
+        wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+        harness.root().get_by_label("alpha.txt").click();
+        harness.run();
+        harness
+            .root()
+            .get_by_label("beta.txt")
+            .click_modifiers(egui::Modifiers::CTRL);
+        harness.run();
+        let count = status_label_rect(&harness, "2 / 5 object(s) selected");
+        let total = status_label_rect(&harness, "150");
+        let focused = status_label_rect(&harness, "50");
+        let date = status_label_rect(&harness, &format_time(300, TimeDisplay::Minute));
+        let left = count.min.x;
+        let row = |name: &str| {
+            harness
+                .root()
+                .query_all_by_label(name)
+                .map(|node| node.rect())
+                .find(|rect| rect.min.y < 560.0)
+                .unwrap_or_else(|| panic!("missing detail row {name}"))
+        };
+        let pitch = row("beta.txt").min.y - row("alpha.txt").min.y;
+        (
+            harness.ctx.pixels_per_point(),
+            pitch,
+            total.min.x - left,
+            focused.min.x - left,
+            date.min.x - left,
+        )
+    };
+
+    let base = sample(false, 1.0);
+    let zoomed = sample(true, 1.0);
+    let hidpi = sample(false, 1.25);
+    assert_eq!(sevenz_fm::DEFAULT_ZOOM, 1.25);
+    assert_eq!(base.0, 1.0);
+    assert!((zoomed.0 - 1.25).abs() < 1e-6, "app zoom ppp: {zoomed:?}");
+    assert!((hidpi.0 - 1.25).abs() < 1e-6, "native dpi ppp: {hidpi:?}");
+    assert!((base.1 - 17.0).abs() < 0.01, "17px pitch: {base:?}");
+    assert!((base.2 - 220.0).abs() < 2.0, "part 1: {base:?}");
+    assert!((base.3 - 320.0).abs() < 2.0, "part 2: {base:?}");
+    assert!((base.4 - 420.0).abs() < 2.0, "part 3: {base:?}");
+    for (name, scaled) in [("app zoom", zoomed), ("native dpi", hidpi)] {
+        assert!(
+            (scaled.1 - base.1).abs() < 0.01,
+            "{name} row pitch: {base:?} vs {scaled:?}"
+        );
+        for (index, (expected, actual)) in [base.2, base.3, base.4]
+            .iter()
+            .zip([scaled.2, scaled.3, scaled.4])
+            .enumerate()
+        {
+            assert!(
+                (expected - actual).abs() < 0.01,
+                "{name} status boundary {index}: {base:?} vs {scaled:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn status_bar_never_renders_the_focused_path() {
     let mut app = default_panel_app();
     app.panel_count = 1;

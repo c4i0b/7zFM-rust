@@ -1095,16 +1095,7 @@ pub fn tree_row(ui: &egui::Ui, tree: TreeRow) {
         s.flavor == Flavor::Strong,
     );
     if current {
-        let style = ui.ctx().style_of(if dark {
-            egui::Theme::Dark
-        } else {
-            egui::Theme::Light
-        });
-        let font = style
-            .text_styles
-            .get(&egui::TextStyle::Button)
-            .cloned()
-            .unwrap_or_else(|| egui::FontId::proportional(14.0));
+        let font = theme::font(ui, egui::TextStyle::Button, theme::FONT_BUTTON_FALLBACK);
         ui.painter().text(
             egui::Pos2::new(label_rect.min.x, band.center().y),
             egui::Align2::LEFT_CENTER,
@@ -1219,7 +1210,7 @@ pub fn sidebar_row(ui: &mut egui::Ui, row: SidebarRow) -> egui::Response {
                 box_rect.center(),
                 egui::Align2::CENTER_CENTER,
                 if expanded { "-" } else { "+" },
-                egui::FontId::proportional(10.0),
+                egui::FontId::proportional(theme::FONT_EXPANDER),
                 d.text,
             );
         }
@@ -1243,7 +1234,7 @@ pub fn sidebar_row(ui: &mut egui::Ui, row: SidebarRow) -> egui::Response {
         egui::Pos2::new(response.rect.min.x, row.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        egui::FontId::proportional(12.0),
+        egui::FontId::proportional(theme::FONT_REGULAR),
         text_color,
     );
     if selected {
