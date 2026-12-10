@@ -96,7 +96,7 @@ Every render surface maps to one row: a component in `ui_kit.rs`/`chrome.rs`, or
 | Status cells, error and notice text | `status_panel`, `status_bar`, `error_label` |
 | Central panel and in-app drop zone | inline — stateful command routing, no repeated layout |
 | Panel frame and focus stroke | inline — scope id and focus state unique to each panel |
-| Address row, combo dropdown, pending label | `panel_header`, `address_row`, `path_choice` |
+| Address row, combo dropdown, pending label | `panel_header`, `address_row`, `path_choice`, `parent_arrow`, `combo_arrow`, `path_combo_surface` |
 | Sidebar fill, sections, rows, icons | `sidebar_pane`, `section`, `sidebar_row`, `icon` |
 | Tree row, expansion, pending toggle | `tree_row`, `chevron` + inline — recursion owns the PanelTree state |
 | Detail column measurement | `detail_widths` |

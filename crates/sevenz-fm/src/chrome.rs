@@ -718,6 +718,39 @@ pub fn chevron(ui: &egui::Ui, center: egui::Pos2, open: bool, color: egui::Color
     painter.line_segment([points[1], points[2]], stroke);
 }
 
+pub fn combo_arrow(ui: &egui::Ui, center: egui::Pos2, color: egui::Color32) {
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            egui::Pos2::new(center.x - 4.0, center.y - 1.5),
+            egui::Pos2::new(center.x + 4.0, center.y - 1.5),
+            egui::Pos2::new(center.x, center.y + 2.5),
+        ],
+        color,
+        egui::Stroke::NONE,
+    ));
+}
+
+pub fn parent_arrow(ui: &egui::Ui, center: egui::Pos2, color: egui::Color32) {
+    let painter = ui.painter();
+    painter.rect_filled(
+        egui::Rect::from_center_size(
+            egui::Pos2::new(center.x, center.y + 1.5),
+            egui::vec2(2.4, 5.0),
+        ),
+        egui::CornerRadius::ZERO,
+        color,
+    );
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            egui::Pos2::new(center.x, center.y - 4.0),
+            egui::Pos2::new(center.x - 4.5, center.y + 1.5),
+            egui::Pos2::new(center.x + 4.5, center.y + 1.5),
+        ],
+        color,
+        egui::Stroke::NONE,
+    ));
+}
+
 pub fn icon(ui: &egui::Ui, kind: Icon, rect: egui::Rect, color: egui::Color32, outline: bool) {
     let painter = ui.painter();
     match kind {

@@ -73,24 +73,34 @@ pub fn real_fs_lister() -> FsListerProvider {
     Arc::new(|path: String| {
         let mut entries = Vec::new();
         for item in std::fs::read_dir(PathBuf::from(&path))? {
-            let item = item?;
+            let Ok(item) = item else {
+                continue;
+            };
             let name = item.file_name().to_string_lossy().into_owned();
-            let meta = item.metadata()?;
+            let kind = item.file_type().ok();
+            let meta = item
+                .metadata()
+                .or_else(|_| std::fs::symlink_metadata(item.path()))
+                .ok();
+            let is_dir = kind.is_some_and(|kind| kind.is_dir());
+            let is_symlink = kind.is_some_and(|kind| kind.is_symlink());
             let modified = meta
-                .modified()
-                .ok()
+                .as_ref()
+                .and_then(|meta| meta.modified().ok())
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs());
             let created = meta
-                .created()
-                .ok()
+                .as_ref()
+                .and_then(|meta| meta.created().ok())
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs());
-            let (is_dir, size, folders, files) = if meta.is_dir() {
+            let (size, folders, files) = if is_dir {
                 let (size, folders, files) = folder_stats(&item.path());
-                (true, Some(size), Some(folders), Some(files))
+                (Some(size), Some(folders), Some(files))
+            } else if is_symlink {
+                (None, None, None)
             } else {
-                (false, Some(meta.len()), None, None)
+                (meta.as_ref().map(|meta| meta.len()), None, None)
             };
             entries.push(FsEntry {
                 name,

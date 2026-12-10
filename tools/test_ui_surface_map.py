@@ -51,6 +51,13 @@ def source(name):
     return (SRC / name).read_text()
 
 
+def function_body(name, fn):
+    text = source(name)
+    start = text.index(f"pub fn {fn}(")
+    end = text.find("\npub fn ", start + 1)
+    return text[start:] if end == -1 else text[start:end]
+
+
 class UiSurfaceMapTest(unittest.TestCase):
     def test_table_is_complete_and_unique(self):
         rows = surface_rows()
@@ -91,6 +98,18 @@ class UiSurfaceMapTest(unittest.TestCase):
                 text,
                 f"{name}: popup frame must be a component",
             )
+
+    def test_address_row_uses_the_explicit_arrow_components(self):
+        row = function_body("ui_kit.rs", "address_row")
+        chrome = source("chrome.rs")
+        self.assertIn("chrome::parent_arrow(", row, "parent action must use the arrow icon")
+        self.assertIn("chrome::combo_arrow(", row, "combo arrow must be fixed down")
+        self.assertNotIn("chrome::chevron(", row, "the combo must not take popup rotation state")
+        self.assertNotIn("line_segment(", row, "no hand-drawn caret in the address row")
+        self.assertIn("pub fn parent_arrow", chrome)
+        self.assertIn("pub fn combo_arrow", chrome)
+        self.assertIn("chevron(ui, toggle.center(), expanded", chrome)
+        self.assertIn("expanded,", chrome)
 
     def test_menu_shell_stays_at_its_pinned_site(self):
         self.assertEqual(source("app.rs").count("ui_kit::menu_bar("), 1)

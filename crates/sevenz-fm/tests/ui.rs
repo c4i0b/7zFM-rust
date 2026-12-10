@@ -8801,6 +8801,26 @@ fn address_dropdown_lists_ancestors_and_root_locations_below_the_field() {
         .find(|node| node.accesskit_node().role() == Role::TextInput)
         .unwrap()
         .rect();
+    let up = harness
+        .root()
+        .get_by_label(Str::AddressUp.text(Locale::En))
+        .rect();
+    let dropdown = harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .rect();
+    let popup_surface = harness
+        .root()
+        .query_all_by_role(Role::List)
+        .find(|node| node.rect().min.y >= input.max.y - 2.0)
+        .unwrap_or_else(|| panic!("the path combo must allocate its full-width surface"))
+        .rect();
+    assert!(
+        popup_surface.width() >= (dropdown.max.x - up.min.x) * 0.9,
+        "the combo popup must fill the address row, not just its text: {popup_surface:?} row {:?}..{:?}",
+        up.min.x,
+        dropdown.max.x
+    );
     let filesystem_root = harness.root().get_by_label("/").rect();
     let ancestor = harness.root().get_by_label("/fake").rect();
     let deep = harness.root().get_by_label(&path).rect();
@@ -8812,11 +8832,11 @@ fn address_dropdown_lists_ancestors_and_root_locations_below_the_field() {
         "the combo must open just below the address field, not beside it: {input:?} {filesystem_root:?} {location:?}"
     );
     assert!(
-        filesystem_root.min.x >= input.min.x - 2.0
-            && filesystem_root.min.x <= input.min.x + 32.0
-            && location.min.x <= input.min.x + 32.0
-            && location.max.x <= input.max.x + 2.0,
-        "the combo must span the field, not open a side panel: {input:?} {filesystem_root:?} {location:?}"
+        filesystem_root.min.x >= up.min.x - 2.0
+            && filesystem_root.min.x <= up.min.x + 32.0
+            && location.min.x <= up.min.x + 32.0
+            && location.max.x <= dropdown.max.x + 2.0,
+        "the combo must span the address row, not open a side panel: {up:?} {filesystem_root:?} {location:?} {dropdown:?}"
     );
     assert!(
         deep.min.x > ancestor.min.x + 8.0 && deep.min.y > ancestor.min.y,

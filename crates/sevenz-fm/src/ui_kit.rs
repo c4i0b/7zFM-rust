@@ -794,6 +794,12 @@ pub fn path_choice(
     .inner
 }
 
+pub fn path_combo_surface(ui: &mut egui::Ui) {
+    ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover())
+        .1
+        .widget_info(|| egui::WidgetInfo::new(egui::Role::List));
+}
+
 pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
     let AddressRow {
         path,
@@ -811,28 +817,10 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
     }
     let mut navigate = None;
     let popup_id = id.with("path-combo");
-    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-    let mut dropdown = None;
-    let mut field = None;
-    ui.horizontal(|ui| {
+    let row = ui.horizontal(|ui| {
         let up = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
         up.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, up_label.to_owned()));
-        let stroke = egui::Stroke::new(1.6, ui.visuals().text_color());
-        let center = up.rect.center();
-        ui.painter().line_segment(
-            [
-                egui::Pos2::new(center.x - 4.0, center.y + 2.0),
-                egui::Pos2::new(center.x, center.y - 2.0),
-            ],
-            stroke,
-        );
-        ui.painter().line_segment(
-            [
-                egui::Pos2::new(center.x, center.y - 2.0),
-                egui::Pos2::new(center.x + 4.0, center.y + 2.0),
-            ],
-            stroke,
-        );
+        crate::chrome::parent_arrow(ui, up.rect.center(), ui.visuals().text_color());
         crate::chrome::frame(ui, up.rect, false);
         if up.clicked()
             && let Some(parent) = sevenz_fm_core::parent_path(path)
@@ -850,12 +838,14 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
         };
         crate::chrome::icon(ui, icon, icon_rect, ui.visuals().text_color(), false);
 
+        let mut dropdown = None;
+        let mut field = None;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let button = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
             button.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::Button, true, dropdown_label.to_owned())
             });
-            crate::chrome::chevron(ui, button.rect.center(), open, ui.visuals().text_color());
+            crate::chrome::combo_arrow(ui, button.rect.center(), ui.visuals().text_color());
             crate::chrome::frame(ui, button.rect, false);
             dropdown = Some(button);
             let edit = ui.add(
@@ -872,15 +862,19 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
             }
             field = Some(edit);
         });
+        (up, dropdown, field)
     });
-    if let (Some(button), Some(edit)) = (dropdown, field) {
+    let row_rect = row.response.rect;
+    let (up, dropdown, field) = row.inner;
+    if let (Some(button), Some(_edit)) = (dropdown, field) {
         egui::Popup::menu(&button)
             .id(popup_id)
-            .anchor(&edit)
+            .anchor(&up)
             .align(egui::RectAlign::BOTTOM_START)
             .align_alternatives(&[])
-            .width(edit.rect.width())
+            .width(row_rect.width() - 10.0)
             .show(|ui| {
+                path_combo_surface(ui);
                 for (depth, ancestor) in ancestors.iter().enumerate() {
                     let icon = if ancestor == "/" {
                         crate::chrome::Icon::Drive
