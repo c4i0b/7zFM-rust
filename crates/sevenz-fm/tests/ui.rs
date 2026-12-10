@@ -12733,6 +12733,167 @@ fn double_clicking_a_divider_fits_only_the_hit_column_and_shifts_the_rest() {
     assert_columns_fill_row(&harness, "after auto-fitting Modified");
 }
 
+fn grouped_size_panel_harness(size: [f32; 2]) -> Harness<'static, App> {
+    let mut app = App::new(None);
+    app.fs_lister = Arc::new(|path: String| {
+        Ok(match path.as_str() {
+            p if p == fake_path(&["root"]) => vec![
+                FsEntry {
+                    folders: Some(12_345),
+                    ..fs_entry("a-very-long-filename.txt", false, Some(593_804), Some(300))
+                },
+                FsEntry {
+                    files: Some(67_890),
+                    ..fs_entry("b", false, Some(801_223), Some(300))
+                },
+            ],
+            _ => Vec::new(),
+        })
+    });
+    app.panels[0].path = fake_path(&["root"]);
+    app.panels[1].path = fake_path(&["other"]);
+    app.panel_count = 1;
+    let mut harness = Harness::builder()
+        .with_size(size)
+        .with_step_dt(1.0 / 120.0)
+        .with_max_steps(64)
+        .build_ui_state(|ui, app: &mut App| app.render(ui), app);
+    harness.run();
+    wait_for(&mut harness, |app| {
+        app.panels[0].list_rx.is_none() && !app.panels[0].entries.is_empty()
+    });
+    harness
+}
+
+fn rendered_text<'a>(
+    harness: &'a Harness<'static, App>,
+    label: &str,
+) -> &'a egui::epaint::TextShape {
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == label => Some(shape),
+            _ => None,
+        })
+        .next()
+        .unwrap_or_else(|| panic!("missing rendered text {label}"))
+}
+
+const COLUMN_CAPTIONS: [&str; 7] = [
+    "Name", "Size", "Modified", "Created", "Comment", "Folders", "Files",
+];
+
+#[test]
+fn double_click_fits_the_name_cell_to_its_longest_value_and_icon() {
+    let mut harness = grouped_size_panel_harness([1280.0, 800.0]);
+    let before = column_geometry(&harness, &COLUMN_CAPTIONS);
+    let name = harness.root().get_by_label("Name").rect();
+    double_click_at(&mut harness, egui::pos2(name.max.x, name.center().y));
+    let after = column_geometry(&harness, &COLUMN_CAPTIONS);
+
+    let text = rendered_text(&harness, "a-very-long-filename.txt");
+    let width = text.galley.rect.width();
+    let cell = harness.root().get_by_label("Name").rect();
+    assert!(
+        (cell.width() - (20.0 + width + 10.0)).abs() <= 1.0,
+        "Name must fit its longest value plus the 20px icon offset: {cell:?}, text {width}"
+    );
+    assert!(
+        cell.max.x - (text.pos.x + width) >= 2.0,
+        "the fitted Name cell must not clip its longest value: {cell:?}, text ends at {}",
+        text.pos.x + width
+    );
+
+    let delta = after[0].1 - before[0].1;
+    assert_shifted_with_unchanged_widths(
+        &before[1..6],
+        &after[1..6],
+        delta,
+        "after auto-fitting Name",
+    );
+    assert!(
+        (after[6].1 - before[6].1 + delta).abs() <= 2.0,
+        "the last column absorbs the Name auto-fit delta: {:?} -> {:?}",
+        before[6],
+        after[6]
+    );
+    assert_columns_fill_row(&harness, "after auto-fitting Name");
+}
+
+#[test]
+fn double_click_fits_a_numeric_column_to_the_rendered_value() {
+    let mut harness = grouped_size_panel_harness([1280.0, 800.0]);
+    let size = harness.root().get_by_label("Size").rect();
+    let divider = egui::pos2(size.max.x, size.center().y);
+    drag_between(&mut harness, divider, divider - egui::vec2(20.0, 0.0));
+    let shrunk = harness.root().get_by_label("Size").rect();
+    let before = column_geometry(&harness, &COLUMN_CAPTIONS);
+    double_click_at(&mut harness, egui::pos2(shrunk.max.x, shrunk.center().y));
+
+    let width = rendered_text(&harness, "593 804").galley.rect.width();
+    let fitted = harness.root().get_by_label("Size").rect();
+    assert!(
+        (fitted.width() - (width + 10.0)).abs() <= 1.0,
+        "Size must fit the monospace value it renders, not a proportional estimate: {shrunk:?} -> {fitted:?}, text {width}"
+    );
+    let after = column_geometry(&harness, &COLUMN_CAPTIONS);
+    assert!(
+        (after[0].1 - before[0].1).abs() <= 1.0 && (after[0].0 - before[0].0).abs() <= 1.0,
+        "auto-fitting Size must leave Name alone: {:?} -> {:?}",
+        before[0],
+        after[0]
+    );
+    let delta = after[1].1 - before[1].1;
+    assert_shifted_with_unchanged_widths(
+        &before[2..5],
+        &after[2..5],
+        delta,
+        "after auto-fitting Size",
+    );
+    assert!(
+        (after[6].1 - before[6].1 + delta).abs() <= 2.0,
+        "the last column absorbs the Size auto-fit delta: {:?} -> {:?}",
+        before[6],
+        after[6]
+    );
+    assert_columns_fill_row(&harness, "after auto-fitting Size");
+}
+
+#[test]
+fn double_click_fits_the_last_hittable_column_exactly() {
+    let mut harness = grouped_size_panel_harness([1280.0, 800.0]);
+    let folders = harness.root().get_by_label("Folders").rect();
+    let divider = egui::pos2(folders.max.x, folders.center().y);
+    drag_between(&mut harness, divider, divider - egui::vec2(20.0, 0.0));
+    let shrunk = harness.root().get_by_label("Folders").rect();
+    let before = column_geometry(&harness, &COLUMN_CAPTIONS);
+    double_click_at(&mut harness, egui::pos2(shrunk.max.x, shrunk.center().y));
+
+    let width = rendered_text(&harness, "12345").galley.rect.width();
+    let fitted = harness.root().get_by_label("Folders").rect();
+    assert!(
+        (fitted.width() - (width + 10.0)).abs() <= 1.0,
+        "Folders must fit its longest count exactly: {shrunk:?} -> {fitted:?}, text {width}"
+    );
+    let after = column_geometry(&harness, &COLUMN_CAPTIONS);
+    for (index, (previous, current)) in before[..5].iter().zip(&after[..5]).enumerate() {
+        assert!(
+            (current.1 - previous.1).abs() <= 1.0 && (current.0 - previous.0).abs() <= 1.0,
+            "auto-fitting Folders must not move column {index}: {previous:?} -> {current:?}"
+        );
+    }
+    let delta = after[5].1 - before[5].1;
+    assert!(
+        (after[6].1 - before[6].1 + delta).abs() <= 2.0,
+        "the last column absorbs the Folders auto-fit delta: {:?} -> {:?}",
+        before[6],
+        after[6]
+    );
+    assert_columns_fill_row(&harness, "after auto-fitting Folders");
+}
+
 #[test]
 fn auto_fit_and_reorder_keep_columns_filling_the_row() {
     let mut harness = panel_harness_at([1280.0, 800.0]);

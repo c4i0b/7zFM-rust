@@ -196,18 +196,6 @@ pub fn text_width(ui: &egui::Ui, text: &str) -> f32 {
         .x
 }
 
-pub fn small_text_width(ui: &egui::Ui, text: &str) -> f32 {
-    egui::WidgetText::from(text.to_owned())
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::FontSelection::Style(egui::TextStyle::Small),
-        )
-        .size()
-        .x
-}
-
 pub fn label_reserve(ui: &egui::Ui, text: &str) -> f32 {
     egui::WidgetText::from(text.to_owned())
         .strong()
@@ -1109,17 +1097,26 @@ impl ColumnLayout {
     }
 }
 
-fn detail_content_width(
-    ui: &egui::Ui,
-    column: Column,
-    rows: &[FsEntry],
-    locale: Locale,
-    time: TimeDisplay,
-) -> f32 {
-    let measured = |ui: &egui::Ui, text: &str| small_text_width(ui, text) + 10.0;
-    let mut width = measured(ui, column.header().text(locale));
+fn detail_content_width(ui: &egui::Ui, column: Column, rows: &[FsEntry], time: TimeDisplay) -> f32 {
+    let font = detail_font(ui, DETAIL_NUMERIC_COLUMNS.contains(&column));
+    let measured = |ui: &egui::Ui, text: &str| {
+        egui::WidgetText::from(text.to_owned())
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::FontSelection::FontId(font.clone()),
+            )
+            .size()
+            .x
+            + 10.0
+    };
+    let mut width: f32 = 0.0;
     for row in rows {
         width = width.max(measured(ui, &column_value(row, column, time)));
+    }
+    if column == Column::Name {
+        width += DETAIL_ICON_PAD + DETAIL_ICON_SIZE + DETAIL_ICON_GAP;
     }
     width
 }
@@ -1175,7 +1172,6 @@ pub fn detail_widths(
     layout: &ColumnLayout,
     columns: &[Column],
     rows: &[FsEntry],
-    locale: Locale,
     time: TimeDisplay,
     name_fraction: f32,
 ) -> (f32, Vec<f32>) {
@@ -1186,7 +1182,7 @@ pub fn detail_widths(
         .map(|column| {
             layout
                 .width(*column)
-                .unwrap_or_else(|| detail_content_width(ui, *column, rows, locale, time))
+                .unwrap_or_else(|| detail_content_width(ui, *column, rows, time))
                 .max(24.0)
         })
         .collect();
@@ -1268,7 +1264,7 @@ pub fn detail_header(ui: &mut egui::Ui, header: DetailHeader<'_>) -> Vec<(Column
         let target = if response.dragged() {
             Some(all[index] + response.drag_delta().x)
         } else if response.double_clicked() {
-            Some(detail_content_width(ui, column, rows, locale, time))
+            Some(detail_content_width(ui, column, rows, time))
         } else {
             None
         };

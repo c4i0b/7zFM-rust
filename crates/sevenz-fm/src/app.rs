@@ -630,7 +630,6 @@ impl App {
             &self.archive_layout,
             &columns,
             &rows,
-            locale,
             self.view_options.time_display,
             0.25,
         );

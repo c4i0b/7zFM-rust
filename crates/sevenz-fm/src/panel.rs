@@ -395,7 +395,6 @@ pub fn show(
                                     layout,
                                     &columns,
                                     &rows,
-                                    locale,
                                     options.time_display,
                                     0.3,
                                 );
