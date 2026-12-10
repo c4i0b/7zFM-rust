@@ -158,7 +158,6 @@ pub struct App {
     pub archive_layout: ColumnLayout,
     pub panel_count: usize,
     pub focused_panel: usize,
-    pub icons: Icons,
     pub icons_rendered: Vec<&'static str>,
     pub theme: theme::ThemeId,
     pub theme_mode: theme::ThemeMode,
@@ -240,7 +239,6 @@ impl App {
             archive_layout: ColumnLayout::default(),
             panel_count: 1,
             focused_panel: 0,
-            icons: Icons::default(),
             icons_rendered: Vec::new(),
             locale: Locale::En,
             cjk_font_ready: false,
@@ -1140,7 +1138,6 @@ impl App {
         let clicked = ui_kit::toolbar_panel(
             ui,
             self.view_options,
-            &mut self.icons,
             &mut self.icons_rendered,
             [
                 Str::AddButton.text(locale),

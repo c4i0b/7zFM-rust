@@ -118,6 +118,17 @@ class UiSurfaceMapTest(unittest.TestCase):
         owners = dict(surface_rows())
         self.assertIn("inline", owners["Menu bar shell"])
 
+    def test_toolbar_has_no_hand_rolled_texture_slots(self):
+        text = source("ui_kit.rs")
+        self.assertNotIn("struct Icons", text)
+        self.assertNotIn("Option<egui::TextureHandle>", text)
+        self.assertNotIn("ui.painter().image(", text)
+        self.assertNotIn("Button::image(", text)
+        self.assertIn("load_texture_cached(", text)
+        self.assertIn("egui::Image::new(&texture).paint_at(", text)
+        self.assertNotIn("Icons", source("lib.rs"))
+        self.assertNotIn("pub icons:", source("app.rs"))
+
 
 if __name__ == "__main__":
     unittest.main()

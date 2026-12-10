@@ -24,7 +24,7 @@ pub use sevenz_fm_core::{
 pub use theme::{ThemeId, ThemeMode};
 pub use ui_kit::{
     ColumnLayout, ICON_ADD, ICON_COPY, ICON_DELETE, ICON_EXTRACT, ICON_INFO, ICON_MOVE, ICON_TEST,
-    Icons, ToolbarSlot,
+    ToolbarSlot,
 };
 
 pub const APP_NAME: &str = "7zFM-rust";

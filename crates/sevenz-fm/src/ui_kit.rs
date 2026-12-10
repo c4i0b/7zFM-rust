@@ -13,17 +13,6 @@ pub const ICON_DELETE: &[u8] = include_bytes!("assets/delete2.rgba");
 pub const ICON_INFO: &[u8] = include_bytes!("assets/info2.rgba");
 const ICON_SIZE: [usize; 2] = [24, 24];
 
-#[derive(Default)]
-pub struct Icons {
-    pub add: Option<egui::TextureHandle>,
-    pub extract: Option<egui::TextureHandle>,
-    pub test: Option<egui::TextureHandle>,
-    pub copy: Option<egui::TextureHandle>,
-    pub move_to: Option<egui::TextureHandle>,
-    pub delete: Option<egui::TextureHandle>,
-    pub info: Option<egui::TextureHandle>,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolbarSlot {
     Add,
@@ -35,32 +24,20 @@ pub enum ToolbarSlot {
     Info,
 }
 
-fn toolbar_icon(
-    ui: &mut egui::Ui,
-    slot: &mut Option<egui::TextureHandle>,
-    id: &'static str,
-    bytes: &'static [u8],
-) -> egui::TextureHandle {
-    slot.get_or_insert_with(|| {
-        ui.ctx().load_texture(
-            id,
-            egui::ColorImage::from_rgba_unmultiplied(ICON_SIZE, bytes),
-            egui::TextureOptions::default(),
-        )
-    })
-    .clone()
-}
-
 fn toolbar_button(
     ui: &mut egui::Ui,
-    slot: &mut Option<egui::TextureHandle>,
     id: &'static str,
     bytes: &'static [u8],
     label: &str,
     large: bool,
     show_text: bool,
 ) -> egui::Response {
-    let texture = toolbar_icon(ui, slot, id, bytes);
+    let texture = ui.ctx().load_texture_cached(
+        id,
+        egui::Id::unique(id),
+        egui::ColorImage::from_rgba_unmultiplied(ICON_SIZE, bytes),
+        egui::TextureOptions::default(),
+    );
     let icon: f32 = if large { 40.0 } else { 24.0 };
     let galley = if show_text {
         Some(egui::WidgetText::from(label.to_owned()).into_galley(
@@ -104,12 +81,7 @@ fn toolbar_button(
         egui::pos2(rect.center().x, rect.min.y + icon / 2.0),
         egui::vec2(icon, icon),
     );
-    ui.painter().image(
-        texture.id(),
-        icon_rect,
-        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
-        egui::Color32::WHITE,
-    );
+    egui::Image::new(&texture).paint_at(ui, icon_rect);
     if let Some(galley) = galley {
         ui.painter().galley(
             egui::pos2(
@@ -127,7 +99,6 @@ fn toolbar_button(
 pub fn toolbar(
     ui: &mut egui::Ui,
     options: ViewOptions,
-    icons: &mut Icons,
     rendered: &mut Vec<&'static str>,
     labels: [&'static str; 7],
 ) -> Option<ToolbarSlot> {
@@ -136,7 +107,6 @@ pub fn toolbar(
         if options.show_archive_toolbar {
             if toolbar_button(
                 ui,
-                &mut icons.add,
                 "icon-add",
                 ICON_ADD,
                 labels[0],
@@ -150,7 +120,6 @@ pub fn toolbar(
             rendered.push("add");
             if toolbar_button(
                 ui,
-                &mut icons.extract,
                 "icon-extract",
                 ICON_EXTRACT,
                 labels[1],
@@ -164,7 +133,6 @@ pub fn toolbar(
             rendered.push("extract");
             if toolbar_button(
                 ui,
-                &mut icons.test,
                 "icon-test",
                 ICON_TEST,
                 labels[2],
@@ -179,39 +147,14 @@ pub fn toolbar(
         }
         if options.show_standard_toolbar {
             let standard = [
-                (
-                    labels[3],
-                    &mut icons.copy,
-                    "icon-copy",
-                    ICON_COPY,
-                    ToolbarSlot::Copy,
-                ),
-                (
-                    labels[4],
-                    &mut icons.move_to,
-                    "icon-move",
-                    ICON_MOVE,
-                    ToolbarSlot::Move,
-                ),
-                (
-                    labels[5],
-                    &mut icons.delete,
-                    "icon-delete",
-                    ICON_DELETE,
-                    ToolbarSlot::Delete,
-                ),
-                (
-                    labels[6],
-                    &mut icons.info,
-                    "icon-info",
-                    ICON_INFO,
-                    ToolbarSlot::Info,
-                ),
+                (labels[3], "icon-copy", ICON_COPY, ToolbarSlot::Copy),
+                (labels[4], "icon-move", ICON_MOVE, ToolbarSlot::Move),
+                (labels[5], "icon-delete", ICON_DELETE, ToolbarSlot::Delete),
+                (labels[6], "icon-info", ICON_INFO, ToolbarSlot::Info),
             ];
-            for (label, slot, id, bytes, slot_kind) in standard {
+            for (label, id, bytes, slot_kind) in standard {
                 if toolbar_button(
                     ui,
-                    slot,
                     id,
                     bytes,
                     label,
@@ -1331,12 +1274,11 @@ pub fn menu_bar(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
 pub fn toolbar_panel(
     ui: &mut egui::Ui,
     options: ViewOptions,
-    icons: &mut Icons,
     rendered: &mut Vec<&'static str>,
     labels: [&'static str; 7],
 ) -> Option<ToolbarSlot> {
     let response =
-        egui::Panel::top("toolbar").show(ui, |ui| toolbar(ui, options, icons, rendered, labels));
+        egui::Panel::top("toolbar").show(ui, |ui| toolbar(ui, options, rendered, labels));
     crate::chrome::frame(ui, response.response.rect, false);
     crate::chrome::elevation(ui, response.response.rect);
     response.inner

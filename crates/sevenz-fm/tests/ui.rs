@@ -2141,6 +2141,72 @@ fn standard_toolbar_button_rect_gaps_are_numeric_parity_cfg_toolbar_spacing() {
 }
 
 #[test]
+fn toolbar_bitmaps_live_in_eguis_cached_texture_lifecycle() {
+    type TextureCache = egui::cache::FramePublisher<
+        egui::Id,
+        (egui::ImageData, egui::TextureOptions, egui::TextureHandle),
+    >;
+    let ids = [
+        "icon-add",
+        "icon-extract",
+        "icon-test",
+        "icon-copy",
+        "icon-move",
+        "icon-delete",
+        "icon-info",
+    ];
+    let mut harness = state_harness(app());
+    harness.run();
+    let resolutions: Vec<_> = harness.ctx.memory_mut(|memory| {
+        let cache = memory.caches.cache::<TextureCache>();
+        ids.iter()
+            .map(|id| {
+                cache
+                    .get(&egui::Id::unique(*id))
+                    .map(|(_, _, handle)| handle.resolution())
+            })
+            .collect()
+    });
+    assert_eq!(
+        resolutions,
+        vec![Some([24, 24]); 7],
+        "every upstream toolbar bitmap must be a cached egui texture"
+    );
+    let root = harness.root();
+    let labels: Vec<String> = root
+        .query_all_by_role(Role::Button)
+        .filter(|node| {
+            let rect = node.rect();
+            rect.min.y > 31.0 && rect.max.y < 100.0
+        })
+        .map(|node| {
+            node.accesskit_node()
+                .label()
+                .expect("toolbar button label")
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        ["Add", "Extract", "Test", "Copy", "Move", "Delete", "Info"]
+    );
+    let add = root.get_by_label("Add").rect();
+    let extract = root.get_by_label("Extract").rect();
+    let gap = extract.min.x - add.max.x;
+    assert!((6.0..=10.0).contains(&gap), "toolbar gap {gap}");
+    harness.state_mut().view_options.show_archive_toolbar = false;
+    harness.state_mut().view_options.show_standard_toolbar = false;
+    harness.run();
+    harness.run();
+    let still_cached = harness.ctx.memory_mut(|memory| {
+        let cache = memory.caches.cache::<TextureCache>();
+        ids.iter()
+            .any(|id| cache.get(&egui::Id::unique(*id)).is_some())
+    });
+    assert!(!still_cached, "unused toolbar textures must be evicted");
+}
+
+#[test]
 fn status_bar_shows_upstream_selected_total_and_size_date_cells_parity_s_n_selected_items() {
     let mut harness = state_harness(default_panel_app());
     harness.run();
@@ -10894,7 +10960,8 @@ fn toolbar_is_one_compact_row_with_icon_above_label_and_no_per_button_boxes_pari
     let shapes = &harness.output().shapes;
     let per_button_box = shapes.iter().any(|clipped| {
         if let egui::Shape::Rect(shape) = &clipped.shape {
-            shape.rect.width() > 0.0
+            shape.fill_texture_id() == egui::TextureId::default()
+                && shape.rect.width() > 0.0
                 && shape.rect.width() < rects[0].width() * 2.0
                 && shape.rect.min.y > 35.0
                 && shape.rect.max.y < 90.0
@@ -10933,15 +11000,17 @@ fn toolbar_is_one_compact_row_with_icon_above_label_and_no_per_button_boxes_pari
         ))
     };
     let icon = shapes.iter().find_map(|clipped| {
-        if let egui::Shape::Mesh(mesh) = &clipped.shape {
-            let rect = mesh_rect(mesh)?;
-            rects
-                .iter()
-                .any(|button| button.contains(rect.center()))
-                .then_some(rect)
-        } else {
-            None
-        }
+        let rect = match &clipped.shape {
+            egui::Shape::Mesh(mesh) => mesh_rect(mesh)?,
+            egui::Shape::Rect(shape) if shape.fill_texture_id() != egui::TextureId::default() => {
+                shape.rect
+            }
+            _ => return None,
+        };
+        rects
+            .iter()
+            .any(|button| button.contains(rect.center()))
+            .then_some(rect)
     });
     let icon = icon.expect("each toolbar button paints its 24x24 bitmap");
     assert!(
@@ -10968,7 +11037,8 @@ fn toolbar_button_feedback_appears_only_on_hover() {
     let button_fill = |harness: &Harness<'static, App>| {
         harness.output().shapes.iter().any(|clipped| {
             if let egui::Shape::Rect(shape) = &clipped.shape {
-                shape.rect.width() > 0.0
+                shape.fill_texture_id() == egui::TextureId::default()
+                    && shape.rect.width() > 0.0
                     && shape.rect.width() <= rect.width()
                     && rect.contains(shape.rect.center())
             } else {
