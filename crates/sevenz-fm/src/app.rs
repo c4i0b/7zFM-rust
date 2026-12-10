@@ -97,7 +97,7 @@ pub(crate) fn copy_info_text(locale: Locale, info: &CopyInfo) -> String {
 }
 
 pub struct App {
-    pub(crate) archive: Option<String>,
+    pub archive: Option<String>,
     pub entries: Vec<Entry>,
     pub error: Option<String>,
     pub selected: BTreeSet<String>,
@@ -164,6 +164,7 @@ pub struct App {
     pub(crate) locale: Locale,
     pub(crate) cjk_font_ready: bool,
     pub(crate) last_render_locale: Locale,
+    pub(crate) last_title: Option<String>,
 }
 
 pub(crate) fn start_folder() -> String {
@@ -243,6 +244,7 @@ impl App {
             theme_mode: theme::ThemeMode::default(),
             theme_rendered: None,
             last_render_locale: Locale::En,
+            last_title: None,
         }
     }
 
@@ -288,6 +290,19 @@ impl App {
 
     pub fn set_backend_decision(&mut self, decision: BackendDecision) {
         self.native_wayland_notice = decision.native_wayland_notice;
+    }
+
+    pub(crate) fn refresh_title(&mut self, ctx: &egui::Context) {
+        let path = self
+            .archive
+            .as_deref()
+            .filter(|path| !path.is_empty())
+            .unwrap_or_else(|| self.panels[self.focused_panel].path.as_str());
+        let title = if path.is_empty() { APP_NAME } else { path }.to_owned();
+        if self.last_title.as_deref() != Some(title.as_str()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.last_title = Some(title);
+        }
     }
 
     pub fn dispatch(&mut self, command: Command) {
@@ -1314,6 +1329,7 @@ impl App {
                 self.dispatch(Command::RequestExtract { paths });
             }
         });
+        self.refresh_title(ui.ctx());
     }
 }
 

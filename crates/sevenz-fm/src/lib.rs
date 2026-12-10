@@ -27,6 +27,7 @@ pub use ui_kit::{
     ToolbarSlot,
 };
 
+pub const APP_NAME: &str = "7zFM-rust";
 pub const APP_ICON: &[u8] = include_bytes!("assets/fm48.rgba");
 pub const CJK_FONT: &[u8] = include_bytes!("assets/droid-sans-fallback-cjk-subset.ttf");
 pub const HELP_URL: &str = "https://github.com/c4i0b/7zFM-rust#readme";

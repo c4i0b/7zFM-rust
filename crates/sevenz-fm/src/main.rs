@@ -37,7 +37,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "7zFM-rust",
+        sevenz_fm::APP_NAME,
         options,
         Box::new(move |_cc| Ok(Box::new(sevenz_fm::App::new(archive)))),
     )

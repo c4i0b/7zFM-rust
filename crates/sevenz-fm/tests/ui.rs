@@ -10711,3 +10711,104 @@ fn legacy_archive_view_renders_slt_values_in_nine_columns() {
         .next()
         .expect("the Modified cell must render minute precision");
 }
+
+fn viewport_title(harness: &Harness<'static, App>) -> Option<String> {
+    let viewport = harness
+        .output()
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)?;
+    viewport
+        .commands
+        .iter()
+        .rev()
+        .find_map(|command| match command {
+            egui::ViewportCommand::Title(title) => Some(title.clone()),
+            _ => None,
+        })
+}
+
+fn title_seen_in_steps(harness: &mut Harness<'static, App>, steps: usize) -> String {
+    let mut seen = None;
+    for _ in 0..steps {
+        harness.step();
+        if let Some(title) = viewport_title(harness) {
+            seen = Some(title);
+        }
+    }
+    seen.unwrap_or_else(|| panic!("no viewport title command was emitted"))
+}
+
+#[test]
+fn window_title_follows_the_focused_panel_path_after_navigation() {
+    let mut harness = state_harness(panel_app());
+    harness.state_mut().dispatch(Command::NavigatePanel {
+        panel: 0,
+        path: fake_path(&["root", "sub"]),
+    });
+    assert_eq!(
+        title_seen_in_steps(&mut harness, 1),
+        fake_path(&["root", "sub"]),
+        "navigation must retitle the window to the focused panel path"
+    );
+}
+
+#[test]
+fn window_title_follows_focus_when_tab_switches_panels() {
+    let mut harness = state_harness(panel_app());
+    harness
+        .state_mut()
+        .dispatch(Command::FocusPanel { panel: 1 });
+    assert_eq!(title_seen_in_steps(&mut harness, 1), fake_path(&["other"]));
+    harness.key_down(egui::Key::Tab);
+    assert_eq!(
+        title_seen_in_steps(&mut harness, 1),
+        fake_path(&["root"]),
+        "Tab focus must retitle the window to the newly focused panel path"
+    );
+    harness.key_up(egui::Key::Tab);
+}
+
+#[test]
+fn window_title_stays_on_the_focused_panel_when_f9_toggles_panels() {
+    let mut harness = state_harness(panel_app());
+    harness
+        .state_mut()
+        .dispatch(Command::FocusPanel { panel: 1 });
+    assert_eq!(title_seen_in_steps(&mut harness, 1), fake_path(&["other"]));
+    harness.key_down(egui::Key::F9);
+    harness.step();
+    assert!(
+        viewport_title(&harness).is_none(),
+        "F9 changes the panel count, not the focused panel path"
+    );
+    harness.key_up(egui::Key::F9);
+    assert_eq!(harness.state().panel_count, 1);
+}
+
+#[test]
+fn window_title_tracks_the_open_archive_and_returns_to_the_panel_on_close() {
+    let mut app = panel_app();
+    app.lister = Arc::new(|_, _| Ok(Vec::new()));
+    let mut harness = state_harness(app);
+    harness.state_mut().dispatch(Command::OpenArchive {
+        path: "arc.7z".to_owned(),
+    });
+    assert_eq!(title_seen_in_steps(&mut harness, 1), "arc.7z");
+    harness.state_mut().archive = None;
+    assert_eq!(
+        title_seen_in_steps(&mut harness, 1),
+        fake_path(&["root"]),
+        "closing the archive must restore the focused panel path"
+    );
+}
+
+#[test]
+fn window_title_falls_back_to_the_app_name_without_a_path() {
+    let mut harness = state_harness(panel_app());
+    harness.state_mut().panels[0].path.clear();
+    assert_eq!(
+        title_seen_in_steps(&mut harness, 1),
+        "7zFM-rust",
+        "no archive and no focused panel path must use the app name"
+    );
+}
