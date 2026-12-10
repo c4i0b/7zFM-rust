@@ -100,7 +100,7 @@ Workflow rules and worktree/gate conventions live in docs/development.md, Develo
 | T69 | Consolidate duplicated helpers and correct the stack doc | done | P1 | [T69](tasks/T69.md) |
 | T70 | Adopt existing egui APIs where we hand-rolled equivalents | open | P1 | [T70](tasks/T70.md) |
 | T71 | Keep file-list columns filling the row after a resize | done | P0 | [T71](tasks/T71.md) |
-| T72 | Put the folder icon inside the address field and align the band | open | P0 | [T72](tasks/T72.md) |
+| T72 | Put the folder icon inside the address field and align the band | done | P0 | [T72](tasks/T72.md) |
 | T40 | Verify the two-asset release remotely (P1, after T39) | done | P1 | [T40](tasks/T40.md) |
 | G1 | Golden capture harness (throwaway) | done | — | [G1](tasks/G1.md) |
 | G2 | Region comparison and divergence report | done | — | [G2](tasks/G2.md) |
