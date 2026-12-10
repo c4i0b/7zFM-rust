@@ -853,6 +853,18 @@ Scope:
 
 DoD: one file per task with an index, no task lost, docs trimmed, size/index check red→green with a deliberately oversized doc, `just check` green, ONE commit, docs/README.md index current, pushed.
 
+### T61: Full UI componentization audit (finish what T44 left inline)
+
+Status: open. Priority P1. Order: after T59 (structural visuals landed) and before any further UI parity fix — new/modified UI should be born inside a component, not re-inlined.
+
+T44 extracted the repeated patterns into `ui_kit.rs`, but explicitly left some surfaces inline with reasons, and T53-T60 added/changed UI (single-line address row with dropdown, compact toolbar, full-row selection/grid, sectioned sidebar+breadcrumb, status cells, theme widgets, bottom area). Audit EVERY UI render surface against the original 7zFM and componentize what remains inline, adapting each component to upstream parity at the same time:
+- Inventory every `ui.*`/`egui::Window`/button/field/menu/`Painter` site in `lib.rs`, `panel.rs`, `chrome.rs` and `theme.rs`; classify each as a shared component (name it) or a one-off (justify).
+- Expected candidates: address row + dropdown (T53), toolbar + tooltip/labels (T54), panel header, tree/sidebar rows + section headers + icons (T59), file-list row + header + selection band (T48/T59), status cells (T49/G4), menu bar + open popup frames and accelerators (T52/T59), dialog field/choice rows and prompt windows (T44/G6), breadcrumb (T59), error/notice surfaces.
+- For each inline site, move the layout into a fn-based widget in `ui_kit.rs` (or a small dedicated module if it holds state), keep behavior/captions/`parity_<row_id>` tags intact, and align its geometry/labels with upstream 7zFM where a divergence remains (cite upstream file:line in the commit body).
+- Guardrail: add a cheap structural check or doc table listing each surface -> owning component so a future feature cannot render a duplicate inline; no new trait layers/framework/deps.
+
+DoD: every reviewed surface has a component owner or a written one-off justification; UI tests unchanged (except legitimate label/geometry pins), `just check` green, one commit, docs/features.md + tasks.md + roadmap.md updated, pushed. No behavior changes beyond upstream alignment.
+
 ### T40: Verify the two-asset release remotely (P1, after T39)
 
 Status: done (all five release jobs green in run 48356226445; both assets published and verified; see landing note). Blocks: none. Bookkeeping task: diagnose and fix the CI setup failure, then verify the release remotely; no new user-visible feature.
