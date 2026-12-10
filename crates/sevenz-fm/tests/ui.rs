@@ -3381,6 +3381,62 @@ fn sorting_by_column_header_dispatches_and_keeps_the_parent_first_parity_m_view_
 }
 
 #[test]
+fn filesystem_headers_dispatch_a_sort_command_for_every_visible_column_parity_sort_all_columns() {
+    let mut harness = state_harness(default_panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    for (label, key) in [
+        ("Name", SortKey::Name),
+        ("Size", SortKey::Size),
+        ("Modified", SortKey::Modified),
+        ("Created", SortKey::Created),
+        ("Comment", SortKey::Comment),
+        ("Folders", SortKey::Folders),
+        ("Files", SortKey::Files),
+    ] {
+        harness.root().get_by_label(label).click();
+        harness.run();
+        assert_eq!(
+            harness.state().last_command(),
+            Some(&Command::SortPanel { panel: 0, key })
+        );
+    }
+}
+
+#[test]
+fn archive_headers_dispatch_a_sort_command_for_every_visible_column_parity_sort_all_columns() {
+    let mut app = archive_panel_app();
+    app.panel_count = 1;
+    let mut harness = state_harness(app);
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    harness.state_mut().dispatch(Command::OpenPanelEntry {
+        panel: 0,
+        name: "arc.7z".to_owned(),
+    });
+    wait_for(&mut harness, |app| !app.panels[0].archives.is_empty());
+    harness.run();
+    for (label, key) in [
+        ("Name", SortKey::Name),
+        ("Size", SortKey::Size),
+        ("Packed Size", SortKey::PackedSize),
+        ("Modified", SortKey::Modified),
+        ("Attributes", SortKey::Attributes),
+        ("CRC", SortKey::Crc),
+        ("Encrypted", SortKey::Encrypted),
+        ("Method", SortKey::Method),
+        ("Block", SortKey::Block),
+    ] {
+        harness.root().get_by_label(label).click();
+        harness.run();
+        assert_eq!(
+            harness.state().last_command(),
+            Some(&Command::SortPanel { panel: 0, key })
+        );
+    }
+}
+
+#[test]
 fn clicking_a_panel_row_makes_it_the_status_bar_selection_target() {
     let mut harness = state_harness(panel_app());
     harness.run();

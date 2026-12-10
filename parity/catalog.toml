@@ -12128,6 +12128,99 @@ decision = "docs/gaps.md#t32-navigation-review: drive letters, Computer and Netw
 fixture = ""
 ignored = false
 
+
+[[rows]]
+id = "SORT-ALL-COLUMNS"
+kind = "behavior"
+area = "file-manager"
+caption = "every visible column header sorts by its own property"
+parent = ""
+command_id = ""
+accelerator = ""
+priority = "P1"
+applicable = true
+status = "wired"
+history = ["catalogued", "wired"]
+source = "CPP/7zip/UI/FileManager/PanelListNotify.cpp:611"
+condition = ""
+extraction = "cpp"
+evidence = ["PanelListNotify.cpp:611-613 forwards LVN_COLUMNCLICK with the clicked subitem to OnColumnClick", "PanelSort.cpp:281-288 maps the visible column ID into SortItemsWithPropID", "PanelSort.cpp:168-176,256-275 compares BSTR case-insensitively and starts Size/PackedSize/CTime/ATime/MTime descending", "FSFolder.cpp:694-795 and Agent.cpp:567-699 compare folder properties", "core: every_visible_column_has_its_own_sort_key_parity_sort_all_columns, apply_sort_starts_created_and_packed_size_descending_parity_sort_all_columns, compare_no_case_ignores_ascii_case_parity_sort_all_columns", "kittest: filesystem_headers_dispatch_a_sort_command_for_every_visible_column_parity_sort_all_columns, archive_headers_dispatch_a_sort_command_for_every_visible_column_parity_sort_all_columns"]
+test = "filesystem_headers_dispatch_a_sort_command_for_every_visible_column_parity_sort_all_columns"
+command = "SortPanel"
+note = "all thirteen filesystem and archive columns dispatch their own SortKey; numeric keys compare numerically and text keys case-insensitively"
+decision = ""
+fixture = ""
+ignored = false
+
+[[rows]]
+id = "SORT-NATURAL-NAME"
+kind = "behavior"
+area = "file-manager"
+caption = "natural case-insensitive name and extension ordering"
+parent = ""
+command_id = ""
+accelerator = ""
+priority = "P1"
+applicable = true
+status = "wired"
+history = ["catalogued", "wired"]
+source = "CPP/7zip/UI/FileManager/PanelSort.cpp:14"
+condition = ""
+extraction = "cpp"
+evidence = ["PanelSort.cpp:14-51 compares names with uppercase letters and numeric runs after skipping leading zeros", "PanelSort.cpp:77-81 takes the extension from the last dot, including the dot", "core: natural_compare_handles_numeric_runs_and_leading_zeros_parity_sort_natural_name, extension_starts_at_the_last_dot_parity_sort_natural_name, sorted_entries_compare_numeric_runs_without_lexicographic_order_parity_sort_natural_name"]
+test = ""
+command = "SortPanel"
+note = "file2 sorts before file10 and leading zeros tie; the flat-view prefix tie-break is unavailable in FsEntry (docs/gaps.md)"
+decision = ""
+fixture = ""
+ignored = false
+
+[[rows]]
+id = "SORT-TIE-CHAIN"
+kind = "behavior"
+area = "file-manager"
+caption = "property then name then prefix then load order, negated for descending"
+parent = ""
+command_id = ""
+accelerator = ""
+priority = "P1"
+applicable = true
+status = "wired"
+history = ["catalogued", "wired"]
+source = "CPP/7zip/UI/FileManager/PanelSort.cpp:180"
+condition = ""
+extraction = "cpp"
+evidence = ["PanelSort.cpp:180-221 applies parent and folder grouping before the three-iteration comparator and negates the whole remainder for descending", "PanelSort.cpp:216-219 falls back to the original load index", "core: sorted_entries_use_the_load_index_for_full_ties_even_descending_parity_sort_tie_chain, sorted_entries_keep_folders_first_for_every_key_in_both_directions_parity_sort_tie_chain"]
+test = ""
+command = "SortPanel"
+note = "parent and dirs-first stay outside the reversed comparator; kpidPrefix is not represented in FsEntry (docs/gaps.md)"
+decision = ""
+fixture = ""
+ignored = false
+
+[[rows]]
+id = "SORT-UNSORTED-GROUPING"
+kind = "behavior"
+area = "file-manager"
+caption = "no-property sort keeps load order with folder grouping and reverses"
+parent = ""
+command_id = ""
+accelerator = ""
+priority = "P1"
+applicable = true
+status = "wired"
+history = ["catalogued", "wired"]
+source = "CPP/7zip/UI/FileManager/PanelSort.cpp:101"
+condition = ""
+extraction = "cpp"
+evidence = ["PanelSort.cpp:101-102 returns the load-index comparison for kpidNoProperty", "PanelSort.cpp:180-220 keeps parent and folder grouping around that comparison and negates it for descending", "core: sorted_entries_group_load_order_for_the_unsorted_sort_key_parity_sort_unsorted_grouping"]
+test = ""
+command = "SortPanel"
+note = "Unsorted is no longer a raw clone; grouping and second-click reversal now follow the upstream comparator"
+decision = ""
+fixture = ""
+ignored = false
+
 [[extensions]]
 id = "EXT-TREE"
 title = "Folder tree pane"

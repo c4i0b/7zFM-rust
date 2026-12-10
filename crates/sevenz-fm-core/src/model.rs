@@ -30,6 +30,16 @@ pub enum SortKey {
     Type,
     Size,
     Modified,
+    Created,
+    PackedSize,
+    Folders,
+    Files,
+    Comment,
+    Attributes,
+    Crc,
+    Encrypted,
+    Method,
+    Block,
     Unsorted,
 }
 
@@ -40,6 +50,16 @@ impl SortKey {
             SortKey::Type => Str::MenuViewArangeByType,
             SortKey::Size => Str::ColumnSize,
             SortKey::Modified => Str::ColumnModified,
+            SortKey::Created => Str::ColumnCreated,
+            SortKey::PackedSize => Str::RowPackedSize,
+            SortKey::Folders => Str::ColumnFolders,
+            SortKey::Files => Str::ColumnFiles,
+            SortKey::Comment => Str::ColumnComment,
+            SortKey::Attributes => Str::RowAttributes,
+            SortKey::Crc => Str::MenuCrc,
+            SortKey::Encrypted => Str::ColumnEncrypted,
+            SortKey::Method => Str::ColumnMethod,
+            SortKey::Block => Str::ColumnBlock,
             SortKey::Unsorted => Str::MenuViewArangeNoSort,
         }
     }
@@ -113,12 +133,21 @@ impl Column {
     }
 
     pub fn sort_key(self) -> Option<SortKey> {
-        match self {
-            Column::Name => Some(SortKey::Name),
-            Column::Size => Some(SortKey::Size),
-            Column::Modified => Some(SortKey::Modified),
-            _ => None,
-        }
+        Some(match self {
+            Column::Name => SortKey::Name,
+            Column::Size => SortKey::Size,
+            Column::Modified => SortKey::Modified,
+            Column::Created => SortKey::Created,
+            Column::Comment => SortKey::Comment,
+            Column::Folders => SortKey::Folders,
+            Column::Files => SortKey::Files,
+            Column::PackedSize => SortKey::PackedSize,
+            Column::Attributes => SortKey::Attributes,
+            Column::Crc => SortKey::Crc,
+            Column::Encrypted => SortKey::Encrypted,
+            Column::Method => SortKey::Method,
+            Column::Block => SortKey::Block,
+        })
     }
 }
 
@@ -297,53 +326,9 @@ pub fn visible_entries(entries: &[FsEntry], show_hidden: bool) -> Vec<FsEntry> {
         .collect()
 }
 
-pub fn sorted_entries(entries: &[FsEntry], sort: SortState) -> Vec<FsEntry> {
-    let mut sorted = entries.to_vec();
-    if sort.key == SortKey::Unsorted {
-        return sorted;
-    }
-    sorted.sort_by(|a, b| {
-        let dirs_first = b.is_dir.cmp(&a.is_dir);
-        let mut rest = match sort.key {
-            SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-            SortKey::Type => a
-                .name
-                .rsplit_once('.')
-                .map(|(_, extension)| extension.to_lowercase())
-                .unwrap_or_default()
-                .cmp(
-                    &b.name
-                        .rsplit_once('.')
-                        .map(|(_, extension)| extension.to_lowercase())
-                        .unwrap_or_default(),
-                )
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-            SortKey::Size => a
-                .size
-                .cmp(&b.size)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-            SortKey::Modified => a
-                .modified
-                .cmp(&b.modified)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-            SortKey::Unsorted => std::cmp::Ordering::Equal,
-        };
-        if !sort.ascending {
-            rest = rest.reverse();
-        }
-        dirs_first.then(rest)
-    });
-    sorted
-}
+mod sort;
 
-pub fn apply_sort(sort: &mut SortState, key: SortKey) {
-    if key == sort.key {
-        sort.ascending = !sort.ascending;
-    } else {
-        sort.key = key;
-        sort.ascending = !matches!(key, SortKey::Size | SortKey::Modified);
-    }
-}
+pub use sort::{apply_sort, sorted_entries};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Selection {
@@ -991,11 +976,12 @@ mod tests {
     }
 
     #[test]
-    fn sorted_entries_keep_input_order_for_the_unsorted_sort_key() {
+    fn sorted_entries_group_load_order_for_the_unsorted_sort_key_parity_sort_unsorted_grouping() {
         let entries = [
             entry("zeta.txt", false, Some(3), Some(1)),
             entry("dir", true, None, None),
             entry("alpha.txt", false, Some(1), Some(9)),
+            entry("second", true, None, None),
         ];
         let sorted = sorted_entries(
             &entries,
@@ -1004,7 +990,15 @@ mod tests {
                 ascending: true,
             },
         );
-        assert_eq!(names(&sorted), ["zeta.txt", "dir", "alpha.txt"]);
+        assert_eq!(names(&sorted), ["dir", "second", "zeta.txt", "alpha.txt"]);
+        let sorted = sorted_entries(
+            &entries,
+            SortState {
+                key: SortKey::Unsorted,
+                ascending: false,
+            },
+        );
+        assert_eq!(names(&sorted), ["second", "dir", "alpha.txt", "zeta.txt"]);
     }
 
     #[test]
