@@ -10775,9 +10775,8 @@ fn navigation_controls_have_no_boxes_and_the_address_band_keeps_its_edges() {
             egui::Shape::Rect(shape)
                 if shape.stroke.width == 0.0
                     && shape.rect.width() > 500.0
-                    && shape.rect.height() > 10.0
-                    && shape.rect.height() < 40.0
-                    && shape.rect.min.y > 70.0
+                    && (18.0..=24.0).contains(&shape.rect.height())
+                    && shape.rect.min.y > 60.0
                     && shape.rect.min.y < 160.0 =>
             {
                 Some(shape)
@@ -11929,4 +11928,127 @@ fn auto_fit_and_reorder_keep_columns_filling_the_row() {
     let modified = harness.root().get_by_label("Modified").rect();
     drag_between(&mut harness, size.center(), modified.center());
     assert_columns_fill_row(&harness, "after reorder");
+}
+
+#[test]
+fn address_band_header_and_rows_stack_with_upstream_tight_gaps() {
+    let harness = panel_harness_at([900.0, 600.0]);
+    let root = harness.root();
+    let toolbar = harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(shape)
+                if shape.stroke.width > 0.0
+                    && shape.rect.width() > 500.0
+                    && shape.rect.min.y > 40.0
+                    && shape.rect.max.y < 100.0 =>
+            {
+                Some(shape.rect)
+            }
+            _ => None,
+        })
+        .next()
+        .expect("the toolbar band must keep its thin frame");
+    let field = root.get_by_role_and_label(Role::Group, "path field").rect();
+    let header = root.get_by_label("Name").rect();
+    let rows: Vec<egui::Rect> = ["sub", "zdir", "alpha.txt", "beta.txt", "middle.txt"]
+        .iter()
+        .map(|name| root.get_by_label(name).rect())
+        .collect();
+    assert!(
+        (field.height() - 22.0).abs() <= 1.0,
+        "normalize against the 22px address band: {field:?}"
+    );
+    let top_gap = field.min.y - toolbar.max.y;
+    let band_gap = header.min.y - field.max.y;
+    let header_gap = rows[0].min.y - header.max.y;
+    assert!(
+        top_gap <= 4.0 && band_gap <= 3.0,
+        "upstream's rebar and list meet at kHeaderSize (Panel.cpp:604-637); no empty band: toolbar {toolbar:?} field {field:?} header {header:?} gaps {top_gap}/{band_gap}"
+    );
+    assert!(
+        header_gap.abs() <= 1.0,
+        "the native header leads the list rows with no padding: {header:?} {:?}",
+        rows[0]
+    );
+    for pitch in rows.windows(2).map(|pair| pair[1].min.y - pair[0].min.y) {
+        assert!(
+            (15.0..=17.0).contains(&pitch),
+            "the tight stack must keep the 16px row pitch: {pitch}"
+        );
+    }
+}
+
+#[test]
+fn parent_arrow_has_no_button_box_and_keeps_its_thin_divider() {
+    let harness = panel_harness_at([900.0, 600.0]);
+    let up = harness
+        .root()
+        .get_by_label(Str::AddressUp.text(Locale::En))
+        .rect();
+    let filled = harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Rect(shape)
+            if shape.fill != egui::Color32::TRANSPARENT
+                && (14.0..=30.0).contains(&shape.rect.width())
+                && (14.0..=30.0).contains(&shape.rect.height())
+                && shape.rect.intersects(up))
+    });
+    assert!(
+        !filled,
+        "the parent arrow must not keep an egui button box: {up:?}"
+    );
+    let divider = harness.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::LineSegment { points, .. }
+            if (points[0].x - points[1].x).abs() < 0.5
+                && points[0].x >= up.max.x - 2.0
+                && points[0].x <= up.max.x + 4.0
+                && points[0].y <= up.min.y + 1.0
+                && points[1].y >= up.max.y - 1.0)
+    });
+    assert!(
+        divider,
+        "the parent arrow keeps a thin vertical divider: {up:?}"
+    );
+}
+
+#[test]
+fn header_and_rows_share_one_column_grid() {
+    let harness = panel_harness_at([1280.0, 800.0]);
+    let root = harness.root();
+    let name = root.get_by_label("Name").rect();
+    let size = root.get_by_label("Size").rect();
+    let row = root.get_by_label("alpha.txt").rect();
+    let value = root.get_by_label("100").rect();
+    assert!(
+        (name.min.x - row.min.x).abs() <= 0.5 && (name.max.x - row.max.x).abs() <= 0.5,
+        "the Name header and its cells must share one grid: {name:?} {row:?}"
+    );
+    assert!(
+        (name.max.x - size.min.x).abs() <= 0.5 && (row.max.x - value.min.x).abs() <= 0.5,
+        "column boundaries must be identical in header and rows: {name:?} {size:?} {row:?} {value:?}"
+    );
+    let caption = |text: &str| {
+        harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shape) if shape.galley.job.text == text => Some(shape),
+                _ => None,
+            })
+            .next()
+            .unwrap_or_else(|| panic!("missing {text} text"))
+    };
+    assert!(
+        (caption("Name").pos.x - name.min.x - 2.0).abs() <= 0.5,
+        "the header label starts at the column's left edge: {:?}",
+        caption("Name")
+    );
+    assert!(
+        (caption("alpha.txt").pos.x - row.min.x - 20.0).abs() <= 0.5,
+        "row text starts after the 16px icon and a small gap: {:?}",
+        caption("alpha.txt")
+    );
 }

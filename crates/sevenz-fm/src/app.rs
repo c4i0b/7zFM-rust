@@ -1250,94 +1250,96 @@ impl App {
             status_cells.push(Str::WaylandDropNotice.text(locale).to_owned());
         }
         ui_kit::status_panel(ui, &status_cells);
-        egui::CentralPanel::default().show(ui, |ui| {
-            let mut archive_toggle = None;
-            let (_, dropped) = ui.dnd_drop_zone::<String, ()>(egui::Frame::default(), |ui| {
-                if self.archive.is_some() {
-                    archive_toggle = self.render_archive_list(ui, locale);
-                } else {
-                    let mut commands = Vec::new();
-                    let tools = panel::ToolAvailability {
-                        viewer: !self.options.editor.viewer.trim().is_empty(),
-                        editor: !self.options.editor.editor.trim().is_empty(),
-                    };
-                    if self.panel_count == 2 {
-                        let focused = self.focused_panel;
-                        let (left, right) = self.panels.split_at_mut(1);
-                        ui.columns(2, |columns| {
-                            panel::show(
-                                &mut columns[0],
-                                &mut left[0],
-                                0,
-                                focused == 0,
-                                &mut commands,
-                                panel::PanelView {
-                                    locale,
-                                    options: &self.view_options,
-                                    tools,
-                                    bookmarks: &self.bookmarks,
-                                    favorites: &self.favorites,
-                                    history: &self.folder_history,
-                                    roots: &self.root_locations,
-                                },
-                            );
-                            panel::show(
-                                &mut columns[1],
-                                &mut right[0],
-                                1,
-                                focused == 1,
-                                &mut commands,
-                                panel::PanelView {
-                                    locale,
-                                    options: &self.view_options,
-                                    tools,
-                                    bookmarks: &self.bookmarks,
-                                    favorites: &self.favorites,
-                                    history: &self.folder_history,
-                                    roots: &self.root_locations,
-                                },
-                            );
-                        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                let mut archive_toggle = None;
+                let (_, dropped) = ui.dnd_drop_zone::<String, ()>(egui::Frame::default(), |ui| {
+                    if self.archive.is_some() {
+                        archive_toggle = self.render_archive_list(ui, locale);
                     } else {
-                        let index = self.focused_panel;
-                        let panel = &mut self.panels[index];
-                        ui.columns(1, |columns| {
-                            panel::show(
-                                &mut columns[0],
-                                panel,
-                                index,
-                                true,
-                                &mut commands,
-                                panel::PanelView {
-                                    locale,
-                                    options: &self.view_options,
-                                    tools,
-                                    bookmarks: &self.bookmarks,
-                                    favorites: &self.favorites,
-                                    history: &self.folder_history,
-                                    roots: &self.root_locations,
-                                },
-                            );
-                        });
+                        let mut commands = Vec::new();
+                        let tools = panel::ToolAvailability {
+                            viewer: !self.options.editor.viewer.trim().is_empty(),
+                            editor: !self.options.editor.editor.trim().is_empty(),
+                        };
+                        if self.panel_count == 2 {
+                            let focused = self.focused_panel;
+                            let (left, right) = self.panels.split_at_mut(1);
+                            ui.columns(2, |columns| {
+                                panel::show(
+                                    &mut columns[0],
+                                    &mut left[0],
+                                    0,
+                                    focused == 0,
+                                    &mut commands,
+                                    panel::PanelView {
+                                        locale,
+                                        options: &self.view_options,
+                                        tools,
+                                        bookmarks: &self.bookmarks,
+                                        favorites: &self.favorites,
+                                        history: &self.folder_history,
+                                        roots: &self.root_locations,
+                                    },
+                                );
+                                panel::show(
+                                    &mut columns[1],
+                                    &mut right[0],
+                                    1,
+                                    focused == 1,
+                                    &mut commands,
+                                    panel::PanelView {
+                                        locale,
+                                        options: &self.view_options,
+                                        tools,
+                                        bookmarks: &self.bookmarks,
+                                        favorites: &self.favorites,
+                                        history: &self.folder_history,
+                                        roots: &self.root_locations,
+                                    },
+                                );
+                            });
+                        } else {
+                            let index = self.focused_panel;
+                            let panel = &mut self.panels[index];
+                            ui.columns(1, |columns| {
+                                panel::show(
+                                    &mut columns[0],
+                                    panel,
+                                    index,
+                                    true,
+                                    &mut commands,
+                                    panel::PanelView {
+                                        locale,
+                                        options: &self.view_options,
+                                        tools,
+                                        bookmarks: &self.bookmarks,
+                                        favorites: &self.favorites,
+                                        history: &self.folder_history,
+                                        roots: &self.root_locations,
+                                    },
+                                );
+                            });
+                        }
+                        for command in commands {
+                            self.dispatch(command);
+                        }
                     }
-                    for command in commands {
-                        self.dispatch(command);
-                    }
+                });
+                if let Some(path) = archive_toggle {
+                    self.dispatch(Command::ToggleSelection { path });
+                }
+                if let Some(dropped) = dropped {
+                    let dropped = dropped.as_str();
+                    let paths: Vec<String> = if self.selected.contains(dropped) {
+                        self.selected.iter().cloned().collect()
+                    } else {
+                        vec![dropped.to_owned()]
+                    };
+                    self.dispatch(Command::RequestExtract { paths });
                 }
             });
-            if let Some(path) = archive_toggle {
-                self.dispatch(Command::ToggleSelection { path });
-            }
-            if let Some(dropped) = dropped {
-                let dropped = dropped.as_str();
-                let paths: Vec<String> = if self.selected.contains(dropped) {
-                    self.selected.iter().cloned().collect()
-                } else {
-                    vec![dropped.to_owned()]
-                };
-                self.dispatch(Command::RequestExtract { paths });
-            }
-        });
         self.refresh_title(ui.ctx());
     }
 }

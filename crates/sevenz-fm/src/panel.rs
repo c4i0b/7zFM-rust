@@ -273,6 +273,7 @@ pub fn show(
     ui.scope_builder(
         egui::UiBuilder::new().scope_id(egui::Id::unique(format!("panel-{index}"))),
         |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             egui::Frame::default().show(ui, |ui| {
                 ui.set_min_height(ui.available_height());
                 let address_id = ui.scope_id().with(egui::IdSalt::new(index));

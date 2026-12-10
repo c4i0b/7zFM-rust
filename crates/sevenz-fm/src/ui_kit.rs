@@ -819,7 +819,7 @@ pub fn path_combo_surface(ui: &mut egui::Ui) {
         .widget_info(|| egui::WidgetInfo::new(egui::Role::List));
 }
 
-pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
+pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> (Option<String>, f32) {
     const FIELD_HEIGHT: f32 = 22.0;
     const FIELD_ICON: f32 = 16.0;
     const FIELD_GAP: f32 = 2.0;
@@ -845,7 +845,11 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.spacing_mut().interact_size.y = FIELD_HEIGHT;
         ui.spacing_mut().button_padding.y = 1.0;
-        let up = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
+        let up = ui.add(
+            egui::Button::new("")
+                .frame(false)
+                .min_size(egui::vec2(18.0, 18.0)),
+        );
         up.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, up_label.to_owned()));
         crate::chrome::parent_arrow(ui, up.rect.center(), ui.visuals().text_color());
         if up.clicked()
@@ -895,17 +899,21 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
                 navigate = Some(input.clone());
             }
             field = Some(edit);
-            let button = ui.add(egui::Button::new("").min_size(egui::vec2(FIELD_ARROW, 18.0)));
+            let button = ui.add(
+                egui::Button::new("")
+                    .frame(false)
+                    .min_size(egui::vec2(FIELD_ARROW, 18.0)),
+            );
             button.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::Button, true, dropdown_label.to_owned())
             });
             crate::chrome::combo_arrow(ui, button.rect.center(), color);
             dropdown = Some(button);
         });
-        (up, dropdown, field)
+        (up, dropdown, field, field_rect.max.y)
     });
     let row_rect = row.response.rect;
-    let (up, dropdown, field) = row.inner;
+    let (up, dropdown, field, band_bottom) = row.inner;
     if let (Some(button), Some(_edit)) = (dropdown, field) {
         egui::Popup::menu(&button)
             .id(popup_id)
@@ -944,7 +952,7 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> Option<String> {
                 }
             });
     }
-    navigate
+    (navigate, band_bottom)
 }
 
 pub fn panel_header(
@@ -953,12 +961,22 @@ pub fn panel_header(
     pending: Option<&str>,
     locale: Locale,
 ) -> Option<String> {
-    ui.add_space(4.0);
-    let navigate = address_row(ui, row);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let (navigate, band_bottom) = address_row(ui, row);
     if let Some(pending) = pending {
         ui.label(Str::Listing.fmt(locale, &[("{path}", pending)]));
     }
-    ui.separator();
+    let y = if pending.is_some() {
+        ui.cursor().min.y
+    } else {
+        band_bottom
+    };
+    let edge = egui::Rect::from_min_max(
+        egui::pos2(ui.max_rect().min.x, y),
+        egui::pos2(ui.max_rect().max.x, y + 1.0),
+    );
+    ui.allocate_rect(edge, egui::Sense::hover());
+    crate::chrome::row_separator(ui, edge);
     navigate
 }
 
