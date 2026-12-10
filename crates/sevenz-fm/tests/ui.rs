@@ -7013,6 +7013,10 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_set
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     assert!(!harness.state().view_options.show_dots);
     assert!(
+        !harness.state().view_options.show_grid,
+        "grid lines are off by default like upstream's ShowGrid=false"
+    );
+    assert!(
         harness.root().query_by_label("..").is_none(),
         "the parent row is hidden by default"
     );
@@ -7046,9 +7050,10 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_set
         harness.state().last_command(),
         Some(&Command::SetViewOption {
             option: ViewOption::ShowGrid,
-            enabled: false
+            enabled: true
         })
     );
+    assert!(harness.state().view_options.show_grid);
     harness
         .root()
         .get_by_label("Single-click to open an item")
@@ -7083,7 +7088,7 @@ fn options_settings_page_toggles_view_options_and_changes_the_panel_parity_d_set
     harness.state_mut().dispatch(Command::OpenOptions);
     harness.run();
     assert!(harness.state().view_options.show_dots);
-    assert!(!harness.state().view_options.show_grid);
+    assert!(harness.state().view_options.show_grid);
     assert!(harness.state().view_options.single_click);
     harness.root().get_by_label("Show \"..\" item").click();
     harness.run();
@@ -10773,7 +10778,9 @@ fn only_the_approved_themes_raise_window_and_popup_shadows() {
 
 #[test]
 fn selected_rows_paint_full_width_bands_with_contrast_text() {
-    let shapes = structural_shapes(&mut selected_panel_app(), [900.0, 600.0]);
+    let mut app = selected_panel_app();
+    app.view_options.show_grid = true;
+    let shapes = structural_shapes(&mut app, [900.0, 600.0]);
     let fill = rgb(0x00, 0x5A, 0x9E);
     let band = shapes.iter().any(|clipped| {
         matches!(
@@ -11104,6 +11111,130 @@ fn detail_rows_have_upstream_pitch_at_two_viewports() {
     }
 }
 
+fn row_bottom_separators(harness: &Harness<'static, App>, rows: &[egui::Rect]) -> usize {
+    rows.iter()
+        .filter(|row| {
+            harness.output().shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, egui::Shape::LineSegment { points, stroke }
+                    if stroke.width == 1.0
+                        && stroke.color != egui::Color32::TRANSPARENT
+                        && (points[0].y - row.max.y).abs() <= 0.5
+                        && (points[1].y - row.max.y).abs() <= 0.5
+                        && points[0].x <= row.min.x + 1.0
+                        && points[1].x >= row.max.x - 1.0)
+            })
+        })
+        .count()
+}
+
+fn detail_grid_decorations(harness: &Harness<'static, App>) -> (usize, usize) {
+    let rows: Vec<egui::Rect> = ["sub", "zdir", "alpha.txt", "beta.txt", "middle.txt"]
+        .iter()
+        .map(|name| harness.root().get_by_label(name).rect())
+        .collect();
+    let bands = rows
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| index % 2 == 1)
+        .filter(|(_, row)| {
+            harness.output().shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Rect(shape)
+                    if shape.fill != egui::Color32::TRANSPARENT
+                        && (shape.rect.min.y - row.min.y).abs() <= 1.0
+                        && (shape.rect.max.y - row.max.y).abs() <= 1.0
+                        && (shape.rect.height() - row.height()).abs() <= 1.0
+                        && shape.rect.width() >= row.width() - 1.0)
+            })
+        })
+        .count();
+    (bands, row_bottom_separators(harness, &rows))
+}
+
+#[test]
+fn detail_grid_decorations_follow_show_grid_from_the_upstream_default() {
+    let mut harness = panel_harness_at([1280.0, 800.0]);
+    assert!(
+        !harness.state().view_options.show_grid,
+        "upstream defaults ShowGrid=false (RegistryUtils.cpp:144)"
+    );
+    assert_eq!(
+        detail_grid_decorations(&harness),
+        (0, 0),
+        "the default list has neither alternating bands nor row separators"
+    );
+    let row_rects: Vec<egui::Rect> = ["sub", "zdir", "alpha.txt", "beta.txt", "middle.txt"]
+        .iter()
+        .map(|name| harness.root().get_by_label(name).rect())
+        .collect();
+    for pitch in row_rects
+        .windows(2)
+        .map(|pair| pair[1].min.y - pair[0].min.y)
+    {
+        assert!(
+            (pitch - 17.0).abs() < 0.01,
+            "upstream's pitch is 17px with a 16px icon: {pitch}"
+        );
+    }
+    for icon in harness
+        .root()
+        .query_all_by_role_and_label(Role::Image, "folder icon")
+    {
+        assert!(
+            (icon.rect().width() - 16.0).abs() <= 0.5,
+            "the icon stays 16px: {:?}",
+            icon.rect()
+        );
+    }
+    harness.state_mut().dispatch(Command::SetViewOption {
+        option: ViewOption::ShowGrid,
+        enabled: true,
+    });
+    harness.run();
+    assert!(harness.state().view_options.show_grid);
+    let (bands, separators) = detail_grid_decorations(&harness);
+    assert_eq!(bands, 2, "ShowGrid restores the alternating bands");
+    assert_eq!(separators, 5, "ShowGrid restores every row separator");
+    harness.state_mut().dispatch(Command::SetViewOption {
+        option: ViewOption::ShowGrid,
+        enabled: false,
+    });
+    harness.run();
+    assert_eq!(
+        detail_grid_decorations(&harness),
+        (0, 0),
+        "turning ShowGrid off removes both decorations again"
+    );
+}
+
+#[test]
+fn archive_rows_get_separators_only_when_show_grid_is_on() {
+    let mut harness = state_harness(app());
+    harness.run();
+    let rows: Vec<egui::Rect> = ["dir", "empty", "hello.txt", "line1_line2.txt"]
+        .iter()
+        .map(|name| harness.root().get_by_label(name).rect())
+        .collect();
+    assert_eq!(
+        row_bottom_separators(&harness, &rows),
+        0,
+        "the default archive list has no row separators"
+    );
+    harness.state_mut().dispatch(Command::SetViewOption {
+        option: ViewOption::ShowGrid,
+        enabled: true,
+    });
+    harness.run();
+    assert!(
+        harness.state().view_options.show_grid,
+        "ShowGrid must apply to the archive list too"
+    );
+    assert_eq!(
+        row_bottom_separators(&harness, &rows),
+        rows.len(),
+        "ShowGrid restores the archive row separators"
+    );
+}
+
 #[test]
 fn column_headers_are_flat_left_aligned_and_show_the_sort_indicator() {
     let harness = panel_harness_at([1280.0, 800.0]);
@@ -11349,7 +11480,7 @@ fn detail_icons_leave_the_row_pitch_and_numeric_columns_untouched() {
     for pitch in rows.windows(2).map(|pair| pair[1].min.y - pair[0].min.y) {
         assert!(
             (15.0..=19.0).contains(&pitch),
-            "icons must not change the 16px row pitch: {pitch}"
+            "icons must not change the 17px row pitch: {pitch}"
         );
     }
     let texts: Vec<&egui::epaint::TextShape> = harness
@@ -12046,7 +12177,7 @@ fn address_band_header_and_rows_stack_with_upstream_tight_gaps() {
     for pitch in rows.windows(2).map(|pair| pair[1].min.y - pair[0].min.y) {
         assert!(
             (15.0..=17.0).contains(&pitch),
-            "the tight stack must keep the 16px row pitch: {pitch}"
+            "the tight stack must keep the 17px row pitch: {pitch}"
         );
     }
 }

@@ -258,7 +258,7 @@ pub fn dialog_field_row(
     .inner
 }
 
-pub const DETAIL_ROW_HEIGHT: f32 = 16.0;
+pub const DETAIL_ROW_HEIGHT: f32 = 17.0;
 pub const DETAIL_HEADER_HEIGHT: f32 = 16.0;
 pub const DETAIL_ICON_SIZE: f32 = 16.0;
 pub const DETAIL_ICON_PAD: f32 = 2.0;

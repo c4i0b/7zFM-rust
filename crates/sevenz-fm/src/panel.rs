@@ -503,7 +503,9 @@ pub fn show(
                                         response
                                     });
                                     let row_rect = row.response.rect;
-                                    crate::chrome::row_separator(ui, row_rect);
+                                    if options.show_grid {
+                                        crate::chrome::row_separator(ui, row_rect);
+                                    }
                                     for pair in header_rects.windows(2) {
                                         crate::chrome::column_divider(
                                             ui,

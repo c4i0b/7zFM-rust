@@ -101,7 +101,7 @@ Workflow rules and worktree/gate conventions live in docs/development.md, Develo
 | T71 | Keep file-list columns filling the row after a resize | done | P0 | [T71](tasks/T71.md) |
 | T72 | Put the folder icon inside the address field and align the band | done | P0 | [T72](tasks/T72.md) |
 | T73 | Fix address/filename alignment and vertical spacing versus 7zFM | done | P0 | [T73](tasks/T73.md) |
-| T74 | Match upstream row pitch and default grid/separator state | open | P0 | [T74](tasks/T74.md) |
+| T74 | Match upstream row pitch and default grid/separator state | done | P0 | [T74](tasks/T74.md) |
 | T75 | Reflect upstream sorting rules for every visible column | open | P0 | [T75](tasks/T75.md) |
 | T40 | Verify the two-asset release remotely (P1, after T39) | done | P1 | [T40](tasks/T40.md) |
 | G1 | Golden capture harness (throwaway) | done | — | [G1](tasks/G1.md) |

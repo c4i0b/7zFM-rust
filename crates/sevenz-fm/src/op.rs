@@ -884,7 +884,7 @@ impl Default for ViewOptions {
             show_dots: false,
             show_tree: false,
             show_hidden: false,
-            show_grid: true,
+            show_grid: false,
             single_click: false,
             show_archive_toolbar: true,
             show_standard_toolbar: true,

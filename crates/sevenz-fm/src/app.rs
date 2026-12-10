@@ -687,7 +687,9 @@ impl App {
                         toggled = Some(row.name.clone());
                     }
                     response.dnd_set_drag_payload(row.name.clone());
-                    crate::chrome::row_separator(ui, response.rect);
+                    if self.view_options.show_grid {
+                        crate::chrome::row_separator(ui, response.rect);
+                    }
                 }
                 ui.spacing_mut().item_spacing = spacing;
                 ui.spacing_mut().interact_size = interact;
