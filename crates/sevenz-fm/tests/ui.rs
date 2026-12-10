@@ -7583,6 +7583,39 @@ fn tools_benchmark_opens_the_options_dialog_and_dispatches_the_core_runner_parit
 }
 
 #[test]
+fn tools_benchmark_progress_reuses_the_shared_cancel_confirmation() {
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let mut app = app();
+    app.op_runner = cancelable(vec!["working".to_owned()], cancelled.clone());
+    let mut harness = cjk_harness(app);
+    harness.run();
+    open_top_menu(&mut harness, "Tools");
+    click_menu_entry(&harness, "Benchmark");
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    assert_eq!(harness.state().status.as_deref(), Some("benchmarking"));
+    wait_for_rendered(&mut harness, "working");
+    harness
+        .root()
+        .get_by_label("Progress")
+        .get_by_label("Cancel")
+        .click();
+    harness.run();
+    confirm_cancel(&mut harness);
+    wait_for(&mut harness, |app| {
+        app.status.as_deref() == Some("cancelled")
+    });
+    assert!(cancelled.load(Ordering::SeqCst));
+    open_top_menu(&mut harness, "Tools");
+    click_menu_entry(&harness, "Benchmark");
+    harness.run();
+    harness.root().get_by_label("OK").click();
+    harness.run();
+    assert_eq!(harness.state().status.as_deref(), Some("benchmarking"));
+}
+
+#[test]
 fn file_crc_submenu_offers_every_upstream_algorithm_parity_m_crc_parity_m_crc32_parity_m_crc64_parity_m_md5_parity_m_sha1_parity_m_sha256_parity_m_sha384_parity_m_sha512_parity_m_sha3_256_parity_m_xxh64_parity_m_blake2sp_parity_m_hash_all_parity_cli_h()
  {
     let (app, seen, release) = engine_recorder();

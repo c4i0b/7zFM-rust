@@ -50,7 +50,7 @@ Workflow rules and worktree/gate conventions live in docs/development.md, Develo
 | T16 | dialog and toolbar detail parity | done | — | [T16](tasks/T16.md) |
 | T17 | settings and Messages pages | done | — | [T17](tasks/T17.md) |
 | T18 | engine command and switch surface | done | — | [T18](tasks/T18.md) |
-| T18b | GUI call sites for the new engine commands | open | — | [T18b](tasks/T18b.md) |
+| T18b | GUI call sites for the new engine commands | done | — | [T18b](tasks/T18b.md) |
 | T20 | tools-test must use the shell declared by each test script | done | — | [T20](tasks/T20.md) |
 | T21 | panel archive flow tests must assert platform-shaped paths | done | — | [T21](tasks/T21.md) |
 | T10 | as-is release | done | — | [T10](tasks/T10.md) |
