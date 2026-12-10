@@ -20,7 +20,7 @@ Upstream navigation was read from `CPP/7zip/UI/FileManager/PanelFolderChange.cpp
 | Surface / row | Upstream source | Decision |
 |---|---|---|
 | Address bar Enter (`NAV-ADDRESS-ENTER`) | `PanelFolderChange.cpp:522-530,550-557` | wired: the existing Enter path now has a kittest pin that focuses the edit, presses Enter and checks the panel path and rows |
-| Address ancestor list (`NAV-ADDRESS-ANCESTORS`) | `PanelFolderChange.cpp:627-698,803-821` | wired: an "Ancestor folders" menu lists `core::ancestor_paths` of the current panel path and navigates through `NavigatePanel`; no filesystem read in render |
+| Address ancestor list (`NAV-ADDRESS-ANCESTORS`) | `PanelFolderChange.cpp:627-698,803-821` | wired: the address row's path dropdown lists `core::ancestor_paths` of the current panel path (plus favorites and history) and navigates through `NavigatePanel`; no filesystem read in render |
 | Address drive/computer/network entries (`NAV-ADDRESS-DRIVES`) | `PanelFolderChange.cpp:767-796` | intentional-diff: `MyGetLogicalDriveStrings`, "Computer" and "Network" are Windows Shell/drive-letter concepts with no Linux counterpart; the ancestor list covers the expressible path parts and no fake drives are rendered |
 | Bookmark set (`NAV-BOOKMARK-SET`) | `PanelKey.cpp:53-62`, `MyLoadMenu.cpp:518-527` | wired: `Alt+Shift+0..9` and the Favorites menu's `Bookmark 0..9` buttons save the focused panel path into ten session slots |
 | Bookmark open (`NAV-BOOKMARK-OPEN`) | `PanelFolderChange.cpp:335-343`, `PanelKey.cpp:63-67`, `MyLoadMenu.cpp:531-546` | wired: `Alt+0..9` and the saved-path Favorites entries dispatch `OpenBookmark` through `NavigatePanel`; empty slots are absent rather than dead |
@@ -48,7 +48,7 @@ The pinned upstream commit `d3296e39e1f1f92c7b41c0c3848e65640428d42d` was read a
 | Item / row | Upstream evidence | Our seam | Verdict |
 |---|---|---|---|
 | Address bar Enter (`NAV-ADDRESS-ENTER`) | `PanelFolderChange.cpp:522-530`, `:550-557` | `panel.rs` address edit dispatches `NavigatePanel` on Enter; `parity_nav_address_enter` pin | as-is |
-| Address ancestor components (`NAV-ADDRESS-ANCESTORS`) | `PanelFolderChange.cpp:627-698`, `:803-821` | `panel.rs` "Ancestor folders" menu from `core::ancestor_paths`; `parity_nav_address_ancestors` pin | as-is |
+| Address ancestor components (`NAV-ADDRESS-ANCESTORS`) | `PanelFolderChange.cpp:627-698`, `:803-821` | `panel.rs` address-row path dropdown from `core::ancestor_paths`; `parity_nav_address_ancestors` pin | as-is |
 | Documents/Computer/drives/Network combo (`NAV-ADDRESS-DRIVES`) | `PanelFolderChange.cpp:766-796` (`MyGetLogicalDriveStrings`, `RootFolder_GetName_Computer/Network`) | no fake drive letters; the ancestor list covers expressible parts | intentional difference (Windows Shell/drive letters) |
 | Parent / Up One Level (`M-OPEN-PARENT-FOLDER`, `K-BACK`) | `PanelFolderChange.cpp:917-996`, `Panel.cpp:729-732`, `PanelKey.cpp:260-262` | Backspace and `..` dispatch `NavigatePanel`; effect pinned by T27 | as-is |
 | `..` row in the root folder | `PanelItems.cpp:578` | `panel.rs::show` now requires `parent_path(&panel.path).is_some()`; root-folder kittest pin | as-is (fixed gap) |
@@ -81,7 +81,7 @@ Upstream tracks menus in Win32: `CMenu::Track` calls `TrackPopupMenuEx` (`CPP/Wi
 | Panel context menu | `PanelMenu.cpp:1142-1150` | `Popup::context_menu` closes on Escape/outside click; both paths pinned, focus, selection and command stream unchanged |
 | View > Toolbars submenu | `MyLoadMenu.cpp:385-403,903-907` | closes with its parent; both paths pinned with no view-option or command change |
 | File and context CRC submenus | `MyLoadMenu.cpp:763-774`, `PanelMenu.cpp:1140-1150` | closes with its parent; both paths pinned with no `RequestHash` dispatch |
-| Address "Ancestor folders" dropdown | `PanelFolderChange.cpp:532-540,627-698` | closes on Escape as the native combo does; the outside-click path is pinned too; the panel path never changes on either dismissal |
+| Address path dropdown (ancestors, favorites, history) | `PanelFolderChange.cpp:532-540,627-698` | closes on Escape as the native combo does; the outside-click path is pinned too; the panel path never changes on either dismissal |
 | Favorites menu | `MyLoadMenu.cpp:508-560`, `MyLoadMenu.cpp:945-952` | closes on both paths with no bookmark dispatch |
 | Folders History window | `ListViewDialog.rc:13`, `PanelFolderChange.cpp:866-890` | upstream is a modal dialog: Escape cancels and closes; this build now clears `history_open` on Escape so the flag cannot go stale. An outside click keeps the window and the flag open, matching modal behavior, and both states are pinned |
 

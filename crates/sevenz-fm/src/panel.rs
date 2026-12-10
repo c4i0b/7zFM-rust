@@ -244,7 +244,6 @@ pub fn show(
             frame.show(ui, |ui| {
                 ui.set_min_height(ui.available_height());
                 ui.add_space(4.0);
-                crate::chrome::breadcrumb(ui, &panel.path);
                 let address_id = ui.scope_id().with(egui::IdSalt::new(index));
                 let focus_address = panel.focus_address;
                 panel.focus_address = false;
@@ -252,23 +251,83 @@ pub fn show(
                     ui.memory_mut(|memory| memory.request_focus(address_id));
                 }
                 ui.horizontal(|ui| {
+                    let up = ui.add(egui::Button::new("").min_size(egui::vec2(18.0, 18.0)));
+                    up.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            Str::AddressUp.text(locale).to_owned(),
+                        )
+                    });
+                    let stroke = egui::Stroke::new(1.6, ui.visuals().text_color());
+                    let center = up.rect.center();
+                    ui.painter().line_segment(
+                        [
+                            egui::Pos2::new(center.x - 4.0, center.y + 2.0),
+                            egui::Pos2::new(center.x, center.y - 2.0),
+                        ],
+                        stroke,
+                    );
+                    ui.painter().line_segment(
+                        [
+                            egui::Pos2::new(center.x, center.y - 2.0),
+                            egui::Pos2::new(center.x + 4.0, center.y + 2.0),
+                        ],
+                        stroke,
+                    );
+                    crate::chrome::frame(ui, up.rect, false);
+                    if up.clicked()
+                        && let Some(path) = parent_path(&panel.path)
+                    {
+                        commands.push(Command::NavigatePanel { panel: index, path });
+                    }
+
+                    let icon_rect = ui
+                        .allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover())
+                        .0;
+                    let icon = if panel.path == "/" {
+                        crate::chrome::Icon::Drive
+                    } else {
+                        crate::chrome::Icon::Folder
+                    };
+                    crate::chrome::icon(ui, icon, icon_rect, ui.visuals().text_color(), false);
+
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        egui::menu::MenuButton::new(Str::AddressAncestors.text(locale)).ui(
-                            ui,
-                            |ui| {
-                                for ancestor in ancestor_paths(&panel.path) {
-                                    if ui.button(&ancestor).clicked() {
-                                        commands.push(Command::NavigatePanel {
-                                            panel: index,
-                                            path: ancestor,
-                                        });
-                                    }
+                        let (dropdown, _) = egui::menu::MenuButton::from_button(
+                            egui::Button::new("").min_size(egui::vec2(18.0, 18.0)),
+                        )
+                        .ui(ui, |ui| {
+                            crate::chrome::breadcrumb(ui, &panel.path);
+                            ui.separator();
+                            for path in ancestor_paths(&panel.path) {
+                                if ui.button(&path).clicked() {
+                                    commands.push(Command::NavigatePanel { panel: index, path });
                                 }
-                            },
+                            }
+                            ui.separator();
+                            for path in view.favorites.iter().chain(view.history.iter()) {
+                                if ui.button(path).clicked() {
+                                    commands.push(Command::NavigatePanel {
+                                        panel: index,
+                                        path: path.clone(),
+                                    });
+                                }
+                            }
+                        });
+                        dropdown.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                true,
+                                Str::PathDropdown.text(locale).to_owned(),
+                            )
+                        });
+                        crate::chrome::chevron(
+                            ui,
+                            dropdown.rect.center(),
+                            true,
+                            ui.visuals().text_color(),
                         );
-                        let go = ui.button(Str::Go.text(locale));
-                        crate::chrome::frame(ui, go.rect, false);
-                        let go_clicked = go.clicked();
+                        crate::chrome::frame(ui, dropdown.rect, false);
                         let edit = ui.add(
                             egui::TextEdit::singleline(&mut panel.address_input)
                                 .id(address_id)
@@ -276,9 +335,9 @@ pub fn show(
                                 .desired_width(ui.available_width()),
                         );
                         crate::chrome::frame(ui, edit.rect, true);
-                        let enter_pressed = (edit.has_focus() || edit.lost_focus())
-                            && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        if go_clicked || enter_pressed {
+                        if (edit.has_focus() || edit.lost_focus())
+                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                        {
                             commands.push(Command::NavigatePanel {
                                 panel: index,
                                 path: panel.address_input.clone(),

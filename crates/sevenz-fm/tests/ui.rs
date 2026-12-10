@@ -2350,10 +2350,9 @@ fn panels_list_their_start_folders_asynchronously_and_render_rows() {
     let root = harness.root();
     assert_eq!(
         root.query_all_by_label(&fake_path(&["root"])).count(),
-        2,
-        "the focused panel path appears in its header and the status bar"
+        1,
+        "the focused panel path appears only in the status bar, not an address header"
     );
-    root.get_by_label(&fake_path(&["other"]));
     root.get_by_label("alpha.txt");
     root.get_by_label("gamma.txt");
     assert_eq!(
@@ -3042,26 +3041,34 @@ fn clicking_a_panel_row_makes_it_the_status_bar_selection_target() {
             .root()
             .query_all_by_label(&fake_path(&["other"]))
             .count(),
-        2,
-        "the focused panel path appears in its header and the status bar"
+        1,
+        "the focused panel path appears only in the status bar, not in a second address line"
     );
 }
 
 #[test]
-fn typing_a_path_in_the_address_bar_navigates_asynchronously() {
+fn typing_a_path_in_the_address_bar_navigates_on_enter_asynchronously() {
     let mut harness = state_harness(panel_app());
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     single_panel(&mut harness);
-    harness.state_mut().panels[0].address_input = fake_path(&["root", "sub"]);
+    let typed = fake_path(&["root", "sub"]);
+    harness.state_mut().panels[0].address_input = typed.clone();
     harness.run();
-    harness.root().get_by_label("Go").click();
+    harness
+        .root()
+        .get_by(|node| {
+            node.role() == Role::TextInput && node.value().as_deref() == Some(typed.as_str())
+        })
+        .click();
+    harness.key_down(egui::Key::Enter);
+    harness.key_up(egui::Key::Enter);
     harness.run();
     assert_eq!(
         harness.state().last_command(),
         Some(&Command::NavigatePanel {
             panel: 0,
-            path: fake_path(&["root", "sub"])
+            path: typed
         })
     );
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
@@ -3430,8 +3437,8 @@ fn the_status_bar_shows_the_virtual_path() {
                 "dir"
             ))
             .count(),
-        2,
-        "the panel header and the status bar both show the virtual path"
+        1,
+        "the virtual path appears only in the status bar, not a duplicate address line"
     );
 }
 
@@ -8325,7 +8332,10 @@ fn address_bar_ancestor_menu_navigates_to_the_selected_ancestor_parity_nav_addre
     wait_for(&mut harness, |app| {
         app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
-    harness.root().get_by_label("Ancestor folders").click();
+    harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .click();
     harness.run();
     harness.root().get_by_label("/fake").click();
     harness.run();
@@ -8340,6 +8350,111 @@ fn address_bar_ancestor_menu_navigates_to_the_selected_ancestor_parity_nav_addre
         app.panels[0].path == "/fake" && !app.panels[0].entries.is_empty()
     });
     harness.root().get_by_label("root");
+}
+
+#[test]
+fn address_row_is_one_row_without_a_duplicate_path_line_or_go_button() {
+    let harness = listed_panel_harness([900.0, 600.0], {
+        let mut app = default_panel_app();
+        app.panel_count = 1;
+        app
+    });
+    let path = fake_path(&["root"]);
+    assert_eq!(
+        harness.root().query_all_by_label(&path).count(),
+        1,
+        "the path must appear only in the status bar, not in a second breadcrumb line"
+    );
+    assert!(
+        harness
+            .root()
+            .query_by_label(Str::Go.text(Locale::En))
+            .is_none(),
+        "the Go button must be gone: Enter submits the address"
+    );
+    let input = harness
+        .root()
+        .get_all_by_value(&path)
+        .find(|node| node.accesskit_node().role() == Role::TextInput)
+        .unwrap()
+        .rect();
+    let up = harness
+        .root()
+        .get_by_label(Str::AddressUp.text(Locale::En))
+        .rect();
+    let dropdown = harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .rect();
+    assert!(
+        up.center().y >= input.min.y && up.center().y <= input.max.y,
+        "the up affordance must share the address row: {:?} vs {:?}",
+        up,
+        input
+    );
+    assert!(
+        dropdown.center().y >= input.min.y && dropdown.center().y <= input.max.y,
+        "the dropdown must share the address row: {:?} vs {:?}",
+        dropdown,
+        input
+    );
+    assert!(
+        up.max.x <= input.min.x && input.max.x <= dropdown.min.x,
+        "the row must read up, icon, field, dropdown: {:?} {:?} {:?}",
+        up,
+        input,
+        dropdown
+    );
+}
+
+#[test]
+fn address_dropdown_lists_ancestors_history_and_favorites() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "sub");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
+    });
+    harness.state_mut().folder_history = vec![fake_path(&["other"])];
+    harness.state_mut().favorites = vec![fake_path(&["root", "other"])];
+    harness.run();
+    harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .click();
+    harness.run();
+    harness.root().get_by_label("/fake");
+    harness.root().get_by_label(&fake_path(&["other"]));
+    harness.root().get_by_label(&fake_path(&["root", "other"]));
+}
+
+#[test]
+fn address_row_up_button_navigates_to_the_parent_folder() {
+    let mut harness = state_harness(panel_app());
+    harness.run();
+    wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
+    single_panel(&mut harness);
+    enter_dir(&mut harness, "sub");
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
+    });
+    harness
+        .root()
+        .get_by_label(Str::AddressUp.text(Locale::En))
+        .click();
+    harness.run();
+    assert_eq!(
+        harness.state().last_command(),
+        Some(&Command::NavigatePanel {
+            panel: 0,
+            path: fake_path(&["root"])
+        })
+    );
+    wait_for(&mut harness, |app| {
+        app.panels[0].path == fake_path(&["root"]) && !app.panels[0].entries.is_empty()
+    });
 }
 
 #[test]
@@ -8629,7 +8744,10 @@ fn address_ancestor_popup_closes_on_escape_without_navigation() {
         app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
     let before = harness.state().last_command().cloned();
-    harness.root().get_by_label("Ancestor folders").click();
+    harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .click();
     harness.run();
     harness.root().get_by_label("/fake");
 
@@ -8654,7 +8772,10 @@ fn address_ancestor_popup_closes_on_outside_click_without_navigation() {
         app.panels[0].path == fake_path(&["root", "sub"]) && app.panels[0].list_rx.is_none()
     });
     let before = harness.state().last_command().cloned();
-    harness.root().get_by_label("Ancestor folders").click();
+    harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .click();
     harness.run();
     harness.root().get_by_label("/fake");
 
@@ -8780,7 +8901,13 @@ fn context_menu_crc_submenu_closes_on_outside_click_without_dispatching() {
     harness.run();
     harness.root().get_by_label("CRC-32");
 
-    outside_menu_click(&harness);
+    let outside = fake_path(&["root"]);
+    harness
+        .root()
+        .get_by(|node| {
+            node.role() == Role::TextInput && node.value().as_deref() == Some(outside.as_str())
+        })
+        .click();
     harness.run();
 
     assert!(
@@ -9968,7 +10095,15 @@ fn the_navigation_sidebar_and_breadcrumb_render_in_the_panel() {
     ] {
         root.get_by_label(section);
     }
-    let shapes = structural_shapes(&mut selected_panel_app(), [900.0, 600.0]);
+    let mut harness = sized_harness([900.0, 600.0], selected_panel_app());
+    harness.input_mut().system_theme = Some(egui::Theme::Light);
+    harness.run();
+    harness
+        .root()
+        .get_by_label(Str::PathDropdown.text(Locale::En))
+        .click();
+    harness.run();
+    let shapes = &harness.output().shapes;
     let chip = shapes.iter().any(|clipped| {
         matches!(&clipped.shape, egui::Shape::Rect(shape) if shape.fill == rgb(0x00, 0x5A, 0x9E))
     });
