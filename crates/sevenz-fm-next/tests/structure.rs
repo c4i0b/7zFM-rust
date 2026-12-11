@@ -125,6 +125,34 @@ fn table_shows_the_upstream_column_order() {
 }
 
 #[test]
+fn status_bar_is_anchored_to_the_bottom() {
+    let mut harness = harness();
+    harness.run();
+    let node = harness.root().get_by_label_contains("object(s) selected");
+    let bottom = node.rect().max.y;
+    assert!((bottom - 800.0).abs() < 12.0, "status bottom was {bottom}");
+}
+
+#[test]
+fn address_field_fills_the_row_with_the_button_on_the_right() {
+    let mut harness = harness();
+    harness.run();
+    let field = harness.root().get_by_label("Address").rect();
+    let button = harness.root().get_by_label("Open folder").rect();
+    assert!(field.width() > 1000.0, "address field did not fill the row");
+    assert!(
+        button.min.x >= field.max.x,
+        "field {:?}, button {:?}",
+        field,
+        button
+    );
+    assert!(
+        button.max.x > 1240.0,
+        "open button is not at the right edge"
+    );
+}
+
+#[test]
 fn rows_show_folder_archive_and_text_icons() {
     let mut harness = harness();
     harness.run();

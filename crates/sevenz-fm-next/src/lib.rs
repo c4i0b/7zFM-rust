@@ -6,7 +6,10 @@ use std::thread;
 use std::time::UNIX_EPOCH;
 
 use egui::Ui;
-use fastframe_ui::{Button, Column, Input, Label, Look, Menu, Table, TableState, TextRole, Theme};
+use fastframe_ui::{
+    Button, ButtonGroup, Column, Input, InputGroup, Label, Look, Menu, Table, TableState, TextRole,
+    Theme,
+};
 use sevenz_fm_core::{
     Entry, FsEntry, SortState, archive_entry_to_fs, child_entries, format_modified, format_size,
     is_archive_candidate, is_password_error, list_entries_with_password, sorted_entries,
@@ -515,77 +518,121 @@ fn menu_bar(ui: &mut Ui, commands: &mut Vec<Command>) {
 
 fn toolbar(ui: &mut Ui, commands: &mut Vec<Command>) {
     let color = fastframe_ui::tokens(ui.ctx()).foreground;
+    let archive = [
+        (Icon::Add, "Add"),
+        (Icon::Extract, "Extract"),
+        (Icon::Test, "Test"),
+    ];
+    let standard = [
+        (Icon::Copy, "Copy"),
+        (Icon::Move, "Move"),
+        (Icon::Delete, "Delete"),
+        (Icon::Info, "Info"),
+    ];
     ui.horizontal(|ui| {
-        for (icon, label) in [
-            (Icon::Add, "Add"),
-            (Icon::Extract, "Extract"),
-            (Icon::Test, "Test"),
-        ] {
-            if ui
-                .add(Button::new(label).small().icon(icon.image(color, 16.0)))
-                .clicked()
-            {
-                commands.push(Command::NotImplemented(label));
-            }
+        let group = ButtonGroup::new()
+            .buttons(
+                archive
+                    .iter()
+                    .map(|(icon, label)| Button::new(*label).small().icon(icon.image(color, 16.0))),
+            )
+            .show(ui);
+        if let Some(index) = group.clicked {
+            commands.push(Command::NotImplemented(archive[index].1));
         }
         ui.add(egui::Separator::default().vertical());
-        for (icon, label) in [
-            (Icon::Copy, "Copy"),
-            (Icon::Move, "Move"),
-            (Icon::Delete, "Delete"),
-            (Icon::Info, "Info"),
-        ] {
-            if ui
-                .add(Button::new(label).small().icon(icon.image(color, 16.0)))
-                .clicked()
-            {
-                commands.push(Command::NotImplemented(label));
-            }
+        let group = ButtonGroup::new()
+            .buttons(
+                standard
+                    .iter()
+                    .map(|(icon, label)| Button::new(*label).small().icon(icon.image(color, 16.0))),
+            )
+            .show(ui);
+        if let Some(index) = group.clicked {
+            commands.push(Command::NotImplemented(standard[index].1));
         }
     });
 }
 
 fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>) {
     let color = fastframe_ui::tokens(ui.ctx()).foreground;
-    ui.horizontal(|ui| {
-        if ui
-            .add(
-                Button::icon_only(Icon::Up.image(color, 14.0))
-                    .small()
-                    .tooltip("Up"),
-            )
-            .clicked()
-        {
-            commands.push(Command::Up);
-        }
-        let width = ui.available_width() - 72.0;
-        let response = Input::new(path)
-            .small()
-            .width(width)
-            .accessibility_label("Address")
-            .show(ui);
-        if response.submitted {
-            commands.push(Command::Navigate(PathBuf::from(path.clone())));
-        }
-        if ui
-            .add(
-                Button::icon_only(Icon::Down.image(color, 14.0))
-                    .small()
-                    .tooltip("Open folder"),
-            )
-            .clicked()
-        {
-            commands.push(Command::Navigate(PathBuf::from(path.clone())));
-        }
-    });
+    let current = path.clone();
+    let mut up_pressed = false;
+    let mut open_pressed = false;
+    let group = InputGroup::new()
+        .start(|ui| {
+            up_pressed = ui
+                .add(
+                    Button::icon_only(Icon::Up.image(color, 14.0))
+                        .small()
+                        .tooltip("Up"),
+                )
+                .clicked();
+        })
+        .end(|ui| {
+            open_pressed = ui
+                .add(
+                    Button::icon_only(Icon::Down.image(color, 14.0))
+                        .small()
+                        .tooltip("Open folder"),
+                )
+                .clicked();
+        });
+    let response = group.show(ui, Input::new(path).small().accessibility_label("Address"));
+    if up_pressed {
+        commands.push(Command::Up);
+    }
+    if open_pressed {
+        commands.push(Command::Navigate(PathBuf::from(current)));
+    }
+    if response.submitted {
+        commands.push(Command::Navigate(PathBuf::from(path.clone())));
+    }
 }
 
-fn entry_icon(entry: &FsEntry) -> (Icon, &'static str) {
+fn icon_theme() -> Option<String> {
+    if let Ok(theme) = std::env::var("GTK_THEME") {
+        return Some(theme);
+    }
+    if let Some(theme) = freedesktop_icons::default_theme_gtk() {
+        return Some(theme);
+    }
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let preferred = if desktop.contains("kde") {
+        "breeze"
+    } else if desktop.contains("gnome") {
+        "Adwaita"
+    } else {
+        return freedesktop_icons::list_themes().into_iter().next();
+    };
+    Some(preferred.to_owned())
+}
+
+fn system_icon(name: &str, theme: Option<&str>) -> Option<egui::Image<'static>> {
+    let mut lookup = freedesktop_icons::lookup(name).with_size(16).force_svg();
+    if let Some(theme) = theme {
+        lookup = lookup.with_theme(theme);
+    }
+    let path = lookup.find()?;
+    let bytes = std::fs::read(path).ok()?;
+    Some(egui::Image::from_bytes(
+        format!("bytes://z7fm-{name}.svg"),
+        bytes,
+    ))
+}
+
+fn entry_icon(entry: &FsEntry) -> (Icon, &'static str, &'static [&'static str]) {
     if entry.is_dir {
-        return (Icon::Folder, "Folder");
+        return (Icon::Folder, "Folder", &["folder", "inode-directory"]);
     }
     if is_archive_candidate(&entry.name) {
-        return (Icon::ArchiveFile, "Archive");
+        return (
+            Icon::ArchiveFile,
+            "Archive",
+            &["application-zip", "package-x-generic"],
+        );
     }
     let extension = Path::new(&entry.name)
         .extension()
@@ -594,17 +641,36 @@ fn entry_icon(entry: &FsEntry) -> (Icon, &'static str) {
         .to_ascii_lowercase();
     match extension.as_str() {
         "c" | "cpp" | "h" | "js" | "json" | "py" | "rs" | "sh" | "toml" | "ts" => {
-            (Icon::CodeFile, "Code")
+            (Icon::CodeFile, "Code", &["text-x-script", "text-x-generic"])
         }
         "bmp" | "gif" | "ico" | "jpeg" | "jpg" | "png" | "svg" | "webp" => {
-            (Icon::ImageFile, "Image")
+            (Icon::ImageFile, "Image", &["image-x-generic"])
         }
-        "log" | "md" | "rst" | "txt" => (Icon::TextFile, "Text"),
-        _ => (Icon::File, "File"),
+        "log" | "md" | "rst" | "txt" => (Icon::TextFile, "Text", &["text-x-generic"]),
+        _ => (Icon::File, "File", &["text-x-generic"]),
     }
 }
 
-fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> Option<usize> {
+fn row_image(
+    entry: &FsEntry,
+    theme: Option<&str>,
+    color: egui::Color32,
+) -> (egui::Image<'static>, &'static str) {
+    let (fallback, alt, names) = entry_icon(entry);
+    for name in names {
+        if let Some(image) = system_icon(name, theme) {
+            return (image, alt);
+        }
+    }
+    (fallback.image(color, 16.0), alt)
+}
+
+fn file_table(
+    ui: &mut Ui,
+    table: &mut TableState,
+    entries: &[FsEntry],
+    theme: Option<&str>,
+) -> Option<usize> {
     let columns = [
         Column::new("name", "Name").width(260.0).fill().sortable(),
         Column::new("size", "Size")
@@ -621,10 +687,10 @@ fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> Optio
             let entry = &entries[cell.row];
             match cell.column {
                 0 => {
-                    let (icon, alt) = entry_icon(entry);
                     let color = fastframe_ui::tokens(ui.ctx()).foreground;
+                    let (image, alt) = row_image(entry, theme, color);
                     ui.horizontal(|ui| {
-                        ui.add(icon.image(color, 16.0).alt_text(alt));
+                        ui.add(image.alt_text(alt));
                         cell.label(ui, entry.name.as_str());
                     });
                 }
@@ -701,20 +767,27 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     }
     app.drain_pending();
 
+    let theme = icon_theme();
     let mut path = app.display_path();
     let entries = app.visible_entries();
     let mut commands = Vec::new();
     let mut table = std::mem::take(&mut app.table);
-    let activated = ui
-        .vertical(|ui| {
-            menu_bar(ui, &mut commands);
-            toolbar(ui, &mut commands);
-            address(ui, &mut path, &mut commands);
-            let activated = file_table(ui, &mut table, &entries);
+    let mut activated = None;
+
+    egui::Panel::top("menu").show(ui, |ui| menu_bar(ui, &mut commands));
+    egui::Panel::top("toolbar").show(ui, |ui| toolbar(ui, &mut commands));
+    egui::Panel::top("address").show(ui, |ui| {
+        address(ui, &mut path, &mut commands);
+    });
+    egui::Panel::bottom("status")
+        .frame(egui::Frame::NONE)
+        .show(ui, |ui| {
             status_bar(ui, &entries, &table, app.error.as_deref());
-            activated
-        })
-        .inner;
+        });
+    egui::CentralPanel::default().show(ui, |ui| {
+        activated = file_table(ui, &mut table, &entries, theme.as_deref());
+    });
+
     app.table = table;
     if let Some(row) = activated {
         commands.push(Command::Activate(row));
@@ -748,10 +821,11 @@ pub fn render(ui: &mut Ui, app: &mut App) {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        let background = fastframe_ui::tokens(ui.ctx()).background;
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(background))
-            .show(ui, |ui| render(ui, self));
+        render(ui, self);
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.window_fill.to_normalized_gamma_f32()
     }
 }
 
