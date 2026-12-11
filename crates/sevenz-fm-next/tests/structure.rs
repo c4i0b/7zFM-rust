@@ -156,6 +156,10 @@ fn opens_the_fixture_archive_and_returns_to_the_folder() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(opened, "archive listing did not finish");
+    assert!(
+        !harness.state().is_listing(),
+        "finished listing left a pending receiver"
+    );
     assert!(harness.state().display_path().ends_with("sample.7z"));
     assert!(harness.state().visible_entries().len() > 1);
     harness.state_mut().dispatch(Command::Up);

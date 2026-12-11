@@ -155,7 +155,25 @@ impl App {
                     self.archive = None;
                     self.load_folder(path);
                 } else if path.is_file() {
-                    self.open_archive(path, None);
+                    if is_archive_candidate(&path.to_string_lossy()) {
+                        self.open_archive(path, None);
+                    } else {
+                        self.error = Some(format!("not an archive: {}", path.display()));
+                    }
+                } else if let Some(archive) = &mut self.archive {
+                    let text = path.to_string_lossy().replace('\\', "/");
+                    let base = archive.path.display().to_string();
+                    if text == base {
+                        archive.folder.clear();
+                        self.table.selection.clear();
+                        self.error = None;
+                    } else if let Some(folder) = text.strip_prefix(&format!("{base}/")) {
+                        archive.folder = folder.trim_end_matches('/').to_owned();
+                        self.table.selection.clear();
+                        self.error = None;
+                    } else {
+                        self.error = Some(format!("path not found: {}", path.display()));
+                    }
                 } else {
                     self.error = Some(format!("path not found: {}", path.display()));
                 }
@@ -164,10 +182,11 @@ impl App {
             Command::Up => self.up(),
             Command::Refresh => self.refresh(),
             Command::Exit => self.exit = true,
-            Command::SelectAll => self
-                .table
-                .selection
-                .set(0..self.visible_entries().len() as u64),
+            Command::SelectAll => {
+                let first = usize::from(self.archive.is_some());
+                let count = self.visible_entries().len();
+                self.table.selection.set(first as u64..count as u64);
+            }
             Command::DeselectAll => self.table.selection.clear(),
             Command::SetLook(look) => self.look = look,
             Command::About => self.about_open = true,
@@ -213,6 +232,10 @@ impl App {
 
     pub fn archive_path(&self) -> Option<&Path> {
         self.archive.as_ref().map(|archive| archive.path.as_path())
+    }
+
+    pub fn is_listing(&self) -> bool {
+        self.pending.is_some()
     }
 
     fn load_folder(&mut self, path: PathBuf) {
@@ -321,6 +344,7 @@ impl App {
         let Some(receiver) = &self.pending else {
             return;
         };
+        let mut received = false;
         loop {
             match receiver.try_recv() {
                 Ok(Listing::Loaded {
@@ -328,6 +352,7 @@ impl App {
                     entries,
                     password,
                 }) => {
+                    received = true;
                     self.archive = Some(Archive {
                         path,
                         entries,
@@ -343,6 +368,7 @@ impl App {
                     message,
                     password,
                 }) => {
+                    received = true;
                     if password {
                         self.password_prompt = Some(PasswordPrompt {
                             path,
@@ -361,7 +387,11 @@ impl App {
             }
         }
         if let Some(ctx) = &self.ctx {
-            ctx.request_repaint();
+            if received {
+                ctx.request_repaint();
+            } else if self.pending.is_some() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
         }
     }
 }
@@ -544,7 +574,7 @@ fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>) {
     });
 }
 
-fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> usize {
+fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> Option<usize> {
     let columns = [
         Column::new("name", "Name").width(260.0).fill().sortable(),
         Column::new("size", "Size")
@@ -565,7 +595,7 @@ fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> usize
                 _ => cell.label(ui, entry.modified.map_or_else(String::new, format_modified)),
             };
         });
-    response.activated.unwrap_or(usize::MAX)
+    response.activated
 }
 
 fn status_bar(ui: &mut Ui, entries: &[FsEntry], table: &TableState, error: Option<&str>) {
@@ -645,24 +675,30 @@ pub fn render(ui: &mut Ui, app: &mut App) {
         })
         .inner;
     app.table = table;
-    if activated != usize::MAX {
-        commands.push(Command::Activate(activated));
+    if let Some(row) = activated {
+        commands.push(Command::Activate(row));
     }
     for command in commands {
         app.dispatch(command);
     }
     password_dialog(ui, app);
     if app.about_open {
+        let mut open = true;
+        let mut close_requested = false;
         egui::Window::new("About 7-Zip")
+            .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .show(ui.ctx(), |ui| {
                 ui.label("7zFM-rust");
                 ui.label("A 7-Zip file manager built with egui and fastframe");
                 if ui.button("OK").clicked() {
-                    app.about_open = false;
+                    close_requested = true;
                 }
             });
+        if close_requested || !open {
+            app.about_open = false;
+        }
     }
     if app.exit {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -675,5 +711,101 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(background))
             .show(ui, |ui| render(ui, self));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn archive_app(folder: &str, entries: Vec<Entry>) -> App {
+        let mut app = App::with_entries(PathBuf::from("/tmp"), Vec::new());
+        app.archive = Some(Archive {
+            path: PathBuf::from("/tmp/a.7z"),
+            entries,
+            folder: folder.into(),
+            password: None,
+        });
+        app
+    }
+
+    #[test]
+    fn select_all_skips_the_parent_row() {
+        let mut app = archive_app(
+            "",
+            vec![Entry {
+                path: "one.txt".into(),
+                ..Entry::default()
+            }],
+        );
+        app.dispatch(Command::SelectAll);
+        assert_eq!(app.table.selection.len(), 1);
+        assert!(!app.table.selection.contains(0));
+        assert!(app.table.selection.contains(1));
+    }
+
+    #[test]
+    fn navigate_to_a_plain_file_reports_an_error_without_starting_7zz() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.txt");
+        std::fs::write(&file, "x").unwrap();
+        let mut app = App::with_entries(dir.path().to_path_buf(), Vec::new());
+        app.dispatch(Command::Navigate(file));
+        assert!(
+            app.error
+                .as_deref()
+                .is_some_and(|error| error.contains("not an archive"))
+        );
+        assert!(app.pending.is_none());
+    }
+
+    #[test]
+    fn navigate_to_an_archive_folder_from_the_address_bar() {
+        let mut app = archive_app(
+            "",
+            vec![Entry {
+                path: "dir/one.txt".into(),
+                attributes: Some("D".into()),
+                ..Entry::default()
+            }],
+        );
+        app.dispatch(Command::Navigate(PathBuf::from("/tmp/a.7z/dir")));
+        assert_eq!(
+            app.archive.as_ref().map(|archive| archive.folder.as_str()),
+            Some("dir")
+        );
+    }
+
+    #[test]
+    fn up_leaves_the_archive_root_for_its_parent_folder() {
+        let mut app = archive_app("", vec![Entry::default()]);
+        app.dispatch(Command::Up);
+        assert!(app.archive_path().is_none());
+        assert_eq!(app.path, PathBuf::from("/tmp"));
+    }
+
+    #[test]
+    fn password_prompt_debug_redacts_the_value() {
+        let prompt = PasswordPrompt {
+            path: PathBuf::from("/tmp/a.7z"),
+            message: "password required".into(),
+            value: "secret".into(),
+        };
+        let debug = format!("{prompt:?}");
+        assert!(!debug.contains("secret"));
+        assert!(debug.contains("<redacted>"));
+    }
+
+    #[test]
+    fn list_directory_reports_files_and_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("a.txt"), "x").unwrap();
+        let mut entries = list_directory(dir.path()).unwrap();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["a.txt", "sub"]);
+        assert!(!entries[0].is_dir);
+        assert!(entries[1].is_dir);
     }
 }
