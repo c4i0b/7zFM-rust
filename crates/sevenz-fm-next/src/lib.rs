@@ -8,8 +8,8 @@ use std::time::UNIX_EPOCH;
 
 use egui::Ui;
 use fastframe_ui::{
-    Button, ButtonGroup, Column, Input, Label, Look, Menu, Table, TableHeaderConfiguration,
-    TableRowConfiguration, TableState, TableStyle, TextRole, Theme,
+    Button, ButtonGroup, Column, Input, Label, Look, Menu, ScrollbarMode, Table,
+    TableHeaderConfiguration, TableRowConfiguration, TableState, TableStyle, TextRole, Theme,
 };
 use sevenz_fm_core::{
     Entry, FsEntry, SortState, archive_entry_to_fs, child_entries, format_modified, format_size,
@@ -702,8 +702,10 @@ fn file_table(
             .sortable(),
         Column::new("modified", "Modified").width(180.0).sortable(),
     ];
+    let max_height = ui.available_height();
     let response = Table::new(table, &columns)
-        .max_height(f32::INFINITY)
+        .max_height(max_height)
+        .scrollbar_mode(ScrollbarMode::Always)
         .row_height(24.0)
         .reorder_columns(true)
         .style(&PLAIN_TABLE_STYLE)

@@ -125,6 +125,37 @@ fn table_shows_the_upstream_column_order() {
 }
 
 #[test]
+fn long_lists_scroll_and_virtualize_rows() {
+    let names: Vec<String> = (0..100).map(|index| format!("item {index:03}")).collect();
+    let entries = names
+        .iter()
+        .map(|name| entry(name, false, Some(1), None))
+        .collect();
+    let mut harness = Harness::builder()
+        .with_size([1280.0, 800.0])
+        .with_context_setup(setup_test)
+        .build_ui_state(render, App::with_entries(PathBuf::from("/tmp"), entries));
+    harness.run();
+    assert!(
+        harness.root().query_by_label("item 099").is_none(),
+        "the list drew every row instead of virtualizing"
+    );
+    harness.event(egui::Event::PointerMoved(egui::pos2(600.0, 400.0)));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -6000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: Default::default(),
+    });
+    harness.run_steps(12);
+    assert!(
+        harness.root().query_by_label("item 099").is_some(),
+        "scrolling did not reveal the last row"
+    );
+}
+
+#[test]
 fn clicking_outside_the_rows_clears_the_selection() {
     let mut harness = harness();
     harness.run();
