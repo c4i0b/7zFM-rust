@@ -1,0 +1,11 @@
+---
+source: crates/sevenz-fm-next/tests/structure.rs
+expression: "labels.join(\"\\n\")"
+---
+Add
+Extract
+Test
+Copy
+Move
+Delete
+Info

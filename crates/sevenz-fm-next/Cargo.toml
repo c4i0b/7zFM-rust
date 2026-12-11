@@ -1,0 +1,28 @@
+[package]
+name = "sevenz-fm-next"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The rewritten 7zFM desktop interface on egui and fastframe"
+
+[lib]
+name = "sevenz_fm_next"
+path = "src/lib.rs"
+
+[[bin]]
+name = "7zfm-next"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
+egui = "0.38.0"
+egui_extras = { version = "0.38.0", features = ["svg"] }
+fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-icons = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+sevenz-fm-core = { path = "../sevenz-fm-core" }
+
+[dev-dependencies]
+egui_kittest = "0.38.0"
+insta = "1"
