@@ -135,3 +135,29 @@ fn dispatch_selects_and_deselects_rows() {
     assert_eq!(app.look, LookId::Studio);
     assert_eq!(app.last_command, Some(Command::SetLook(LookId::Studio)));
 }
+
+#[test]
+fn opens_the_fixture_archive_and_returns_to_the_folder() {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/sample.7z");
+    let mut harness = Harness::builder()
+        .with_size([1280.0, 800.0])
+        .with_context_setup(setup_test)
+        .build_ui_state(render, App::with_entries(PathBuf::from("/tmp"), Vec::new()));
+    harness
+        .state_mut()
+        .dispatch(Command::OpenArchive(fixture.clone(), None));
+    let mut opened = false;
+    for _ in 0..200 {
+        harness.step();
+        if harness.state().archive_path().is_some() {
+            opened = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(opened, "archive listing did not finish");
+    assert!(harness.state().display_path().ends_with("sample.7z"));
+    assert!(harness.state().visible_entries().len() > 1);
+    harness.state_mut().dispatch(Command::Up);
+    assert!(harness.state().archive_path().is_none());
+}
