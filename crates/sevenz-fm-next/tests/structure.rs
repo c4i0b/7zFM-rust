@@ -212,6 +212,20 @@ fn rows_show_folder_archive_and_text_icons() {
 }
 
 #[test]
+fn appearance_menu_switches_the_theme_preference() {
+    let mut harness = harness();
+    harness.run();
+    assert_eq!(harness.state().mode, egui::ThemePreference::System);
+    harness.get_by_label("View").click();
+    harness.run();
+    harness.get_by_label("Appearance").click();
+    harness.run();
+    harness.get_by_label("Dark").click();
+    harness.run();
+    assert_eq!(harness.state().mode, egui::ThemePreference::Dark);
+}
+
+#[test]
 fn dispatch_selects_and_deselects_rows() {
     let mut app = app();
     app.dispatch(Command::SelectAll);

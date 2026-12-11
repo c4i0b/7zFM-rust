@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use egui::Ui;
 use fastframe_ui::{
-    Button, ButtonGroup, Column, Input, Label, Look, Menu, ScrollbarMode, Table,
+    Button, ButtonGroup, Column, Input, Label, Look, Menu, MenuItem, Table,
     TableHeaderConfiguration, TableRowConfiguration, TableState, TableStyle, TextRole, Theme,
 };
 use sevenz_fm_core::{
@@ -49,6 +49,7 @@ pub enum Command {
     Exit,
     SelectAll,
     DeselectAll,
+    SetMode(egui::ThemePreference),
     About,
     Activate(usize),
     NotImplemented(&'static str),
@@ -94,6 +95,7 @@ pub struct App {
     pub path: PathBuf,
     pub entries: Vec<FsEntry>,
     pub table: TableState,
+    pub mode: egui::ThemePreference,
     pub about_open: bool,
     pub last_command: Option<Command>,
     archive: Option<Archive>,
@@ -116,6 +118,7 @@ impl App {
             path: path.clone(),
             entries: Vec::new(),
             table: TableState::default(),
+            mode: egui::ThemePreference::System,
             about_open: false,
             last_command: None,
             archive: None,
@@ -139,6 +142,7 @@ impl App {
             path,
             entries,
             table: TableState::default(),
+            mode: egui::ThemePreference::System,
             about_open: false,
             last_command: None,
             archive: None,
@@ -196,6 +200,12 @@ impl App {
                 self.table.selection.set(first as u64..count as u64);
             }
             Command::DeselectAll => self.table.selection.clear(),
+            Command::SetMode(mode) => {
+                self.mode = mode;
+                if let Some(ctx) = &self.ctx {
+                    ctx.set_theme(mode);
+                }
+            }
             Command::About => self.about_open = true,
             Command::Activate(row) => self.activate(row),
             Command::NotImplemented(label) => {
@@ -438,7 +448,7 @@ pub fn setup(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
     ctx.all_styles_mut(|style| rendering.apply_to_visuals(&mut style.visuals));
     fastframe_ui::set_look(ctx, Look::studio().with_theme(Theme::studio()));
-    ctx.set_theme(egui::Theme::Light);
+    ctx.set_theme(egui::ThemePreference::System);
     ctx.set_zoom_factor(1.15);
 }
 
@@ -446,7 +456,7 @@ pub fn setup_test(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     fastframe_icons::install::<Icon>(ctx);
     fastframe_ui::set_look(ctx, Look::studio().with_theme(Theme::studio()));
-    ctx.set_theme(egui::Theme::Light);
+    ctx.set_theme(egui::ThemePreference::System);
     ctx.set_zoom_factor(1.15);
 }
 
@@ -454,7 +464,7 @@ fn menu_button(ui: &mut Ui, label: &str) -> egui::Response {
     ui.add(Button::new(label).small())
 }
 
-fn menu_bar(ui: &mut Ui, commands: &mut Vec<Command>) {
+fn menu_bar(ui: &mut Ui, commands: &mut Vec<Command>, mode: egui::ThemePreference) {
     ui.horizontal(|ui| {
         let file = menu_button(ui, "File");
         Menu::new().show(&file, |menu| {
@@ -478,6 +488,20 @@ fn menu_bar(ui: &mut Ui, commands: &mut Vec<Command>) {
             if menu.item("Refresh").clicked() {
                 commands.push(Command::Refresh);
             }
+            menu.submenu("Appearance", |menu| {
+                for (label, value) in [
+                    ("Automatic", egui::ThemePreference::System),
+                    ("Light", egui::ThemePreference::Light),
+                    ("Dark", egui::ThemePreference::Dark),
+                ] {
+                    if menu
+                        .add(MenuItem::new(label).checked(mode == value))
+                        .clicked()
+                    {
+                        commands.push(Command::SetMode(value));
+                    }
+                }
+            });
         });
 
         let favorites = menu_button(ui, "Favorites");
@@ -705,7 +729,6 @@ fn file_table(
     let max_height = ui.available_height();
     let response = Table::new(table, &columns)
         .max_height(max_height)
-        .scrollbar_mode(ScrollbarMode::Always)
         .row_height(24.0)
         .reorder_columns(true)
         .style(&PLAIN_TABLE_STYLE)
@@ -815,7 +838,7 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     let mut commands = Vec::new();
     let mut table = std::mem::take(&mut app.table);
     let mut icon_cache = std::mem::take(&mut app.icon_cache);
-    egui::Panel::top("menu").show(ui, |ui| menu_bar(ui, &mut commands));
+    egui::Panel::top("menu").show(ui, |ui| menu_bar(ui, &mut commands, app.mode));
     egui::Panel::top("toolbar").show(ui, |ui| toolbar(ui, &mut commands));
     egui::Panel::top("address").show(ui, |ui| {
         address(ui, &mut path, &mut commands);
