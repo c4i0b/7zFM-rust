@@ -26,3 +26,4 @@ sevenz-fm-core = { path = "../sevenz-fm-core" }
 [dev-dependencies]
 egui_kittest = "0.38.0"
 insta = "1"
+tempfile = "3"

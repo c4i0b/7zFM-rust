@@ -125,6 +125,18 @@ fn table_shows_the_upstream_column_order() {
 }
 
 #[test]
+fn rows_show_folder_archive_and_text_icons() {
+    let mut harness = harness();
+    harness.run();
+    let icons = ["Folder", "Archive", "Text", "Code", "Image", "File"];
+    let labels = labels(harness.root().query_all_by_role(Role::Image))
+        .into_iter()
+        .filter(|label| icons.contains(&label.as_str()))
+        .collect::<Vec<_>>();
+    insta::assert_snapshot!(labels.join("\n"));
+}
+
+#[test]
 fn dispatch_selects_and_deselects_rows() {
     let mut app = app();
     app.dispatch(Command::SelectAll);

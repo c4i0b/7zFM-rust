@@ -25,6 +25,12 @@ fastframe_icons::icons! {
         Info => lucide "info",
         Up => lucide "chevron-up",
         Down => lucide "chevron-down",
+        Folder => "folder",
+        File => "file",
+        ArchiveFile => "file-archive",
+        CodeFile => "file-code",
+        ImageFile => "file-image",
+        TextFile => "file-text",
     }
 }
 
@@ -574,6 +580,30 @@ fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>) {
     });
 }
 
+fn entry_icon(entry: &FsEntry) -> (Icon, &'static str) {
+    if entry.is_dir {
+        return (Icon::Folder, "Folder");
+    }
+    if is_archive_candidate(&entry.name) {
+        return (Icon::ArchiveFile, "Archive");
+    }
+    let extension = Path::new(&entry.name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "c" | "cpp" | "h" | "js" | "json" | "py" | "rs" | "sh" | "toml" | "ts" => {
+            (Icon::CodeFile, "Code")
+        }
+        "bmp" | "gif" | "ico" | "jpeg" | "jpg" | "png" | "svg" | "webp" => {
+            (Icon::ImageFile, "Image")
+        }
+        "log" | "md" | "rst" | "txt" => (Icon::TextFile, "Text"),
+        _ => (Icon::File, "File"),
+    }
+}
+
 fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> Option<usize> {
     let columns = [
         Column::new("name", "Name").width(260.0).fill().sortable(),
@@ -590,9 +620,20 @@ fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> Optio
         .show_cells(ui, entries.len(), |ui, cell| {
             let entry = &entries[cell.row];
             match cell.column {
-                0 => cell.label(ui, entry.name.as_str()),
-                1 => cell.label(ui, entry.size.map_or_else(String::new, format_size)),
-                _ => cell.label(ui, entry.modified.map_or_else(String::new, format_modified)),
+                0 => {
+                    let (icon, alt) = entry_icon(entry);
+                    let color = fastframe_ui::tokens(ui.ctx()).foreground;
+                    ui.horizontal(|ui| {
+                        ui.add(icon.image(color, 16.0).alt_text(alt));
+                        cell.label(ui, entry.name.as_str());
+                    });
+                }
+                1 => {
+                    cell.label(ui, entry.size.map_or_else(String::new, format_size));
+                }
+                _ => {
+                    cell.label(ui, entry.modified.map_or_else(String::new, format_modified));
+                }
             };
         });
     response.activated
