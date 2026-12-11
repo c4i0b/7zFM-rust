@@ -105,7 +105,8 @@ pub struct App {
     ctx: Option<egui::Context>,
     lister: Lister,
     icon_theme: Option<String>,
-    theme_resolved: bool,
+    installed_themes: Vec<String>,
+    theme_candidates: Vec<String>,
     icon_cache: HashMap<String, Vec<u8>>,
     background: egui::Color32,
     exit: bool,
@@ -128,7 +129,8 @@ impl App {
             ctx: None,
             lister,
             icon_theme: None,
-            theme_resolved: false,
+            installed_themes: Vec::new(),
+            theme_candidates: Vec::new(),
             icon_cache: HashMap::new(),
             background: egui::Color32::WHITE,
             exit: false,
@@ -152,7 +154,8 @@ impl App {
             ctx: None,
             lister: Arc::new(|_| Ok(Vec::new())),
             icon_theme: None,
-            theme_resolved: false,
+            installed_themes: Vec::new(),
+            theme_candidates: Vec::new(),
             icon_cache: HashMap::new(),
             background: egui::Color32::WHITE,
             exit: false,
@@ -588,24 +591,23 @@ fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>) {
     });
 }
 
-fn icon_theme() -> Option<String> {
+fn theme_candidates() -> Vec<String> {
+    let mut preferred = Vec::new();
     if let Ok(theme) = std::env::var("GTK_THEME") {
-        return Some(theme);
+        preferred.push(theme);
     }
     if let Some(theme) = freedesktop_icons::default_theme_gtk() {
-        return Some(theme);
+        preferred.push(theme);
     }
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let preferred = if desktop.contains("kde") {
-        "breeze"
-    } else if desktop.contains("gnome") {
-        "Adwaita"
-    } else {
-        return freedesktop_icons::list_themes().into_iter().next();
-    };
-    Some(preferred.to_owned())
+    preferred
+}
+
+fn icon_theme(installed: &[String], candidates: &[String]) -> Option<String> {
+    candidates
+        .iter()
+        .find(|theme| installed.contains(theme))
+        .cloned()
+        .or_else(|| installed.first().cloned())
 }
 
 fn system_icon(
@@ -719,12 +721,19 @@ fn file_table(
     cache: &mut HashMap<String, Vec<u8>>,
 ) -> (Option<usize>, bool) {
     let columns = [
-        Column::new("name", "Name").width(260.0).fill().sortable(),
+        Column::new("name", "Name")
+            .width(260.0)
+            .fill()
+            .sortable()
+            .text_center(true),
         Column::new("size", "Size")
             .width(100.0)
-            .text_right()
+            .text_center(true)
             .sortable(),
-        Column::new("modified", "Modified").width(180.0).sortable(),
+        Column::new("modified", "Modified")
+            .width(180.0)
+            .text_center(true)
+            .sortable(),
     ];
     let max_height = ui.available_height();
     let response = Table::new(table, &columns)
@@ -739,7 +748,7 @@ fn file_table(
                 0 => {
                     let color = fastframe_ui::tokens(ui.ctx()).foreground;
                     let (image, alt) = row_image(entry, theme, color, cache);
-                    ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.add(image.alt_text(alt));
                         cell.label(ui, entry.name.as_str());
                     });
@@ -828,11 +837,16 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     app.background = fastframe_ui::tokens(ui.ctx()).background;
     app.drain_pending();
 
-    if !app.theme_resolved {
-        app.icon_theme = icon_theme();
-        app.theme_resolved = true;
+    if app.installed_themes.is_empty() {
+        app.installed_themes = freedesktop_icons::list_themes();
+        app.theme_candidates = theme_candidates();
     }
-    let theme = app.icon_theme.clone();
+    let resolved = icon_theme(&app.installed_themes, &app.theme_candidates);
+    if resolved != app.icon_theme {
+        app.icon_theme = resolved.clone();
+        app.icon_cache.clear();
+    }
+    let theme = resolved;
     let mut path = app.display_path();
     let entries = app.visible_entries();
     let mut commands = Vec::new();
@@ -994,6 +1008,23 @@ mod tests {
         let debug = format!("{prompt:?}");
         assert!(!debug.contains("secret"));
         assert!(debug.contains("<redacted>"));
+    }
+
+    #[test]
+    fn icon_theme_uses_only_installed_themes() {
+        let installed = ["breeze".to_owned(), "Adwaita".to_owned()];
+        let candidates = ["breeze".to_owned()];
+        assert_eq!(
+            icon_theme(&installed, &candidates).as_deref(),
+            Some("breeze")
+        );
+        let candidates = ["missing".to_owned()];
+        assert_eq!(
+            icon_theme(&installed, &candidates).as_deref(),
+            Some("breeze")
+        );
+        let installed = ["onlytheme".to_owned()];
+        assert_eq!(icon_theme(&installed, &[]).as_deref(), Some("onlytheme"));
     }
 
     #[test]
