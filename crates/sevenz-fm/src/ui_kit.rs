@@ -836,7 +836,17 @@ pub fn plain_menu_entry(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::
 }
 
 pub fn popup(response: &egui::Response, id: egui::Id, body: impl FnOnce(&mut egui::Ui)) {
-    egui::Popup::context_menu(response).id(id).show(body);
+    let viewport = response.ctx.content_rect();
+    let anchor = response.interact_rect;
+    let max_height = (anchor.top() - viewport.top())
+        .max(viewport.bottom() - anchor.bottom())
+        .min(viewport.height() - 16.0)
+        .max(48.0);
+    egui::Popup::context_menu(response).id(id).show(|ui| {
+        egui::ScrollArea::vertical()
+            .max_height(max_height)
+            .show(ui, body);
+    });
 }
 
 pub fn column_menu(
@@ -1000,34 +1010,42 @@ pub fn address_row(ui: &mut egui::Ui, row: AddressRow<'_>) -> (Option<String>, f
             .align_alternatives(&[])
             .width(row_rect.width() - 10.0)
             .show(|ui| {
-                path_combo_surface(ui);
-                for (depth, ancestor) in ancestors.iter().enumerate() {
-                    let icon = if ancestor == "/" {
-                        crate::chrome::Icon::Drive
-                    } else {
-                        crate::chrome::Icon::Folder
-                    };
-                    if path_choice(ui, ancestor, depth, icon) {
-                        navigate = Some(ancestor.clone());
-                    }
-                }
-                let extra: Vec<_> = roots
-                    .iter()
-                    .filter(|root| !ancestors.contains(root))
-                    .collect();
-                if !extra.is_empty() {
-                    ui.separator();
-                    for root in extra {
-                        let icon = if root.starts_with('/') {
-                            crate::chrome::Icon::Drive
-                        } else {
-                            crate::chrome::Icon::Folder
-                        };
-                        if path_choice(ui, root, 0, icon) {
-                            navigate = Some(root.clone());
+                let viewport = ui.ctx().content_rect();
+                let max_height = (viewport.bottom() - band_bottom - 8.0)
+                    .min(viewport.height() - 16.0)
+                    .max(48.0);
+                egui::ScrollArea::vertical()
+                    .max_height(max_height)
+                    .show(ui, |ui| {
+                        path_combo_surface(ui);
+                        for (depth, ancestor) in ancestors.iter().enumerate() {
+                            let icon = if ancestor == "/" {
+                                crate::chrome::Icon::Drive
+                            } else {
+                                crate::chrome::Icon::Folder
+                            };
+                            if path_choice(ui, ancestor, depth, icon) {
+                                navigate = Some(ancestor.clone());
+                            }
                         }
-                    }
-                }
+                        let extra: Vec<_> = roots
+                            .iter()
+                            .filter(|root| !ancestors.contains(root))
+                            .collect();
+                        if !extra.is_empty() {
+                            ui.separator();
+                            for root in extra {
+                                let icon = if root.starts_with('/') {
+                                    crate::chrome::Icon::Drive
+                                } else {
+                                    crate::chrome::Icon::Folder
+                                };
+                                if path_choice(ui, root, 0, icon) {
+                                    navigate = Some(root.clone());
+                                }
+                            }
+                        }
+                    });
             });
     }
     (navigate, band_bottom)
@@ -1412,6 +1430,36 @@ pub fn detail_row(ui: &mut egui::Ui, row: DetailRow<'_>) -> egui::Response {
 
 pub fn menu_bar(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
     egui::menu::MenuBar::new().ui(ui, body);
+}
+
+fn menu_scroll_height(ui: &egui::Ui) -> f32 {
+    let viewport = ui.ctx().content_rect();
+    let reserved = ui.spacing().interact_size.y * 2.0 + 12.0;
+    (viewport.height() - reserved).max(ui.spacing().interact_size.y * 2.0)
+}
+
+pub fn menu_button(
+    ui: &mut egui::Ui,
+    label: impl Into<egui::WidgetText>,
+    body: impl FnOnce(&mut egui::Ui),
+) {
+    egui::menu::MenuButton::new(label.into()).ui(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(menu_scroll_height(ui))
+            .show(ui, body);
+    });
+}
+
+pub fn sub_menu_button(
+    ui: &mut egui::Ui,
+    label: impl Into<egui::WidgetText>,
+    body: impl FnOnce(&mut egui::Ui),
+) {
+    egui::menu::SubMenuButton::new(label.into()).ui(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(menu_scroll_height(ui))
+            .show(ui, body);
+    });
 }
 
 pub fn toolbar_panel(

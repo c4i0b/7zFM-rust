@@ -45,6 +45,9 @@ fn switch_language(harness: &mut Harness<'static, App>, locale: Locale) {
         Locale::De => Str::LocaleDe,
         Locale::Fr => Str::LocaleFr,
     };
+    let entry = harness.root().get_by_label(name.text(Locale::En));
+    entry.scroll_to_me();
+    harness.run();
     harness.root().get_by_label(name.text(Locale::En)).click();
     harness.run();
     if locale.is_cjk() {

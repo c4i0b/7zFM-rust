@@ -791,7 +791,7 @@ impl App {
         let menubar = egui::Panel::top("menubar").show(ui, |ui| {
             let mut command: Option<Command> = None;
             ui_kit::menu_bar(ui, |ui| {
-                egui::menu::MenuButton::new(Str::MenuFile.text(locale)).ui(ui, |ui| {
+                ui_kit::menu_button(ui, Str::MenuFile.text(locale), |ui| {
                     if ui.button(Str::MenuOpenArchive.text(locale)).clicked() {
                         command = Some(Command::RequestDialog {
                             kind: DialogKind::OpenArchive,
@@ -835,7 +835,7 @@ impl App {
                             panel: self.focused_panel,
                         });
                     }
-                    egui::menu::SubMenuButton::new(Str::MenuCrc.text(locale)).ui(ui, |ui| {
+                    ui_kit::sub_menu_button(ui, Str::MenuCrc.text(locale), |ui| {
                         for (label, algorithm) in crate::command::HASH_ALGORITHMS {
                             if ui.button(label.text(locale)).clicked() {
                                 command = Some(Command::RequestHash { algorithm });
@@ -858,7 +858,7 @@ impl App {
                         });
                     }
                 });
-                egui::menu::MenuButton::new(Str::MenuEdit.text(locale)).ui(ui, |ui| {
+                ui_kit::menu_button(ui, Str::MenuEdit.text(locale), |ui| {
                     if ui.button(Str::MenuSelectAll.text(locale)).clicked() {
                         command = Some(Command::SelectAllPanel {
                             panel: self.focused_panel,
@@ -905,7 +905,7 @@ impl App {
                         });
                     }
                 });
-                egui::menu::MenuButton::new(Str::MenuView.text(locale)).ui(ui, |ui| {
+                ui_kit::menu_button(ui, Str::MenuView.text(locale), |ui| {
                     let panel = self.focused_panel;
                     let mode = self.panels[panel].view_mode;
                     for (label, variant) in [
@@ -949,7 +949,7 @@ impl App {
                     if response.clicked() {
                         command = Some(Command::ToggleTree);
                     }
-                    egui::menu::SubMenuButton::new(Str::MenuToolbars.text(locale)).ui(ui, |ui| {
+                    ui_kit::sub_menu_button(ui, Str::MenuToolbars.text(locale), |ui| {
                         let options = self.view_options;
                         for (label, option, enabled) in [
                             (
@@ -1035,7 +1035,7 @@ impl App {
                         command = Some(Command::RefreshPanels);
                     }
                     ui.separator();
-                    egui::menu::SubMenuButton::new(Str::MenuTheme.text(locale)).ui(ui, |ui| {
+                    ui_kit::sub_menu_button(ui, Str::MenuTheme.text(locale), |ui| {
                         for theme in ThemeId::ALL {
                             let selected = theme == self.theme;
                             let label = theme.label().text(locale);
@@ -1048,7 +1048,7 @@ impl App {
                             }
                         }
                     });
-                    egui::menu::SubMenuButton::new(Str::MenuMode.text(locale)).ui(ui, |ui| {
+                    ui_kit::sub_menu_button(ui, Str::MenuMode.text(locale), |ui| {
                         for mode in ThemeMode::ALL {
                             let selected = mode == self.theme_mode;
                             let label = mode.label().text(locale);
@@ -1062,7 +1062,7 @@ impl App {
                         }
                     });
                 });
-                egui::menu::MenuButton::new(Str::MenuFavorites.text(locale)).ui(ui, |ui| {
+                ui_kit::menu_button(ui, Str::MenuFavorites.text(locale), |ui| {
                     if ui.button(Str::MenuAddToFavorites.text(locale)).clicked() {
                         command = Some(Command::AddFavorite {
                             panel: self.focused_panel,
@@ -1100,7 +1100,7 @@ impl App {
                         }
                     }
                 });
-                egui::menu::MenuButton::new(Str::MenuTools.text(locale)).ui(ui, |ui| {
+                ui_kit::menu_button(ui, Str::MenuTools.text(locale), |ui| {
                     if ui.button(Str::MenuOptions.text(locale)).clicked() {
                         command = Some(Command::OpenOptions);
                     }
@@ -1121,7 +1121,7 @@ impl App {
                         }
                     }
                 });
-                egui::menu::MenuButton::new(Str::MenuHelp.text(locale)).ui(ui, |ui| {
+                ui_kit::menu_button(ui, Str::MenuHelp.text(locale), |ui| {
                     if ui.button(Str::MenuHelpContents.text(locale)).clicked() {
                         command = Some(Command::ShowHelp);
                     }

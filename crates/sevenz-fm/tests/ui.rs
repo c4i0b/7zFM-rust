@@ -1,6 +1,6 @@
 use egui::accesskit::{Role, Toggled};
-use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::{Harness, Node};
 use sevenz_fm::theme::{self, ThemeId, ThemeMode};
 use sevenz_fm::{
     App, Column, Command, DialogKind, ExternalTool, FileOverwrite, FsEntry, FsOp, HELP_URL,
@@ -5199,7 +5199,7 @@ fn create_file_dialog_uses_upstream_captions_and_dispatches_a_file_worker_parity
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     open_top_menu(&mut harness, "File");
-    click_menu_entry(&harness, "Create File");
+    click_menu_entry(&mut harness, "Create File");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -5657,7 +5657,14 @@ fn right_click_at(harness: &mut Harness<'static, App>, pos: egui::Pos2) {
     harness.run();
 }
 
-fn click_context_entry(harness: &Harness<'static, App>, label: &str) {
+fn click_context_entry(harness: &mut Harness<'static, App>, label: &str) {
+    harness
+        .root()
+        .query_all_by_label(label)
+        .last()
+        .unwrap_or_else(|| panic!("{label} is not in the context menu"))
+        .scroll_to_me();
+    harness.run();
     harness
         .root()
         .query_all_by_label(label)
@@ -5766,7 +5773,7 @@ fn right_clicking_an_unselected_row_selects_it_and_opens_its_file_menu() {
     assert!(selection.selected.contains("readme.txt"));
     assert!(!selection.selected.contains("sub"));
     harness.root().get_by_label("Copy To…");
-    click_context_entry(&harness, "7-Zip");
+    click_context_entry(&mut harness, "7-Zip");
     harness.run();
     harness.root().get_by_label("Add to \"readme.7z\"");
 }
@@ -5807,7 +5814,7 @@ fn right_clicking_a_value_cell_opens_the_same_file_menu_and_selects_its_row() {
         before + 1,
         "the whole-row right-click must open the file menu"
     );
-    click_context_entry(&harness, "7-Zip");
+    click_context_entry(&mut harness, "7-Zip");
     harness.run();
     harness.root().get_by_label("Add to \"arc.7z\"");
 }
@@ -5946,7 +5953,7 @@ fn context_menu_open_navigates_a_directory_in_the_clicked_panel_parity_ctx_open(
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
 
     right_click_row(&mut harness, "sub");
-    click_context_entry(&harness, "Open");
+    click_context_entry(&mut harness, "Open");
     harness.run();
 
     assert_eq!(
@@ -5966,7 +5973,7 @@ fn context_menu_open_inside_mounts_an_archive_in_the_clicked_panel_parity_ctx_op
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
 
     right_click_row(&mut harness, "arc.7z");
-    click_context_entry(&harness, "Open Inside");
+    click_context_entry(&mut harness, "Open Inside");
     harness.run();
 
     assert_eq!(
@@ -5995,7 +6002,7 @@ fn context_menu_file_operations_dispatch_for_the_right_clicked_panel_parity_ctx_
         assert_eq!(harness.state().focused_panel, 0);
 
         right_click_row(&mut harness, "gamma.txt");
-        click_context_entry(&harness, label);
+        click_context_entry(&mut harness, label);
         harness.run();
 
         assert_eq!(harness.state().last_command(), Some(&expected), "{label}");
@@ -6011,7 +6018,7 @@ fn context_menu_rename_dispatches_for_the_right_clicked_panel_parity_ctx_rename(
     assert_eq!(harness.state().focused_panel, 0);
 
     right_click_row(&mut harness, "gamma.txt");
-    click_context_entry(&harness, "Rename");
+    click_context_entry(&mut harness, "Rename");
     harness.run();
 
     assert_eq!(
@@ -6028,7 +6035,7 @@ fn context_menu_create_file_dispatches_for_the_right_clicked_panel_parity_ctx_cr
     assert_eq!(harness.state().focused_panel, 0);
 
     right_click_row(&mut harness, "gamma.txt");
-    click_context_entry(&harness, "Create File");
+    click_context_entry(&mut harness, "Create File");
     harness.run();
 
     assert_eq!(
@@ -6058,10 +6065,10 @@ fn context_menu_crc_submenu_dispatches_every_upstream_algorithm_parity_ctx_crc()
         ("*", HashAlgorithm::All),
     ] {
         right_click_row(&mut harness, "gamma.txt");
-        click_context_entry(&harness, "CRC");
+        click_context_entry(&mut harness, "CRC");
         harness.run();
         harness.run();
-        click_context_entry(&harness, label);
+        click_context_entry(&mut harness, label);
         harness.run();
         assert_eq!(
             harness.state().last_command(),
@@ -6093,7 +6100,7 @@ fn context_menu_view_edit_and_open_outside_launch_the_configured_tools_parity_ct
         ("Open Outside", ExternalTool::OpenOutside),
     ] {
         right_click_row(&mut harness, "readme.txt");
-        click_context_entry(&harness, label);
+        click_context_entry(&mut harness, label);
         harness.run();
         assert_eq!(
             harness.state().last_command(),
@@ -6163,7 +6170,7 @@ fn context_menu_seven_zip_submenu_prefills_or_runs_the_add_flow_parity_ctx_7z() 
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
 
     right_click_row(&mut harness, "readme.txt");
-    click_context_entry(&harness, "7-Zip");
+    click_context_entry(&mut harness, "7-Zip");
     harness.run();
     for label in [
         "Add to archive...",
@@ -6176,7 +6183,7 @@ fn context_menu_seven_zip_submenu_prefills_or_runs_the_add_flow_parity_ctx_7z() 
             "{label} must be in the 7-Zip submenu"
         );
     }
-    click_context_entry(&harness, "Add to archive...");
+    click_context_entry(&mut harness, "Add to archive...");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6198,9 +6205,9 @@ fn context_menu_seven_zip_submenu_prefills_or_runs_the_add_flow_parity_ctx_7z() 
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     right_click_row(&mut harness, "readme.txt");
-    click_context_entry(&harness, "7-Zip");
+    click_context_entry(&mut harness, "7-Zip");
     harness.run();
-    click_context_entry(&harness, "Add to \"readme.zip\"");
+    click_context_entry(&mut harness, "Add to \"readme.zip\"");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6235,7 +6242,7 @@ fn context_menu_split_dialog_renders_and_dispatches_a_real_file_parity_ctx_split
     wait_panel_ready(&mut harness, 0);
 
     right_click_row(&mut harness, "payload.bin");
-    click_context_entry(&harness, "Split file...");
+    click_context_entry(&mut harness, "Split file...");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6284,7 +6291,7 @@ fn context_menu_combine_dialog_renders_and_dispatches_the_selected_volumes_parit
     wait_panel_ready(&mut harness, 0);
 
     right_click_row(&mut harness, "payload.bin.001");
-    click_context_entry(&harness, "Combine files...");
+    click_context_entry(&mut harness, "Combine files...");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6333,7 +6340,7 @@ fn context_menu_combine_reports_a_file_it_cannot_detect_as_a_split_volume_parity
     wait_panel_ready(&mut harness, 0);
 
     right_click_row(&mut harness, "notes.txt");
-    click_context_entry(&harness, "Combine files...");
+    click_context_entry(&mut harness, "Combine files...");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6387,13 +6394,179 @@ fn dismissing_the_context_menu_keeps_the_right_click_selection_and_adds_no_comma
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
+fn small_window_harness() -> Harness<'static, App> {
+    Harness::builder()
+        .with_size([380.0, 300.0])
+        .with_max_steps(16)
+        .with_context_setup(sevenz_fm::install_cjk_font)
+        .build_ui_state(|ui, app: &mut App| app.render(ui), app())
+}
+
+fn popup_menu<'a>(harness: &'a Harness<'static, App>, caption: &'a str) -> Node<'a> {
+    harness
+        .root()
+        .get_by_label(caption)
+        .children()
+        .find(|node| node.accesskit_node().role() == Role::Menu)
+        .unwrap_or_else(|| panic!("{caption} menu is not open"))
+}
+
+fn collect_menu_buttons(node: Node<'_>, items: &mut Vec<(String, egui::Rect)>) {
+    for child in node.children() {
+        if child.accesskit_node().role() == Role::Button
+            && let Some(label) = child.accesskit_node().label()
+        {
+            items.push((label.to_owned(), child.rect()));
+        }
+        collect_menu_buttons(child, items);
+    }
+}
+
+fn menu_item_rects(harness: &Harness<'static, App>, caption: &str) -> Vec<(String, egui::Rect)> {
+    let mut items = Vec::new();
+    collect_menu_buttons(popup_menu(harness, caption), &mut items);
+    items
+}
+
+fn collect_scroll_bars(node: Node<'_>, rects: &mut Vec<egui::Rect>) {
+    for child in node.children() {
+        if child.accesskit_node().role() == Role::ScrollBar {
+            rects.push(child.rect());
+        }
+        collect_scroll_bars(child, rects);
+    }
+}
+
+fn assert_popup_surface_inside(harness: &Harness<'static, App>, caption: &str, popup: Node<'_>) {
+    let viewport = harness.ctx.content_rect();
+    let mut bars = Vec::new();
+    collect_scroll_bars(popup, &mut bars);
+    if bars.is_empty() {
+        let mut items = Vec::new();
+        collect_menu_buttons(popup, &mut items);
+        for (label, rect) in items {
+            assert!(
+                viewport.contains_rect(rect),
+                "{caption} item {label} sits outside the {viewport:?} viewport: {rect:?}"
+            );
+        }
+    }
+    for rect in bars {
+        assert!(
+            viewport.contains_rect(rect),
+            "{caption} scroll surface sits outside the {viewport:?} viewport: {rect:?}"
+        );
+    }
+}
+
+fn assert_every_item_reachable(
+    harness: &mut Harness<'static, App>,
+    caption: &str,
+    labels: Vec<String>,
+) {
+    assert!(!labels.is_empty(), "{caption} menu has no items");
+    let viewport = harness.ctx.content_rect();
+    for label in labels {
+        popup_menu(harness, caption)
+            .get_by_label(&label)
+            .scroll_to_me();
+        harness.run();
+        let rect = popup_menu(harness, caption).get_by_label(&label).rect();
+        assert!(
+            viewport.contains_rect(rect),
+            "{caption} item {label} cannot be brought inside the {viewport:?} viewport: {rect:?}"
+        );
+    }
+}
+
 fn open_top_menu(harness: &mut Harness<'static, App>, label: &str) {
     harness.root().get_by_label(label).click();
     harness.run();
 }
 
-fn click_menu_entry(harness: &Harness<'static, App>, label: &str) {
+fn open_small_window_menu(harness: &mut Harness<'static, App>, label: &str) {
+    open_top_menu(harness, label);
+    harness.run();
+}
+
+fn click_menu_entry(harness: &mut Harness<'static, App>, label: &str) {
+    harness.root().get_by_label(label).scroll_to_me();
+    harness.run();
     harness.root().get_by_label(label).click();
+}
+
+#[test]
+fn every_top_level_menu_stays_inside_a_small_window_and_scrolls_to_all_items() {
+    let mut harness = small_window_harness();
+    harness.run();
+    for caption in ["File", "Edit", "View", "Favorites", "Tools", "Help"] {
+        open_small_window_menu(&mut harness, caption);
+        assert_popup_surface_inside(&harness, caption, popup_menu(&harness, caption));
+        let labels: Vec<String> = menu_item_rects(&harness, caption)
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect();
+        assert_every_item_reachable(&mut harness, caption, labels);
+        harness.root().get_by_label(caption).click();
+        harness.run();
+    }
+}
+
+#[test]
+fn crc_toolbars_theme_and_mode_submenus_stay_inside_a_small_window() {
+    let mut harness = small_window_harness();
+    harness.run();
+    for (parent, caption) in [
+        ("File", "CRC"),
+        ("View", "Toolbars"),
+        ("View", "Theme"),
+        ("View", "Mode"),
+    ] {
+        open_small_window_menu(&mut harness, parent);
+        popup_menu(&harness, parent)
+            .get_by_label(caption)
+            .scroll_to_me();
+        harness.run();
+        popup_menu(&harness, parent).get_by_label(caption).click();
+        harness.run();
+        harness.run();
+        let submenu = popup_menu(&harness, parent)
+            .get_by_label(caption)
+            .children()
+            .find(|node| node.accesskit_node().role() == Role::Menu)
+            .unwrap_or_else(|| panic!("{caption} submenu is not open"));
+        assert_popup_surface_inside(&harness, caption, submenu);
+        let mut items = Vec::new();
+        collect_menu_buttons(submenu, &mut items);
+        let labels: Vec<String> = items.into_iter().map(|(label, _)| label).collect();
+        assert!(!labels.is_empty(), "{caption} submenu has no items");
+        let viewport = harness.ctx.content_rect();
+        for label in labels {
+            submenu_label(&harness, parent, caption, &label).scroll_to_me();
+            harness.run();
+            let rect = submenu_label(&harness, parent, caption, &label).rect();
+            assert!(
+                viewport.contains_rect(rect),
+                "{caption} item {label} cannot be brought inside the {viewport:?} viewport: {rect:?}"
+            );
+        }
+        harness.root().get_by_label(parent).click();
+        harness.run();
+    }
+}
+
+fn submenu_label<'a>(
+    harness: &'a Harness<'static, App>,
+    parent: &'a str,
+    caption: &'a str,
+    label: &'a str,
+) -> Node<'a> {
+    popup_menu(harness, parent)
+        .get_by_label(caption)
+        .children()
+        .find(|node| node.accesskit_node().role() == Role::Menu)
+        .unwrap_or_else(|| panic!("{caption} submenu is not open"))
+        .get_by_label(label)
 }
 
 #[test]
@@ -6448,7 +6621,7 @@ fn view_menu_refresh_and_ctrl_r_restart_the_panel_listing_parity_m_view_refresh(
     });
     let before = calls.load(Ordering::SeqCst);
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "Refresh");
+    click_menu_entry(&mut harness, "Refresh");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6580,7 +6753,7 @@ fn favorites_menu_adds_the_focused_folder_and_navigates_to_a_saved_one_parity_m_
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     open_top_menu(&mut harness, "Favorites");
-    click_menu_entry(&harness, "Add folder to Favorites as");
+    click_menu_entry(&mut harness, "Add folder to Favorites as");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6596,6 +6769,13 @@ fn favorites_menu_adds_the_focused_folder_and_navigates_to_a_saved_one_parity_m_
         app.panels[0].path == fake_path(&["other"])
     });
     open_top_menu(&mut harness, "Favorites");
+    harness
+        .root()
+        .query_all_by_label(&fake_path(&["root"]))
+        .last()
+        .expect("favorite entry")
+        .scroll_to_me();
+    harness.run();
     harness
         .root()
         .query_all_by_label(&fake_path(&["root"]))
@@ -6627,7 +6807,7 @@ fn f1_and_help_contents_open_the_host_documentation_parity_a_vk_f1_parity_m_help
     assert_eq!(harness.state().last_command(), Some(&Command::ShowHelp));
     assert_eq!(opened.lock().unwrap().as_slice(), [HELP_URL]);
     open_top_menu(&mut harness, "Help");
-    click_menu_entry(&harness, "Contents...");
+    click_menu_entry(&mut harness, "Contents...");
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::ShowHelp));
     assert_eq!(opened.lock().unwrap().as_slice(), [HELP_URL, HELP_URL]);
@@ -6648,7 +6828,7 @@ fn help_about_entry_opens_a_window_parity_m_about() {
     let mut harness = state_harness(panel_app());
     harness.run();
     open_top_menu(&mut harness, "Help");
-    click_menu_entry(&harness, "About 7-Zip...");
+    click_menu_entry(&mut harness, "About 7-Zip...");
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::ShowAbout));
     harness.root().get_by_label("About 7-Zip");
@@ -6734,7 +6914,7 @@ fn select_and_deselect_by_mask_and_type_change_the_focused_panel_selection_parit
     });
     harness.run();
     open_top_menu(&mut harness, "Edit");
-    click_menu_entry(&harness, "Select...");
+    click_menu_entry(&mut harness, "Select...");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6759,7 +6939,7 @@ fn select_and_deselect_by_mask_and_type_change_the_focused_panel_selection_parit
             .collect()
     );
     open_top_menu(&mut harness, "Edit");
-    click_menu_entry(&harness, "Deselect...");
+    click_menu_entry(&mut harness, "Deselect...");
     harness.run();
     harness.state_mut().selection_dialog.mask = "beta*".to_owned();
     harness.root().get_by_label("OK").click();
@@ -6771,7 +6951,7 @@ fn select_and_deselect_by_mask_and_type_change_the_focused_panel_selection_parit
             .contains("beta.txt")
     );
     open_top_menu(&mut harness, "Edit");
-    click_menu_entry(&harness, "Select by Type");
+    click_menu_entry(&mut harness, "Select by Type");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6781,7 +6961,7 @@ fn select_and_deselect_by_mask_and_type_change_the_focused_panel_selection_parit
         })
     );
     open_top_menu(&mut harness, "Edit");
-    click_menu_entry(&harness, "Deselect by Type");
+    click_menu_entry(&mut harness, "Deselect by Type");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6791,7 +6971,7 @@ fn select_and_deselect_by_mask_and_type_change_the_focused_panel_selection_parit
         })
     );
     open_top_menu(&mut harness, "Edit");
-    click_menu_entry(&harness, "Deselect All");
+    click_menu_entry(&mut harness, "Deselect All");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6838,7 +7018,7 @@ fn flat_view_lists_nested_files_and_toggles_back_parity_m_view_flat_view() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "Flat View");
+    click_menu_entry(&mut harness, "Flat View");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6873,7 +7053,7 @@ fn list_and_details_view_modes_change_the_rendered_columns_parity_m_view_list_pa
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     harness.root().get_by_label("Size");
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "List");
+    click_menu_entry(&mut harness, "List");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -6885,7 +7065,7 @@ fn list_and_details_view_modes_change_the_rendered_columns_parity_m_view_list_pa
     assert!(harness.root().query_by_label("Size").is_none());
     harness.root().get_by_label("alpha.txt");
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "Details");
+    click_menu_entry(&mut harness, "Details");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -7134,7 +7314,7 @@ fn open_root_folder_and_up_one_level_navigate_the_focused_panel_parity_m_open_ro
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     wait_for(&mut harness, |app| app.panels[0].list_rx.is_none());
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "Open Root Folder");
+    click_menu_entry(&mut harness, "Open Root Folder");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -7152,7 +7332,7 @@ fn open_root_folder_and_up_one_level_navigate_the_focused_panel_parity_m_open_ro
         app.panels[0].path == fake_path(&["root"])
     });
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "Up One Level");
+    click_menu_entry(&mut harness, "Up One Level");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -7168,7 +7348,7 @@ fn tools_options_entry_opens_the_upstream_options_window_parity_m_options_parity
     let mut harness = cjk_harness(panel_app());
     harness.run();
     open_top_menu(&mut harness, "Tools");
-    click_menu_entry(&harness, "Options...");
+    click_menu_entry(&mut harness, "Options...");
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::OpenOptions));
     let root = harness.root();
@@ -7781,7 +7961,7 @@ fn f3_f4_and_edit_diff_launch_the_configured_external_tools_parity_m_diff() {
         );
     }
     open_top_menu(&mut harness, "Edit");
-    click_menu_entry(&harness, "Diff");
+    click_menu_entry(&mut harness, "Diff");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -7869,7 +8049,7 @@ fn messages_dialog_lists_real_operation_errors_and_closes_parity_d_messagesdialo
             .contains(&"7zz exited with 2: cannot open".to_owned())
     );
     open_top_menu(&mut harness, "Tools");
-    click_menu_entry(&harness, "Diagnostic messages");
+    click_menu_entry(&mut harness, "Diagnostic messages");
     harness.run();
     assert_eq!(harness.state().last_command(), Some(&Command::ShowMessages));
     let root = harness.root();
@@ -7898,7 +8078,7 @@ fn view_large_icons_switches_the_panel_to_large_icon_rows_parity_m_view_large_ic
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "Large Icons");
+    click_menu_entry(&mut harness, "Large Icons");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -7928,7 +8108,7 @@ fn view_small_icons_switches_to_smaller_icon_rows_than_large_icons_parity_m_view
     harness.run();
     let large = harness.root().get_by_label("alpha.txt").rect();
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "Small Icons");
+    click_menu_entry(&mut harness, "Small Icons");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -7955,7 +8135,7 @@ fn view_type_sort_dispatches_the_core_type_key_parity_m_view_arange_by_type() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "Type");
+    click_menu_entry(&mut harness, "Type");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -7973,7 +8153,7 @@ fn view_unsorted_dispatches_the_core_unsorted_key_parity_m_view_arange_no_sort()
     harness.run();
     wait_for(&mut harness, |app| !app.panels[0].entries.is_empty());
     open_top_menu(&mut harness, "View");
-    click_menu_entry(&harness, "Unsorted");
+    click_menu_entry(&mut harness, "Unsorted");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8006,7 +8186,7 @@ fn view_archive_toolbar_toggle_hides_and_restores_only_the_archive_group_parity_
     let mut harness = state_harness(default_panel_app());
     harness.run();
     open_toolbars_submenu(&mut harness);
-    click_menu_entry(&harness, "Archive Toolbar");
+    click_menu_entry(&mut harness, "Archive Toolbar");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8019,7 +8199,7 @@ fn view_archive_toolbar_toggle_hides_and_restores_only_the_archive_group_parity_
     assert!(harness.root().query_by_label("Extract").is_none());
     harness.root().get_by_label("Copy");
     open_toolbars_submenu(&mut harness);
-    click_menu_entry(&harness, "Archive Toolbar");
+    click_menu_entry(&mut harness, "Archive Toolbar");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8037,7 +8217,7 @@ fn view_standard_toolbar_toggle_hides_and_restores_only_the_standard_group_parit
     let mut harness = state_harness(default_panel_app());
     harness.run();
     open_toolbars_submenu(&mut harness);
-    click_menu_entry(&harness, "Standard Toolbar");
+    click_menu_entry(&mut harness, "Standard Toolbar");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8050,7 +8230,7 @@ fn view_standard_toolbar_toggle_hides_and_restores_only_the_standard_group_parit
     assert!(harness.root().query_by_label("Copy").is_none());
     harness.root().get_by_label("Extract");
     open_toolbars_submenu(&mut harness);
-    click_menu_entry(&harness, "Standard Toolbar");
+    click_menu_entry(&mut harness, "Standard Toolbar");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8069,7 +8249,7 @@ fn view_large_buttons_toggle_changes_the_toolbar_button_rect_parity_m_view_toolb
     harness.run();
     let small = harness.root().get_by_label("Extract").rect();
     open_toolbars_submenu(&mut harness);
-    click_menu_entry(&harness, "Large Buttons");
+    click_menu_entry(&mut harness, "Large Buttons");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8094,7 +8274,7 @@ fn view_show_buttons_text_toggle_narrows_but_keeps_the_button_labels_parity_m_vi
     harness.run();
     let with_text = harness.root().get_by_label("Extract").rect();
     open_toolbars_submenu(&mut harness);
-    click_menu_entry(&harness, "Show Buttons Text");
+    click_menu_entry(&mut harness, "Show Buttons Text");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8155,7 +8335,7 @@ fn right_clicking_a_column_header_hides_and_restores_columns_parity_ctx_columns(
 
     harness.root().get_by_label("Name").click_secondary();
     harness.run();
-    click_context_entry(&harness, "Size");
+    click_context_entry(&mut harness, "Size");
     harness.run();
     assert!(harness.state().panels[0].columns.visible(Column::Size));
     harness.root().get_by_label("Size");
@@ -8351,7 +8531,7 @@ fn tools_benchmark_opens_the_options_dialog_and_dispatches_the_core_runner_parit
     let mut harness = cjk_harness(app);
     harness.run();
     open_top_menu(&mut harness, "Tools");
-    click_menu_entry(&harness, "Benchmark");
+    click_menu_entry(&mut harness, "Benchmark");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8395,7 +8575,7 @@ fn tools_benchmark_progress_reuses_the_shared_cancel_confirmation() {
     let mut harness = cjk_harness(app);
     harness.run();
     open_top_menu(&mut harness, "Tools");
-    click_menu_entry(&harness, "Benchmark");
+    click_menu_entry(&mut harness, "Benchmark");
     harness.run();
     harness.root().get_by_label("OK").click();
     harness.run();
@@ -8413,7 +8593,7 @@ fn tools_benchmark_progress_reuses_the_shared_cancel_confirmation() {
     });
     assert!(cancelled.load(Ordering::SeqCst));
     open_top_menu(&mut harness, "Tools");
-    click_menu_entry(&harness, "Benchmark");
+    click_menu_entry(&mut harness, "Benchmark");
     harness.run();
     harness.root().get_by_label("OK").click();
     harness.run();
@@ -8433,7 +8613,7 @@ fn file_crc_submenu_offers_every_upstream_algorithm_parity_m_crc_parity_m_crc32_
     ] {
         harness.root().get_by_label(label);
     }
-    click_menu_entry(&harness, "SHA3-256");
+    click_menu_entry(&mut harness, "SHA3-256");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8535,7 +8715,7 @@ fn checksum_window_shows_upstream_captions_and_the_digest_parity_s_checksum_calc
     let mut harness = state_harness(app);
     harness.run();
     open_crc_submenu(&mut harness);
-    click_menu_entry(&harness, "CRC-32");
+    click_menu_entry(&mut harness, "CRC-32");
     harness.run();
     harness
         .root()
@@ -8563,7 +8743,7 @@ fn hash_operation_reuses_the_progress_cancel_and_slot_parity_s_progress_ask_canc
     let mut harness = state_harness(app);
     harness.run();
     open_crc_submenu(&mut harness);
-    click_menu_entry(&harness, "CRC-32");
+    click_menu_entry(&mut harness, "CRC-32");
     harness.run();
     wait_for_rendered(&mut harness, "working");
     harness
@@ -8582,7 +8762,7 @@ fn hash_operation_reuses_the_progress_cancel_and_slot_parity_s_progress_ask_canc
     });
     assert!(cancelled.load(Ordering::SeqCst));
     open_crc_submenu(&mut harness);
-    click_menu_entry(&harness, "CRC-32");
+    click_menu_entry(&mut harness, "CRC-32");
     harness.run();
     assert_eq!(harness.state().status.as_deref(), Some("hashing 1 items"));
 }
@@ -8603,7 +8783,7 @@ fn tools_format_info_dispatches_and_shows_the_formats_output_parity_cli_i() {
     let mut harness = cjk_harness(app);
     harness.run();
     open_top_menu(&mut harness, "Tools");
-    click_menu_entry(&harness, "Show information about supported formats");
+    click_menu_entry(&mut harness, "Show information about supported formats");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8646,7 +8826,7 @@ fn file_delete_from_archive_uses_selected_entries_in_a_mounted_archive_parity_cl
     });
     harness.run();
     open_top_menu(&mut harness, "File");
-    click_menu_entry(&harness, "Delete files from archive");
+    click_menu_entry(&mut harness, "Delete files from archive");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -8699,7 +8879,7 @@ fn file_delete_from_archive_uses_a_selected_archive_file_parity_cli_d() {
     });
     harness.run();
     open_top_menu(&mut harness, "File");
-    click_menu_entry(&harness, "Delete files from archive");
+    click_menu_entry(&mut harness, "Delete files from archive");
     harness.run();
     assert_eq!(
         harness.state().archive_edit.archive,
@@ -8748,7 +8928,7 @@ fn file_rename_in_archive_collects_the_new_name_and_dispatches_parity_cli_rn() {
     });
     harness.run();
     open_top_menu(&mut harness, "File");
-    click_menu_entry(&harness, "Rename files in archive");
+    click_menu_entry(&mut harness, "Rename files in archive");
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -9615,6 +9795,8 @@ fn favorites_bookmark_slot_opens_the_saved_folder_parity_nav_bookmark_open() {
     harness.root().get_by_label("Favorites").click();
     harness.run();
     let slot = format!("Bookmark 4: {}", fake_path(&["root"]));
+    harness.root().get_by_label(&slot).scroll_to_me();
+    harness.run();
     harness.root().get_by_label(&slot).click();
     harness.run();
     assert_eq!(
@@ -9989,7 +10171,7 @@ fn context_menu_crc_submenu_closes_on_escape_without_dispatching() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
     right_click_row(&mut harness, "gamma.txt");
-    click_context_entry(&harness, "CRC");
+    click_context_entry(&mut harness, "CRC");
     harness.run();
     harness.run();
     harness.root().get_by_label("CRC-32");
@@ -10014,7 +10196,7 @@ fn context_menu_crc_submenu_closes_on_outside_click_without_dispatching() {
     harness.run();
     wait_for(&mut harness, |app| !app.panels[1].entries.is_empty());
     right_click_row(&mut harness, "gamma.txt");
-    click_context_entry(&harness, "CRC");
+    click_context_entry(&mut harness, "CRC");
     harness.run();
     harness.run();
     harness.root().get_by_label("CRC-32");
@@ -10854,6 +11036,8 @@ fn every_registered_theme_applies_both_palette_pairs_and_every_mode() {
 
 fn open_theme_submenu(harness: &mut Harness<'static, App>) {
     open_top_menu(harness, "View");
+    harness.root().get_by_label("Theme").scroll_to_me();
+    harness.run();
     harness.root().get_by_label("Theme").click();
     harness.run();
     harness.run();
@@ -10861,6 +11045,8 @@ fn open_theme_submenu(harness: &mut Harness<'static, App>) {
 
 fn open_mode_submenu(harness: &mut Harness<'static, App>) {
     open_top_menu(harness, "View");
+    harness.root().get_by_label("Mode").scroll_to_me();
+    harness.run();
     harness.root().get_by_label("Mode").click();
     harness.run();
     harness.run();
@@ -10907,7 +11093,7 @@ fn view_theme_and_mode_entries_dispatch_the_selected_pair() {
     let mut harness = tall_harness(app());
     harness.run();
     open_theme_submenu(&mut harness);
-    click_menu_entry(&harness, Str::ThemeHighContrast.text(Locale::En));
+    click_menu_entry(&mut harness, Str::ThemeHighContrast.text(Locale::En));
     harness.run();
     assert_eq!(
         harness.state().last_command(),
@@ -10920,7 +11106,7 @@ fn view_theme_and_mode_entries_dispatch_the_selected_pair() {
     assert_eq!(harness.state().theme_mode, ThemeMode::Automatic);
 
     open_mode_submenu(&mut harness);
-    click_menu_entry(&harness, Str::ThemeDark.text(Locale::En));
+    click_menu_entry(&mut harness, Str::ThemeDark.text(Locale::En));
     harness.run();
     assert_eq!(
         harness.state().last_command(),

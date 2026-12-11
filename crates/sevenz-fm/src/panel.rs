@@ -774,7 +774,7 @@ fn show_context_menu(
             if ui_kit::menu_entry(ui, Str::MenuProperties, locale, true).clicked() {
                 commands.push(Command::ShowInfo { panel: index });
             }
-            egui::menu::SubMenuButton::new(Str::MenuCrc.text(locale)).ui(ui, |ui| {
+            ui_kit::sub_menu_button(ui, Str::MenuCrc.text(locale), |ui| {
                 for (label, algorithm) in crate::command::HASH_ALGORITHMS {
                     if ui.button(label.text(locale)).clicked() {
                         commands.push(Command::RequestHash { algorithm });
@@ -790,7 +790,7 @@ fn show_context_menu(
             }
             ui.separator();
             let can_add = !targets.is_empty() && panel.archives.is_empty();
-            egui::menu::SubMenuButton::new(Str::MenuSevenZip.text(locale)).ui(ui, |ui| {
+            ui_kit::sub_menu_button(ui, Str::MenuSevenZip.text(locale), |ui| {
                 if ui_kit::plain_menu_entry(ui, Str::MenuAddToArchive.text(locale), can_add)
                     .clicked()
                 {
