@@ -4,7 +4,7 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 use sevenz_fm_core::FsEntry;
-use sevenz_fm_next::{App, Command, LookId, render, setup_test};
+use sevenz_fm_next::{App, Command, render, setup_test};
 
 fn entry(name: &str, is_dir: bool, size: Option<u64>, modified: Option<u64>) -> FsEntry {
     FsEntry {
@@ -157,17 +157,14 @@ fn address_field_fills_the_row_with_the_button_on_the_right() {
     let mut harness = harness();
     harness.run();
     let field = harness.root().get_by_label("Address").rect();
-    let button = harness.root().get_by_label("Open folder").rect();
     assert!(field.width() > 1000.0, "address field did not fill the row");
     assert!(
-        button.min.x >= field.max.x,
-        "field {:?}, button {:?}",
-        field,
-        button
+        field.max.x > 1240.0,
+        "address field did not reach the right edge"
     );
     assert!(
-        button.max.x > 1240.0,
-        "open button is not at the right edge"
+        harness.root().query_by_label("Open folder").is_none(),
+        "the unused address arrow is still present"
     );
 }
 
@@ -190,9 +187,7 @@ fn dispatch_selects_and_deselects_rows() {
     assert_eq!(app.table.selection.len(), 3);
     app.dispatch(Command::DeselectAll);
     assert_eq!(app.table.selection.len(), 0);
-    app.dispatch(Command::SetLook(LookId::Studio));
-    assert_eq!(app.look, LookId::Studio);
-    assert_eq!(app.last_command, Some(Command::SetLook(LookId::Studio)));
+    assert_eq!(app.last_command, Some(Command::DeselectAll));
 }
 
 #[test]

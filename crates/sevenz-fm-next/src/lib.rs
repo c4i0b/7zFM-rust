@@ -40,13 +40,6 @@ fastframe_icons::icons! {
 
 pub type Lister = Arc<dyn Fn(&Path) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LookId {
-    Fastframe,
-    Shadcn,
-    Studio,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Navigate(PathBuf),
@@ -56,7 +49,6 @@ pub enum Command {
     Exit,
     SelectAll,
     DeselectAll,
-    SetLook(LookId),
     About,
     Activate(usize),
     NotImplemented(&'static str),
@@ -102,7 +94,6 @@ pub struct App {
     pub path: PathBuf,
     pub entries: Vec<FsEntry>,
     pub table: TableState,
-    pub look: LookId,
     pub about_open: bool,
     pub last_command: Option<Command>,
     archive: Option<Archive>,
@@ -111,10 +102,10 @@ pub struct App {
     pending: Option<Receiver<Listing>>,
     ctx: Option<egui::Context>,
     lister: Lister,
-    look_applied: Option<LookId>,
     icon_theme: Option<String>,
     theme_resolved: bool,
     icon_cache: HashMap<String, Vec<u8>>,
+    background: egui::Color32,
     exit: bool,
 }
 
@@ -125,7 +116,6 @@ impl App {
             path: path.clone(),
             entries: Vec::new(),
             table: TableState::default(),
-            look: LookId::Fastframe,
             about_open: false,
             last_command: None,
             archive: None,
@@ -134,10 +124,10 @@ impl App {
             pending: None,
             ctx: None,
             lister,
-            look_applied: None,
             icon_theme: None,
             theme_resolved: false,
             icon_cache: HashMap::new(),
+            background: egui::Color32::WHITE,
             exit: false,
         };
         app.load_folder(path);
@@ -149,7 +139,6 @@ impl App {
             path,
             entries,
             table: TableState::default(),
-            look: LookId::Fastframe,
             about_open: false,
             last_command: None,
             archive: None,
@@ -158,10 +147,10 @@ impl App {
             pending: None,
             ctx: None,
             lister: Arc::new(|_| Ok(Vec::new())),
-            look_applied: None,
             icon_theme: None,
             theme_resolved: false,
             icon_cache: HashMap::new(),
+            background: egui::Color32::WHITE,
             exit: false,
         }
     }
@@ -207,7 +196,6 @@ impl App {
                 self.table.selection.set(first as u64..count as u64);
             }
             Command::DeselectAll => self.table.selection.clear(),
-            Command::SetLook(look) => self.look = look,
             Command::About => self.about_open = true,
             Command::Activate(row) => self.activate(row),
             Command::NotImplemented(label) => {
@@ -449,22 +437,17 @@ pub fn setup(ctx: &egui::Context) {
     rendering.apply_to(&mut fonts);
     ctx.set_fonts(fonts);
     ctx.all_styles_mut(|style| rendering.apply_to_visuals(&mut style.visuals));
+    fastframe_ui::set_look(ctx, Look::studio().with_theme(Theme::studio()));
     ctx.set_theme(egui::Theme::Light);
+    ctx.set_zoom_factor(1.15);
 }
 
 pub fn setup_test(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     fastframe_icons::install::<Icon>(ctx);
+    fastframe_ui::set_look(ctx, Look::studio().with_theme(Theme::studio()));
     ctx.set_theme(egui::Theme::Light);
-}
-
-fn apply_look(ctx: &egui::Context, look: LookId) {
-    let look = match look {
-        LookId::Fastframe => Look::fastframe().with_theme(Theme::fastframe()),
-        LookId::Shadcn => Look::shadcn().with_theme(Theme::neutral()),
-        LookId::Studio => Look::studio().with_theme(Theme::studio()),
-    };
-    fastframe_ui::set_look(ctx, look);
+    ctx.set_zoom_factor(1.15);
 }
 
 fn menu_button(ui: &mut Ui, label: &str) -> egui::Response {
@@ -506,14 +489,8 @@ fn menu_bar(ui: &mut Ui, commands: &mut Vec<Command>) {
 
         let tools = menu_button(ui, "Tools");
         Menu::new().show(&tools, |menu| {
-            if menu.item("Fastframe look").clicked() {
-                commands.push(Command::SetLook(LookId::Fastframe));
-            }
-            if menu.item("Shadcn look").clicked() {
-                commands.push(Command::SetLook(LookId::Shadcn));
-            }
-            if menu.item("Studio look").clicked() {
-                commands.push(Command::SetLook(LookId::Studio));
+            if menu.item("Options").clicked() {
+                commands.push(Command::NotImplemented("Options"));
             }
         });
 
@@ -584,16 +561,6 @@ fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>) {
         if response.submitted {
             commands.push(Command::Navigate(PathBuf::from(path.clone())));
         }
-        if ui
-            .add(
-                Button::icon_only(Icon::Down.image(color, 14.0))
-                    .small()
-                    .tooltip("Open folder"),
-            )
-            .clicked()
-        {
-            commands.push(Command::Navigate(PathBuf::from(path.clone())));
-        }
     });
 }
 
@@ -660,7 +627,16 @@ impl TableStyle for PlainTableStyle {
             egui::Color32::TRANSPARENT
         };
         row.paint_fill(fill);
-        row.paint_divider(theme.table.row_border);
+        if row.state.selected {
+            row.paint_outline(egui::Stroke::new(1.0, theme.table.active_border));
+        }
+        let stroke = egui::Stroke::new(1.0, theme.table.row_border);
+        row.painter()
+            .hline(row.rect.x_range(), row.rect.top() + 0.5, stroke);
+        if !row.divider {
+            row.painter()
+                .hline(row.rect.x_range(), row.rect.bottom() - 0.5, stroke);
+        }
     }
 
     fn paint_header(&self, header: &TableHeaderConfiguration<'_>) {
@@ -824,10 +800,7 @@ fn password_dialog(ui: &mut Ui, app: &mut App) {
 
 pub fn render(ui: &mut Ui, app: &mut App) {
     app.ctx = Some(ui.ctx().clone());
-    if app.look_applied != Some(app.look) {
-        apply_look(ui.ctx(), app.look);
-        app.look_applied = Some(app.look);
-    }
+    app.background = fastframe_ui::tokens(ui.ctx()).background;
     app.drain_pending();
 
     if !app.theme_resolved {
@@ -899,12 +872,20 @@ pub fn render(ui: &mut Ui, app: &mut App) {
 }
 
 impl eframe::App for App {
+    fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.drain_pending();
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         render(ui, self);
     }
 
-    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        visuals.window_fill.to_normalized_gamma_f32()
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        self.background.to_normalized_gamma_f32()
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        false
     }
 }
 
