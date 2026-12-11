@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,8 +8,8 @@ use std::time::UNIX_EPOCH;
 
 use egui::Ui;
 use fastframe_ui::{
-    Button, ButtonGroup, Column, Input, InputGroup, Label, Look, Menu, Table, TableState, TextRole,
-    Theme,
+    Button, ButtonGroup, Column, Input, Label, Look, Menu, Table, TableHeaderConfiguration,
+    TableRowConfiguration, TableState, TableStyle, TextRole, Theme,
 };
 use sevenz_fm_core::{
     Entry, FsEntry, SortState, archive_entry_to_fs, child_entries, format_modified, format_size,
@@ -111,6 +112,9 @@ pub struct App {
     ctx: Option<egui::Context>,
     lister: Lister,
     look_applied: Option<LookId>,
+    icon_theme: Option<String>,
+    theme_resolved: bool,
+    icon_cache: HashMap<String, Vec<u8>>,
     exit: bool,
 }
 
@@ -131,6 +135,9 @@ impl App {
             ctx: None,
             lister,
             look_applied: None,
+            icon_theme: None,
+            theme_resolved: false,
+            icon_cache: HashMap::new(),
             exit: false,
         };
         app.load_folder(path);
@@ -152,6 +159,9 @@ impl App {
             ctx: None,
             lister: Arc::new(|_| Ok(Vec::new())),
             look_applied: None,
+            icon_theme: None,
+            theme_resolved: false,
+            icon_cache: HashMap::new(),
             exit: false,
         }
     }
@@ -556,38 +566,35 @@ fn toolbar(ui: &mut Ui, commands: &mut Vec<Command>) {
 
 fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>) {
     let color = fastframe_ui::tokens(ui.ctx()).foreground;
-    let current = path.clone();
-    let mut up_pressed = false;
-    let mut open_pressed = false;
-    let group = InputGroup::new()
-        .start(|ui| {
-            up_pressed = ui
-                .add(
-                    Button::icon_only(Icon::Up.image(color, 14.0))
-                        .small()
-                        .tooltip("Up"),
-                )
-                .clicked();
-        })
-        .end(|ui| {
-            open_pressed = ui
-                .add(
-                    Button::icon_only(Icon::Down.image(color, 14.0))
-                        .small()
-                        .tooltip("Open folder"),
-                )
-                .clicked();
-        });
-    let response = group.show(ui, Input::new(path).small().accessibility_label("Address"));
-    if up_pressed {
-        commands.push(Command::Up);
-    }
-    if open_pressed {
-        commands.push(Command::Navigate(PathBuf::from(current)));
-    }
-    if response.submitted {
-        commands.push(Command::Navigate(PathBuf::from(path.clone())));
-    }
+    ui.horizontal(|ui| {
+        if ui
+            .add(
+                Button::icon_only(Icon::Up.image(color, 14.0))
+                    .small()
+                    .tooltip("Up"),
+            )
+            .clicked()
+        {
+            commands.push(Command::Up);
+        }
+        let response = Input::new(path)
+            .small()
+            .accessibility_label("Address")
+            .show(ui);
+        if response.submitted {
+            commands.push(Command::Navigate(PathBuf::from(path.clone())));
+        }
+        if ui
+            .add(
+                Button::icon_only(Icon::Down.image(color, 14.0))
+                    .small()
+                    .tooltip("Open folder"),
+            )
+            .clicked()
+        {
+            commands.push(Command::Navigate(PathBuf::from(path.clone())));
+        }
+    });
 }
 
 fn icon_theme() -> Option<String> {
@@ -610,17 +617,55 @@ fn icon_theme() -> Option<String> {
     Some(preferred.to_owned())
 }
 
-fn system_icon(name: &str, theme: Option<&str>) -> Option<egui::Image<'static>> {
-    let mut lookup = freedesktop_icons::lookup(name).with_size(16).force_svg();
-    if let Some(theme) = theme {
-        lookup = lookup.with_theme(theme);
-    }
-    let path = lookup.find()?;
-    let bytes = std::fs::read(path).ok()?;
+fn system_icon(
+    name: &str,
+    theme: Option<&str>,
+    cache: &mut HashMap<String, Vec<u8>>,
+) -> Option<egui::Image<'static>> {
+    let bytes = if let Some(bytes) = cache.get(name) {
+        bytes.clone()
+    } else {
+        let mut lookup = freedesktop_icons::lookup(name)
+            .with_size(16)
+            .force_svg()
+            .with_cache();
+        if let Some(theme) = theme {
+            lookup = lookup.with_theme(theme);
+        }
+        let path = lookup.find()?;
+        let bytes = std::fs::read(path).ok()?;
+        cache.insert(name.to_owned(), bytes.clone());
+        bytes
+    };
     Some(egui::Image::from_bytes(
         format!("bytes://z7fm-{name}.svg"),
         bytes,
     ))
+}
+
+static PLAIN_TABLE_STYLE: PlainTableStyle = PlainTableStyle;
+
+struct PlainTableStyle;
+
+impl TableStyle for PlainTableStyle {
+    fn paint_row(&self, row: &TableRowConfiguration<'_>) {
+        let theme = row.theme;
+        let fill = if row.state.selected {
+            theme.table.active
+        } else if row.state.hovered {
+            theme.table.hover
+        } else if row.state.striped {
+            theme.table.even
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        row.paint_fill(fill);
+        row.paint_divider(theme.table.row_border);
+    }
+
+    fn paint_header(&self, header: &TableHeaderConfiguration<'_>) {
+        header.paint_title(None);
+    }
 }
 
 fn entry_icon(entry: &FsEntry) -> (Icon, &'static str, &'static [&'static str]) {
@@ -655,10 +700,11 @@ fn row_image(
     entry: &FsEntry,
     theme: Option<&str>,
     color: egui::Color32,
+    cache: &mut HashMap<String, Vec<u8>>,
 ) -> (egui::Image<'static>, &'static str) {
     let (fallback, alt, names) = entry_icon(entry);
     for name in names {
-        if let Some(image) = system_icon(name, theme) {
+        if let Some(image) = system_icon(name, theme, cache) {
             return (image, alt);
         }
     }
@@ -670,7 +716,8 @@ fn file_table(
     table: &mut TableState,
     entries: &[FsEntry],
     theme: Option<&str>,
-) -> Option<usize> {
+    cache: &mut HashMap<String, Vec<u8>>,
+) -> (Option<usize>, bool) {
     let columns = [
         Column::new("name", "Name").width(260.0).fill().sortable(),
         Column::new("size", "Size")
@@ -683,12 +730,14 @@ fn file_table(
         .max_height(f32::INFINITY)
         .row_height(24.0)
         .reorder_columns(true)
+        .style(&PLAIN_TABLE_STYLE)
+        .app_selection(true)
         .show_cells(ui, entries.len(), |ui, cell| {
             let entry = &entries[cell.row];
             match cell.column {
                 0 => {
                     let color = fastframe_ui::tokens(ui.ctx()).foreground;
-                    let (image, alt) = row_image(entry, theme, color);
+                    let (image, alt) = row_image(entry, theme, color, cache);
                     ui.horizontal(|ui| {
                         ui.add(image.alt_text(alt));
                         cell.label(ui, entry.name.as_str());
@@ -702,17 +751,30 @@ fn file_table(
                 }
             };
         });
-    response.activated
+    let picked = response.picked.is_some();
+    if let Some((row, pick)) = response.picked {
+        table
+            .selection
+            .pick(row, pick, entries.len(), |row| row as u64);
+    }
+    (response.activated, picked)
 }
 
 fn status_bar(ui: &mut Ui, entries: &[FsEntry], table: &TableState, error: Option<&str>) {
     let selected = table.selection.len();
+    let selected_size: u64 = table
+        .selection
+        .keys()
+        .filter_map(|key| entries.get(key as usize))
+        .filter_map(|entry| entry.size)
+        .sum();
     let focused = table
         .selection
         .cursor()
         .and_then(|key| entries.get(key as usize));
     let parts = [
         format!("{selected} / {} object(s) selected", entries.len()),
+        format_size(selected_size),
         focused
             .and_then(|entry| entry.size)
             .map_or_else(String::new, format_size),
@@ -721,6 +783,7 @@ fn status_bar(ui: &mut Ui, entries: &[FsEntry], table: &TableState, error: Optio
             .map_or_else(String::new, format_modified),
     ];
     ui.horizontal(|ui| {
+        ui.add_space(8.0);
         for part in parts {
             ui.add(Label::new(part).font(TextRole::Caption));
             ui.add(egui::Separator::default().vertical());
@@ -767,13 +830,16 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     }
     app.drain_pending();
 
-    let theme = icon_theme();
+    if !app.theme_resolved {
+        app.icon_theme = icon_theme();
+        app.theme_resolved = true;
+    }
+    let theme = app.icon_theme.clone();
     let mut path = app.display_path();
     let entries = app.visible_entries();
     let mut commands = Vec::new();
     let mut table = std::mem::take(&mut app.table);
-    let mut activated = None;
-
+    let mut icon_cache = std::mem::take(&mut app.icon_cache);
     egui::Panel::top("menu").show(ui, |ui| menu_bar(ui, &mut commands));
     egui::Panel::top("toolbar").show(ui, |ui| toolbar(ui, &mut commands));
     egui::Panel::top("address").show(ui, |ui| {
@@ -784,11 +850,24 @@ pub fn render(ui: &mut Ui, app: &mut App) {
         .show(ui, |ui| {
             status_bar(ui, &entries, &table, app.error.as_deref());
         });
-    egui::CentralPanel::default().show(ui, |ui| {
-        activated = file_table(ui, &mut table, &entries, theme.as_deref());
+    let central = egui::CentralPanel::default().show(ui, |ui| {
+        file_table(ui, &mut table, &entries, theme.as_deref(), &mut icon_cache)
     });
+    let activated = central.inner.0;
+    let picked = central.inner.1;
+    let click_in_list = ui.input(|input| {
+        input.pointer.primary_clicked()
+            && input
+                .pointer
+                .latest_pos()
+                .is_some_and(|pos| central.response.rect.contains(pos))
+    });
+    if click_in_list && !picked {
+        table.selection.clear();
+    }
 
     app.table = table;
+    app.icon_cache = icon_cache;
     if let Some(row) = activated {
         commands.push(Command::Activate(row));
     }

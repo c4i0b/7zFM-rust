@@ -125,6 +125,25 @@ fn table_shows_the_upstream_column_order() {
 }
 
 #[test]
+fn clicking_outside_the_rows_clears_the_selection() {
+    let mut harness = harness();
+    harness.run();
+    harness.get_by_label("sample.7z").click();
+    harness.run();
+    assert!(!harness.state().table.selection.is_empty());
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos: egui::pos2(600.0, 700.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        });
+        harness.step();
+    }
+    assert!(harness.state().table.selection.is_empty());
+}
+
+#[test]
 fn status_bar_is_anchored_to_the_bottom() {
     let mut harness = harness();
     harness.run();
