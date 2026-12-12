@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -16,10 +17,11 @@ use sevenz_fm_core::{
     AddOptions, Entry, ExtractOptions, Format, FsEntry, Level, Locale, Method, OverwriteMode,
     PARENT_NAME, PathMode, ProgressCounts, Selection as ModelSelection, SortState, Str, StreamItem,
     UpdateMode, add_archive_name, add_command, archive_entry_to_fs, archive_member_path,
-    child_entries, child_path, extract_command, extract_destination_name, format_modified,
+    child_entries, child_path, extract, extract_command, extract_destination_name, format_modified,
     format_size, is_archive_candidate, is_overwrite_error, is_password_error,
-    list_entries_with_password, select_by_mask, select_by_type, sevenz_stream, sorted_entries,
-    test_command_with_paths, tree_node_name, validate_add_options,
+    list_entries_with_password, mount_join, select_by_mask, select_by_type, sevenz_stream,
+    sorted_entries, strip_archive_prefix, test_command_with_paths, tree_node_name,
+    validate_add_options,
 };
 
 fastframe_icons::icons! {
@@ -125,7 +127,25 @@ pub type Lister = Arc<dyn Fn(&Path) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 
 pub type ArchiveLister = Arc<dyn Fn(&Path, Option<&str>) -> io::Result<Vec<Entry>> + Send + Sync>;
 
+pub type NestedExtractor =
+    Arc<dyn Fn(&Path, &str, Option<&str>, &Path) -> io::Result<()> + Send + Sync>;
+
 pub type DialogProvider = Arc<dyn Fn() -> io::Result<Option<PathBuf>> + Send + Sync>;
+
+fn real_nested_extractor(
+    archive: &Path,
+    member: &str,
+    password: Option<&str>,
+    dest: &Path,
+) -> io::Result<()> {
+    extract(&ExtractOptions {
+        archive: archive.to_path_buf(),
+        paths: vec![member.to_owned()],
+        dest: dest.to_path_buf(),
+        password: password.map(str::to_owned),
+        ..ExtractOptions::default()
+    })
+}
 
 pub fn real_open_archive_dialog() -> io::Result<Option<PathBuf>> {
     Ok(rfd::FileDialog::new().pick_file())
@@ -449,25 +469,78 @@ impl RunningOperation {
 enum Listing {
     Loaded {
         path: PathBuf,
+        logical: PathBuf,
         entries: Vec<Entry>,
         password: Option<String>,
+        temp: Option<TempDir>,
+        nested: Option<NestedTarget>,
     },
     Failed {
-        path: PathBuf,
         message: String,
+        temp: Option<TempDir>,
+        action: PasswordAction,
     },
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct NestedTarget {
+    pub archive: PathBuf,
+    pub member: String,
+    pub logical: PathBuf,
+    pub password: Option<String>,
+}
+
+impl std::fmt::Debug for NestedTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NestedTarget")
+            .field("archive", &self.archive)
+            .field("member", &self.member)
+            .field("logical", &self.logical)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
+struct TempGuard(PathBuf);
+
+impl Drop for TempGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[derive(Clone)]
+struct TempDir(Arc<TempGuard>);
+
+impl TempDir {
+    fn new() -> Self {
+        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+        let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("7zfm-next-mount-{}-{sequence}", std::process::id()));
+        Self(Arc::new(TempGuard(path)))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0.0
+    }
 }
 
 struct Archive {
     path: PathBuf,
+    logical: PathBuf,
     entries: Vec<Entry>,
     folder: String,
     password: Option<String>,
+    temp: Option<TempDir>,
+    nested: Option<NestedTarget>,
 }
 
 #[derive(Clone)]
 enum PasswordAction {
     Open(PathBuf),
+    Nested(NestedTarget),
+    NestedList { target: NestedTarget, path: PathBuf },
     Operation(OperationRetry),
 }
 
@@ -475,6 +548,8 @@ impl PasswordAction {
     fn archive(&self) -> &Path {
         match self {
             Self::Open(path) => path,
+            Self::Nested(target) => &target.archive,
+            Self::NestedList { path, .. } => path,
             Self::Operation(retry) => &retry.archive,
         }
     }
@@ -484,6 +559,12 @@ impl std::fmt::Debug for PasswordAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Open(path) => f.debug_tuple("Open").field(path).finish(),
+            Self::Nested(target) => f.debug_tuple("Nested").field(target).finish(),
+            Self::NestedList { target, path } => f
+                .debug_struct("NestedList")
+                .field("target", target)
+                .field("path", path)
+                .finish(),
             Self::Operation(retry) => f.debug_tuple("Operation").field(retry).finish(),
         }
     }
@@ -711,7 +792,7 @@ pub struct App {
     pub add_dialog: AddDialog,
     pub extract_dialog: ExtractDialog,
     pub select_dialog: SelectDialog,
-    archive: Option<Archive>,
+    archives: Vec<Archive>,
     locale: Locale,
     status: Option<LocaleText>,
     error: Option<LocaleText>,
@@ -719,6 +800,7 @@ pub struct App {
     add_state: Arc<Mutex<AddOptions>>,
     extract_state: Arc<Mutex<ExtractOptions>>,
     pending: Option<Receiver<Listing>>,
+    pending_temp: Option<TempDir>,
     pending_open: Option<PathBuf>,
     dialog_rx: Option<Receiver<io::Result<Option<PathBuf>>>>,
     dialog_provider: DialogProvider,
@@ -729,6 +811,7 @@ pub struct App {
     ctx: Option<egui::Context>,
     lister: Lister,
     archive_lister: ArchiveLister,
+    nested_extractor: NestedExtractor,
     operation_runner: OperationRunner,
     background: egui::Color32,
     exit: bool,
@@ -749,7 +832,7 @@ impl App {
             add_dialog: AddDialog::default(),
             extract_dialog: ExtractDialog::default(),
             select_dialog: SelectDialog::default(),
-            archive: None,
+            archives: Vec::new(),
             locale: Locale::En,
             status: None,
             error: None,
@@ -757,6 +840,7 @@ impl App {
             add_state: Arc::new(Mutex::new(AddOptions::default())),
             extract_state: Arc::new(Mutex::new(ExtractOptions::default())),
             pending: None,
+            pending_temp: None,
             pending_open: None,
             dialog_rx: None,
             dialog_provider: Arc::new(real_open_archive_dialog),
@@ -767,6 +851,7 @@ impl App {
             ctx: None,
             lister,
             archive_lister: Arc::new(list_entries_with_password),
+            nested_extractor: Arc::new(real_nested_extractor),
             operation_runner: production_operation_runner(),
             background: egui::Color32::WHITE,
             exit: false,
@@ -847,6 +932,11 @@ impl App {
         self
     }
 
+    pub fn with_nested_extractor(mut self, extractor: NestedExtractor) -> Self {
+        self.nested_extractor = extractor;
+        self
+    }
+
     pub fn with_dialog_provider(mut self, provider: DialogProvider) -> Self {
         self.dialog_provider = provider;
         self
@@ -899,34 +989,18 @@ impl App {
         match command {
             Command::Navigate(path) => {
                 if path.is_dir() {
-                    self.archive = None;
+                    self.archives.clear();
                     self.load_folder(path);
                 } else if path.is_file() {
                     if is_archive_candidate(&path.to_string_lossy()) {
-                        self.open_archive(path, None);
+                        self.open_archive(path, None, None);
                     } else {
                         self.error = Some(LocaleText::with(
                             Str::NotArchive,
                             &[("{path}", LocaleText::plain(path.display().to_string()))],
                         ));
                     }
-                } else if let Some(archive) = &mut self.archive {
-                    let text = path.to_string_lossy().replace('\\', "/");
-                    let base = archive.path.display().to_string();
-                    if text == base {
-                        archive.folder.clear();
-                        self.table.selection.clear();
-                        self.error = None;
-                    } else if let Some(folder) = text.strip_prefix(&format!("{base}/")) {
-                        archive.folder = folder.trim_end_matches('/').to_owned();
-                        self.table.selection.clear();
-                        self.error = None;
-                    } else {
-                        self.error = Some(LocaleText::with(
-                            Str::PathNotFound,
-                            &[("{path}", LocaleText::plain(path.display().to_string()))],
-                        ));
-                    }
+                } else if !self.archives.is_empty() && self.navigate_logical(&path) {
                 } else {
                     self.error = Some(LocaleText::with(
                         Str::PathNotFound,
@@ -938,13 +1012,14 @@ impl App {
             Command::OpenArchive(path, password) => {
                 let password =
                     password.or_else(|| self.remembered_password(&path).map(str::to_owned));
-                self.open_archive(path, password);
+                let temp = self.pending_temp.take();
+                self.open_archive(path, password, temp);
             }
             Command::Up => self.up(),
             Command::Refresh => self.refresh(),
             Command::Exit => self.exit = true,
             Command::SelectAll => {
-                let first = usize::from(self.archive.is_some());
+                let first = usize::from(!self.archives.is_empty());
                 let count = self.visible_entries().len();
                 self.table.selection.set(first as u64..count as u64);
             }
@@ -1064,7 +1139,7 @@ impl App {
     }
 
     pub fn visible_entries(&self) -> Vec<FsEntry> {
-        let Some(archive) = &self.archive else {
+        let Some(archive) = self.archives.last() else {
             return self.entries.clone();
         };
         let mut rows = vec![FsEntry {
@@ -1077,11 +1152,11 @@ impl App {
             files: None,
             archive: None,
         }];
-        rows.extend(
-            child_entries(&archive.entries, &archive.folder)
-                .iter()
-                .map(archive_entry_to_fs),
-        );
+        let children: Vec<FsEntry> = child_entries(&archive.entries, &archive.folder)
+            .iter()
+            .map(archive_entry_to_fs)
+            .collect();
+        rows.extend(sorted_entries(&children, SortState::default()));
         rows
     }
 
@@ -1125,18 +1200,18 @@ impl App {
     }
 
     pub fn display_path(&self) -> String {
-        let Some(archive) = &self.archive else {
+        let Some(archive) = self.archives.last() else {
             return self.path.display().to_string();
         };
         if archive.folder.is_empty() {
-            archive.path.display().to_string()
+            archive.logical.display().to_string()
         } else {
-            format!("{}/{}", archive.path.display(), archive.folder)
+            format!("{}/{}", archive.logical.display(), archive.folder)
         }
     }
 
     pub fn archive_path(&self) -> Option<&Path> {
-        self.archive.as_ref().map(|archive| archive.path.as_path())
+        self.archives.first().map(|archive| archive.path.as_path())
     }
 
     pub fn is_listing(&self) -> bool {
@@ -1304,47 +1379,160 @@ impl App {
         }
     }
 
-    fn open_archive(&mut self, path: PathBuf, password: Option<String>) {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let worker_path = path.clone();
-        let worker_password = password.clone();
-        let lister = self.archive_lister.clone();
+    fn spawn_listing<F>(&mut self, work: F)
+    where
+        F: FnOnce() -> Listing + Send + 'static,
+    {
+        let (tx, rx) = mpsc::channel();
+        let ctx = self.ctx.clone();
         thread::spawn(move || {
-            let result = lister(&worker_path, worker_password.as_deref());
-            let message = match result {
-                Ok(entries) => Listing::Loaded {
-                    path: worker_path,
-                    entries,
-                    password: worker_password,
-                },
-                Err(error) => Listing::Failed {
-                    path: worker_path,
-                    message: error.to_string(),
-                },
-            };
-            let _ = tx.send(message);
+            let listing = work();
+            let _ = tx.send(listing);
+            if let Some(ctx) = &ctx {
+                ctx.request_repaint();
+            }
         });
         self.pending = Some(rx);
+        self.pending_temp = None;
         self.error = None;
         if let Some(ctx) = &self.ctx {
             ctx.request_repaint();
         }
     }
 
-    fn up(&mut self) {
-        if let Some(archive) = &mut self.archive {
-            if archive.folder.is_empty() {
-                let parent = archive.path.parent().map(Path::to_path_buf);
-                self.archive = None;
-                if let Some(parent) = parent {
-                    self.load_folder(parent);
-                }
+    fn open_archive(&mut self, path: PathBuf, password: Option<String>, temp: Option<TempDir>) {
+        let logical = path.clone();
+        let lister = self.archive_lister.clone();
+        self.spawn_listing(move || match lister(&path, password.as_deref()) {
+            Ok(entries) => Listing::Loaded {
+                path,
+                logical,
+                entries,
+                password,
+                temp,
+                nested: None,
+            },
+            Err(error) => Listing::Failed {
+                message: error.to_string(),
+                temp,
+                action: PasswordAction::Open(path),
+            },
+        });
+    }
+
+    fn open_nested(&mut self, target: NestedTarget) {
+        let extractor = self.nested_extractor.clone();
+        let lister = self.archive_lister.clone();
+        let logical = target.logical.clone();
+        self.spawn_listing(move || {
+            let temp = TempDir::new();
+            let dir = temp.path().to_path_buf();
+            let extracted = mount_join(&dir, &target.member);
+            let failed = |error: io::Error, temp: TempDir, target: NestedTarget| Listing::Failed {
+                message: error.to_string(),
+                temp: Some(temp),
+                action: PasswordAction::Nested(target),
+            };
+            if let Err(error) = std::fs::create_dir_all(&dir) {
+                return failed(error, temp, target);
+            }
+            let parent = target.archive.clone();
+            let parent_password = target.password.clone();
+            if let Err(error) = extractor(&parent, &target.member, parent_password.as_deref(), &dir)
+            {
+                return failed(error, temp, target);
+            }
+            let password = target.password.clone();
+            match lister(&extracted, password.as_deref()) {
+                Ok(entries) => Listing::Loaded {
+                    path: extracted.clone(),
+                    logical,
+                    entries,
+                    password,
+                    temp: Some(temp),
+                    nested: Some(target),
+                },
+                Err(error) => Listing::Failed {
+                    message: error.to_string(),
+                    temp: Some(temp),
+                    action: PasswordAction::NestedList {
+                        target,
+                        path: extracted,
+                    },
+                },
+            }
+        });
+    }
+
+    fn open_extracted(
+        &mut self,
+        path: PathBuf,
+        target: NestedTarget,
+        password: Option<String>,
+        temp: Option<TempDir>,
+    ) {
+        let lister = self.archive_lister.clone();
+        let logical = target.logical.clone();
+        self.spawn_listing(move || match lister(&path, password.as_deref()) {
+            Ok(entries) => Listing::Loaded {
+                path,
+                logical,
+                entries,
+                password,
+                temp,
+                nested: Some(target),
+            },
+            Err(error) => Listing::Failed {
+                message: error.to_string(),
+                temp,
+                action: PasswordAction::NestedList { target, path },
+            },
+        });
+    }
+
+    fn navigate_logical(&mut self, path: &Path) -> bool {
+        let text = path.to_string_lossy().replace('\\', "/");
+        for depth in (0..self.archives.len()).rev() {
+            let logical = self.archives[depth]
+                .logical
+                .to_string_lossy()
+                .replace('\\', "/");
+            let folder = if text == logical {
+                Some(String::new())
             } else {
-                archive.folder = archive
+                strip_archive_prefix(&text, &logical)
+                    .map(|inner| inner.trim_end_matches('/').to_owned())
+            };
+            if let Some(folder) = folder {
+                self.archives.truncate(depth + 1);
+                self.archives[depth].folder = folder;
+                self.table.selection.clear();
+                self.error = None;
+                return true;
+            }
+        }
+        false
+    }
+
+    fn up(&mut self) {
+        let depth = self.archives.len();
+        if depth > 0 {
+            if !self.archives[depth - 1].folder.is_empty() {
+                let folder = self.archives[depth - 1]
                     .folder
                     .rsplit_once('/')
                     .map_or_else(String::new, |(parent, _)| parent.to_owned());
+                self.archives[depth - 1].folder = folder;
                 self.table.selection.clear();
+            } else if depth > 1 {
+                self.archives.pop();
+                self.table.selection.clear();
+            } else {
+                let parent = self.archives[0].path.parent().map(Path::to_path_buf);
+                self.archives.clear();
+                if let Some(parent) = parent {
+                    self.load_folder(parent);
+                }
             }
             return;
         }
@@ -1354,10 +1542,12 @@ impl App {
     }
 
     fn refresh(&mut self) {
-        if let Some(archive) = &self.archive {
-            let path = archive.path.clone();
-            let password = archive.password.clone();
-            self.open_archive(path, password);
+        if let Some(archive) = self.archives.pop() {
+            if let Some(target) = archive.nested {
+                self.open_nested(target);
+            } else {
+                self.open_archive(archive.path, archive.password, archive.temp);
+            }
         } else {
             self.load_folder(self.path.clone());
         }
@@ -1370,7 +1560,7 @@ impl App {
         if entry.name == ".." {
             self.up();
         } else if entry.is_dir {
-            if let Some(archive) = &mut self.archive {
+            if let Some(archive) = self.archives.last_mut() {
                 archive.folder = if archive.folder.is_empty() {
                     entry.name
                 } else {
@@ -1382,17 +1572,26 @@ impl App {
                 self.load_folder(path);
             }
         } else if is_archive_candidate(&entry.name) {
-            if self.archive.is_some() {
-                self.error = Some(LocaleText::key(Str::NestedArchive));
+            if let Some(current) = self.archives.last() {
+                let target = NestedTarget {
+                    archive: current.path.clone(),
+                    member: archive_member_path(&current.folder, &entry.name),
+                    logical: PathBuf::from(self.display_path()).join(&entry.name),
+                    password: self
+                        .remembered_password(&current.path)
+                        .or(current.password.as_deref())
+                        .map(str::to_owned),
+                };
+                self.open_nested(target);
             } else {
                 let path = self.path.join(&entry.name);
-                self.open_archive(path, None);
+                self.open_archive(path, None, None);
             }
         }
     }
 
     fn request_add(&mut self) {
-        if self.archive.is_some() {
+        if !self.archives.is_empty() {
             self.error = Some(LocaleText::key(Str::AddInsideArchive));
             return;
         }
@@ -1509,7 +1708,7 @@ impl App {
             self.error = Some(LocaleText::key(Str::ExtractAlready));
             return;
         }
-        let (archive, paths, items, base, password) = if let Some(archive) = &self.archive {
+        let (archive, paths, items, base, password) = if let Some(archive) = self.archives.last() {
             let rows = self.visible_entries();
             let mut paths = Vec::new();
             let mut items = Vec::new();
@@ -1672,7 +1871,7 @@ impl App {
     }
 
     fn test_targets(&self) -> Vec<TestTarget> {
-        if let Some(archive) = &self.archive {
+        if let Some(archive) = self.archives.last() {
             let rows = self.visible_entries();
             let paths: Vec<String> = self
                 .table
@@ -1793,23 +1992,39 @@ impl App {
             match receiver.try_recv() {
                 Ok(Listing::Loaded {
                     path,
+                    logical,
                     entries,
                     password,
+                    temp,
+                    nested,
                 }) => {
                     received = true;
-                    self.archive = Some(Archive {
+                    if nested.is_none() {
+                        self.archives.clear();
+                    }
+                    self.archives.push(Archive {
                         path,
+                        logical,
                         entries,
                         folder: String::new(),
                         password,
+                        temp,
+                        nested,
                     });
                     self.entries.clear();
                     self.table.selection.clear();
                     self.error = None;
+                    self.pending_temp = None;
                 }
-                Ok(Listing::Failed { path, message }) => {
+                Ok(Listing::Failed {
+                    message,
+                    temp,
+                    action,
+                }) => {
                     received = true;
-                    if !self.offer_password_prompt(&message, PasswordAction::Open(path)) {
+                    if self.offer_password_prompt(&message, action) {
+                        self.pending_temp = temp;
+                    } else {
                         self.error = Some(LocaleText::plain(message));
                     }
                 }
@@ -1866,6 +2081,18 @@ impl App {
                 self.remember_password(&path, value.clone());
                 self.dispatch(Command::OpenArchive(path, Some(value)));
             }
+            PasswordAction::Nested(target) => {
+                self.remember_password(&target.archive, value.clone());
+                self.open_nested(NestedTarget {
+                    password: Some(value),
+                    ..target
+                });
+            }
+            PasswordAction::NestedList { target, path } => {
+                self.remember_password(&path, value.clone());
+                let temp = self.pending_temp.take();
+                self.open_extracted(path, target, Some(value), temp);
+            }
             PasswordAction::Operation(retry) => {
                 self.remember_password(&retry.archive, value.clone());
                 let request = retry.rebuild(&PromptAnswer::Password(value));
@@ -1880,6 +2107,7 @@ impl App {
 
     fn cancel_password(&mut self) {
         self.password_prompt = None;
+        self.pending_temp = None;
         self.error = None;
         if self.test_prompt_pending {
             self.test_queue.clear();
@@ -2312,6 +2540,7 @@ fn status_bar(
     ui: &mut Ui,
     entries: &[FsEntry],
     table: &TableState,
+    path: &str,
     status: Option<String>,
     error: Option<String>,
     locale: Locale,
@@ -2346,6 +2575,8 @@ fn status_bar(
             ui.add(Label::new(part).font(TextRole::Caption));
             ui.add(egui::Separator::default().vertical());
         }
+        ui.add(Label::new(path).font(TextRole::Caption));
+        ui.add(egui::Separator::default().vertical());
         if let Some(status) = status {
             ui.add(Label::new(status).font(TextRole::Caption));
             ui.add(egui::Separator::default().vertical());
@@ -2870,7 +3101,8 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     app.drain_pending();
     let locale = app.locale;
 
-    let mut path = app.display_path();
+    let shown_path = app.display_path();
+    let mut path = shown_path.clone();
     let entries = app.visible_entries();
     let mut commands = Vec::new();
     let mut table = std::mem::take(&mut app.table);
@@ -2882,7 +3114,15 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     egui::Panel::bottom("status")
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
-            status_bar(ui, &entries, &table, app.status(), app.error(), locale);
+            status_bar(
+                ui,
+                &entries,
+                &table,
+                &shown_path,
+                app.status(),
+                app.error(),
+                locale,
+            );
         });
     let central =
         egui::CentralPanel::default().show(ui, |ui| file_table(ui, &mut table, &entries, locale));
@@ -2967,11 +3207,15 @@ mod tests {
 
     fn archive_app(folder: &str, entries: Vec<Entry>) -> App {
         let mut app = App::with_entries(PathBuf::from("/tmp"), Vec::new());
-        app.archive = Some(Archive {
-            path: PathBuf::from("/tmp/a.7z"),
+        let path = PathBuf::from("/tmp/a.7z");
+        app.archives.push(Archive {
+            logical: path.clone(),
+            path,
             entries,
             folder: folder.into(),
             password: None,
+            temp: None,
+            nested: None,
         });
         app
     }
@@ -3018,7 +3262,7 @@ mod tests {
         );
         app.dispatch(Command::Navigate(PathBuf::from("/tmp/a.7z/dir")));
         assert_eq!(
-            app.archive.as_ref().map(|archive| archive.folder.as_str()),
+            app.archives.last().map(|archive| archive.folder.as_str()),
             Some("dir")
         );
     }

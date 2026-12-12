@@ -1,0 +1,9 @@
+---
+source: crates/sevenz-fm-next/tests/navigation.rs
+expression: "rows.join(\"\\n\")"
+---
+..
+Beta
+dir
+a.txt
+z.txt
