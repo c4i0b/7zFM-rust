@@ -1,0 +1,17 @@
+---
+source: crates/sevenz-fm-next/tests/fileops.rs
+expression: "window_text(&harness, \"Confirm File Replace\").join(\"\\n\")"
+---
+Destination folder already contains processed file.
+Would you like to replace the existing file
+/home/caio/Downloads/dest/a.txt
+4 bytes
+with this one?
+/home/caio/Downloads/src/a.txt
+9 bytes
+Yes
+Yes to All
+Auto Rename
+No
+No to All
+Cancel

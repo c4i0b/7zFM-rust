@@ -1,0 +1,17 @@
+---
+source: crates/sevenz-fm-next/tests/fileops.rs
+expression: "text.join(\"\\n\")"
+---
+Name
+a.txt
+Path
+/tmp/a.7z/a.txt
+Size
+23
+Packed Size
+12
+Attributes
+A
+Modified
+2026-12-08 10:56:26
+Close

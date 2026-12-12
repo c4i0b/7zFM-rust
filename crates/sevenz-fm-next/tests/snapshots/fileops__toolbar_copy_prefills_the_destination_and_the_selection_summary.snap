@@ -1,0 +1,14 @@
+---
+source: crates/sevenz-fm-next/tests/fileops.rs
+expression: "text.join(\"\\n\")"
+---
+Copy to:
+Destination
+Folders: 0
+Files: 1
+Size: 9
+
+/home/caio/Downloads
+  a.txt
+OK
+Cancel

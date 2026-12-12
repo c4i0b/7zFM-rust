@@ -1,6 +1,7 @@
 mod command;
 mod fsops;
 mod i18n;
+mod info;
 mod model;
 mod options;
 mod parse;
@@ -20,6 +21,7 @@ pub use fsops::{
     split_volume_digits, split_volume_file_name,
 };
 pub use i18n::{Locale, Str};
+pub use info::{aggregated_info_rows, copy_info_text, localized_info_rows};
 pub use model::{
     ArchiveMeta, Column, ColumnVisibility, CopyInfo, FsEntry, InfoValue, PARENT_NAME, PanelTree,
     Selection, SortKey, SortState, TimeDisplay, ancestor_paths, apply_sort, archive_child_counts,

@@ -14,14 +14,17 @@ use fastframe_ui::{
 };
 use iconflow::{IconRef, Pack, Size, Style};
 use sevenz_fm_core::{
-    AddOptions, Entry, ExtractOptions, Format, FsEntry, Level, Locale, Method, OverwriteMode,
-    PARENT_NAME, PathMode, ProgressCounts, Selection as ModelSelection, SortState, Str, StreamItem,
-    UpdateMode, add_archive_name, add_command, archive_entry_to_fs, archive_member_path,
-    child_entries, child_path, extract, extract_command, extract_destination_name, format_modified,
-    format_size, is_archive_candidate, is_overwrite_error, is_password_error,
-    list_entries_with_password, mount_join, select_by_mask, select_by_type, sevenz_stream,
-    sorted_entries, strip_archive_prefix, test_command_with_paths, tree_node_name,
-    validate_add_options,
+    AddOptions, ConflictInfo, CopyRequest, Entry, ExtractOptions, FileInfo, FileOpOutcome,
+    FileOverwrite, Format, FsEntry, InfoValue, Level, Locale, Method, OverwriteMode, PARENT_NAME,
+    PathMode, ProgressCounts, Selection as ModelSelection, SortState, Str, StreamItem, UpdateMode,
+    add_archive_name, add_command, aggregated_info_rows, archive_entry_to_fs, archive_info_rows,
+    archive_member_path, child_entries, child_path, copy_info, copy_info_text, copy_items,
+    create_file, create_folder, delete_items, extract, extract_command, extract_destination_name,
+    file_info, file_info_rows, format_modified, format_size, is_archive_candidate,
+    is_overwrite_error, is_password_error, list_entries_with_password, localized_info_rows,
+    mount_join, rename_item, select_by_mask, select_by_type, sevenz_stream, sorted_entries,
+    strip_archive_prefix, test_command_with_paths, tree_node_name, validate_add_options,
+    validate_folder_name,
 };
 
 fastframe_icons::icons! {
@@ -184,6 +187,22 @@ pub enum Command {
     ConfirmCancel,
     DismissCancel,
     SetLocale(Locale),
+    RequestCopy,
+    RequestMove,
+    SubmitCopy,
+    CancelCopy,
+    RequestDelete,
+    ConfirmDelete,
+    CancelDelete,
+    RequestRename,
+    RequestNewFolder,
+    RequestCreateFile,
+    SubmitName,
+    CancelName,
+    RequestInfo,
+    CloseInfo,
+    SubmitFileConflict(FileOverwrite),
+    CancelFileConflict,
     NotImplemented(Str),
 }
 
@@ -236,6 +255,24 @@ impl std::fmt::Debug for Command {
             Self::ConfirmCancel => f.write_str("ConfirmCancel"),
             Self::DismissCancel => f.write_str("DismissCancel"),
             Self::SetLocale(locale) => f.debug_tuple("SetLocale").field(locale).finish(),
+            Self::RequestCopy => f.write_str("RequestCopy"),
+            Self::RequestMove => f.write_str("RequestMove"),
+            Self::SubmitCopy => f.write_str("SubmitCopy"),
+            Self::CancelCopy => f.write_str("CancelCopy"),
+            Self::RequestDelete => f.write_str("RequestDelete"),
+            Self::ConfirmDelete => f.write_str("ConfirmDelete"),
+            Self::CancelDelete => f.write_str("CancelDelete"),
+            Self::RequestRename => f.write_str("RequestRename"),
+            Self::RequestNewFolder => f.write_str("RequestNewFolder"),
+            Self::RequestCreateFile => f.write_str("RequestCreateFile"),
+            Self::SubmitName => f.write_str("SubmitName"),
+            Self::CancelName => f.write_str("CancelName"),
+            Self::RequestInfo => f.write_str("RequestInfo"),
+            Self::CloseInfo => f.write_str("CloseInfo"),
+            Self::SubmitFileConflict(choice) => {
+                f.debug_tuple("SubmitFileConflict").field(choice).finish()
+            }
+            Self::CancelFileConflict => f.write_str("CancelFileConflict"),
             Self::NotImplemented(key) => f.debug_tuple("NotImplemented").field(key).finish(),
         }
     }
@@ -249,9 +286,24 @@ pub enum OperationKind {
     Copy,
     Move,
     Delete,
+    Rename,
+    CreateFolder,
+    CreateFile,
 }
 
 impl OperationKind {
+    pub const ALL: [Self; 9] = [
+        Self::Add,
+        Self::Extract,
+        Self::Test,
+        Self::Copy,
+        Self::Move,
+        Self::Delete,
+        Self::Rename,
+        Self::CreateFolder,
+        Self::CreateFile,
+    ];
+
     fn done(self) -> Str {
         match self {
             Self::Add => Str::Added,
@@ -260,6 +312,9 @@ impl OperationKind {
             Self::Copy => Str::Copied,
             Self::Move => Str::Moved,
             Self::Delete => Str::Deleted,
+            Self::Rename => Str::RenamedStatus,
+            Self::CreateFolder => Str::CreatedFolderStatus,
+            Self::CreateFile => Str::CreatedFileStatus,
         }
     }
 
@@ -268,8 +323,25 @@ impl OperationKind {
             Self::Add => Str::AddAlready,
             Self::Extract => Str::ExtractAlready,
             Self::Test => Str::TestAlready,
-            Self::Copy | Self::Move | Self::Delete => Str::FileOpAlready,
+            Self::Copy
+            | Self::Move
+            | Self::Delete
+            | Self::Rename
+            | Self::CreateFolder
+            | Self::CreateFile => Str::FileOpAlready,
         }
+    }
+
+    fn is_file_op(self) -> bool {
+        matches!(
+            self,
+            Self::Copy
+                | Self::Move
+                | Self::Delete
+                | Self::Rename
+                | Self::CreateFolder
+                | Self::CreateFile
+        )
     }
 }
 
@@ -380,12 +452,14 @@ impl std::fmt::Debug for OperationSpec {
 
 enum OperationEvent {
     Line(String),
+    Conflict(ConflictInfo),
     Finished(io::Result<OperationOutcome>),
 }
 
 pub struct OperationControl {
     events: Sender<OperationEvent>,
     cancel: Receiver<()>,
+    answers: Receiver<FileOverwrite>,
     ctx: Option<egui::Context>,
 }
 
@@ -397,7 +471,24 @@ impl OperationControl {
         }
     }
 
-    pub fn cancel_requested(&mut self) -> bool {
+    pub fn ask(&self, info: &ConflictInfo) -> FileOverwrite {
+        let _ = self.events.send(OperationEvent::Conflict(info.clone()));
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
+        loop {
+            if self.cancel.try_recv().is_ok() {
+                return FileOverwrite::Cancel;
+            }
+            match self.answers.recv_timeout(Duration::from_millis(20)) {
+                Ok(choice) => return choice,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return FileOverwrite::Cancel,
+            }
+        }
+    }
+
+    pub fn cancel_requested(&self) -> bool {
         self.cancel.try_recv().is_ok()
     }
 
@@ -410,7 +501,7 @@ pub type OperationRunner =
     Arc<dyn Fn(Vec<String>, OperationControl) -> io::Result<OperationOutcome> + Send + Sync>;
 
 fn production_operation_runner() -> OperationRunner {
-    Arc::new(|args, mut control| {
+    Arc::new(|args, control| {
         let mut stream = sevenz_stream(&args)?;
         loop {
             while let Some(item) = stream.try_recv() {
@@ -430,7 +521,88 @@ fn production_operation_runner() -> OperationRunner {
     })
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FsOperation {
+    Copy {
+        sources: Vec<PathBuf>,
+        dest: PathBuf,
+        move_mode: bool,
+    },
+    Delete {
+        paths: Vec<PathBuf>,
+    },
+    Rename {
+        path: PathBuf,
+        new_name: String,
+    },
+    CreateFolder {
+        path: PathBuf,
+    },
+    CreateFile {
+        path: PathBuf,
+    },
+}
+
+pub type FsOperationRunner =
+    Arc<dyn Fn(FsOperation, OperationControl) -> io::Result<OperationOutcome> + Send + Sync>;
+
+pub type FileInfoProvider = Arc<dyn Fn(&Path) -> io::Result<FileInfo> + Send + Sync>;
+
+fn fs_outcome(outcome: FileOpOutcome) -> OperationOutcome {
+    match outcome {
+        FileOpOutcome::Completed => OperationOutcome::Completed,
+        FileOpOutcome::Cancelled => OperationOutcome::Cancelled,
+    }
+}
+
+fn production_fs_operation_runner() -> FsOperationRunner {
+    Arc::new(|operation, control| match operation {
+        FsOperation::Copy {
+            sources,
+            dest,
+            move_mode,
+        } => {
+            let request = CopyRequest {
+                sources,
+                dest,
+                move_mode,
+            };
+            let outcome = copy_items(
+                &request,
+                &mut |line| control.emit_line(line),
+                &mut |info| control.ask(info),
+                &mut || control.cancel_requested(),
+            )?;
+            Ok(fs_outcome(outcome))
+        }
+        FsOperation::Delete { paths } => {
+            let outcome = delete_items(&paths, &mut |line| control.emit_line(line), &mut || {
+                control.cancel_requested()
+            })?;
+            Ok(fs_outcome(outcome))
+        }
+        FsOperation::Rename { path, new_name } => {
+            rename_item(&path, &new_name)?;
+            Ok(OperationOutcome::Completed)
+        }
+        FsOperation::CreateFolder { path } => {
+            create_folder(&path)?;
+            Ok(OperationOutcome::Completed)
+        }
+        FsOperation::CreateFile { path } => {
+            create_file(&path)?;
+            Ok(OperationOutcome::Completed)
+        }
+    })
+}
+
 const PROGRESS_LINES: usize = 10;
+
+enum OperationPump {
+    Idle,
+    Conflict(ConflictInfo),
+    Finished(io::Result<OperationOutcome>),
+}
 
 struct RunningOperation {
     description: LocaleText,
@@ -438,6 +610,7 @@ struct RunningOperation {
     counts: ProgressCounts,
     rx: Receiver<OperationEvent>,
     cancel_tx: Sender<()>,
+    answers: Sender<FileOverwrite>,
     worker: Str,
     retry: Option<OperationRetry>,
 }
@@ -447,7 +620,11 @@ impl RunningOperation {
         let _ = self.cancel_tx.send(());
     }
 
-    fn pump(&mut self, locale: Locale) -> Option<io::Result<OperationOutcome>> {
+    fn answer(&self, choice: FileOverwrite) {
+        let _ = self.answers.send(choice);
+    }
+
+    fn pump(&mut self, locale: Locale) -> OperationPump {
         loop {
             match self.rx.try_recv() {
                 Ok(OperationEvent::Line(line)) => {
@@ -456,10 +633,13 @@ impl RunningOperation {
                     let excess = self.lines.len().saturating_sub(PROGRESS_LINES);
                     self.lines.drain(..excess);
                 }
-                Ok(OperationEvent::Finished(result)) => return Some(result),
-                Err(TryRecvError::Empty) => return None,
+                Ok(OperationEvent::Conflict(info)) => return OperationPump::Conflict(info),
+                Ok(OperationEvent::Finished(result)) => return OperationPump::Finished(result),
+                Err(TryRecvError::Empty) => return OperationPump::Idle,
                 Err(TryRecvError::Disconnected) => {
-                    return Some(Err(io::Error::other(self.worker.text(locale))));
+                    return OperationPump::Finished(Err(io::Error::other(
+                        self.worker.text(locale),
+                    )));
                 }
             }
         }
@@ -766,6 +946,66 @@ impl Default for SelectDialog {
     }
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct FileCopyDialog {
+    pub open: bool,
+    pub move_mode: bool,
+    pub dest: String,
+    pub sources: Vec<PathBuf>,
+    pub info: String,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct DeletePrompt {
+    pub open: bool,
+    pub paths: Vec<PathBuf>,
+    pub title: LocaleText,
+    pub message: LocaleText,
+}
+
+impl Default for DeletePrompt {
+    fn default() -> Self {
+        Self {
+            open: false,
+            paths: Vec::new(),
+            title: LocaleText::key(Str::ConfirmFileDelete),
+            message: LocaleText::plain(""),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameDialogKind {
+    Rename,
+    Folder,
+    File,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct NameDialog {
+    pub open: bool,
+    pub kind: NameDialogKind,
+    pub name: String,
+    pub value: String,
+}
+
+impl Default for NameDialog {
+    fn default() -> Self {
+        Self {
+            open: false,
+            kind: NameDialogKind::Folder,
+            name: String::new(),
+            value: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct InfoDialog {
+    pub open: bool,
+    pub rows: Vec<(String, String)>,
+}
+
 #[derive(Clone)]
 struct TestOptions {
     archive: PathBuf,
@@ -792,6 +1032,12 @@ pub struct App {
     pub add_dialog: AddDialog,
     pub extract_dialog: ExtractDialog,
     pub select_dialog: SelectDialog,
+    pub file_copy_dialog: FileCopyDialog,
+    pub delete_prompt: DeletePrompt,
+    pub name_dialog: NameDialog,
+    pub info_dialog: InfoDialog,
+    pub file_conflict: Option<ConflictInfo>,
+    info_rx: Option<Receiver<io::Result<FileInfo>>>,
     archives: Vec<Archive>,
     locale: Locale,
     status: Option<LocaleText>,
@@ -813,6 +1059,8 @@ pub struct App {
     archive_lister: ArchiveLister,
     nested_extractor: NestedExtractor,
     operation_runner: OperationRunner,
+    fs_operation_runner: FsOperationRunner,
+    file_info_provider: FileInfoProvider,
     background: egui::Color32,
     exit: bool,
 }
@@ -832,6 +1080,12 @@ impl App {
             add_dialog: AddDialog::default(),
             extract_dialog: ExtractDialog::default(),
             select_dialog: SelectDialog::default(),
+            file_copy_dialog: FileCopyDialog::default(),
+            delete_prompt: DeletePrompt::default(),
+            name_dialog: NameDialog::default(),
+            info_dialog: InfoDialog::default(),
+            file_conflict: None,
+            info_rx: None,
             archives: Vec::new(),
             locale: Locale::En,
             status: None,
@@ -853,6 +1107,8 @@ impl App {
             archive_lister: Arc::new(list_entries_with_password),
             nested_extractor: Arc::new(real_nested_extractor),
             operation_runner: production_operation_runner(),
+            fs_operation_runner: production_fs_operation_runner(),
+            file_info_provider: Arc::new(file_info),
             background: egui::Color32::WHITE,
             exit: false,
         }
@@ -924,6 +1180,16 @@ impl App {
 
     pub fn with_operation_runner(mut self, runner: OperationRunner) -> Self {
         self.operation_runner = runner;
+        self
+    }
+
+    pub fn with_fs_operation_runner(mut self, runner: FsOperationRunner) -> Self {
+        self.fs_operation_runner = runner;
+        self
+    }
+
+    pub fn with_file_info_provider(mut self, provider: FileInfoProvider) -> Self {
+        self.file_info_provider = provider;
         self
     }
 
@@ -1129,6 +1395,22 @@ impl App {
             }
             Command::DismissCancel => self.cancel_confirm = false,
             Command::SetLocale(locale) => self.set_locale(locale),
+            Command::RequestCopy => self.request_copy(false),
+            Command::RequestMove => self.request_copy(true),
+            Command::SubmitCopy => self.submit_copy(),
+            Command::CancelCopy => self.cancel_copy(),
+            Command::RequestDelete => self.request_delete(),
+            Command::ConfirmDelete => self.confirm_delete(),
+            Command::CancelDelete => self.cancel_delete(),
+            Command::RequestRename => self.request_rename(),
+            Command::RequestNewFolder => self.request_new_folder(),
+            Command::RequestCreateFile => self.request_create_file(),
+            Command::SubmitName => self.submit_name(),
+            Command::CancelName => self.cancel_name(),
+            Command::RequestInfo => self.request_info(),
+            Command::CloseInfo => self.close_info(),
+            Command::SubmitFileConflict(choice) => self.submit_file_conflict(choice),
+            Command::CancelFileConflict => self.cancel_file_conflict(),
             Command::NotImplemented(label) => {
                 self.error = Some(LocaleText::with(
                     Str::NotImplementedLabel,
@@ -1225,6 +1507,7 @@ impl App {
         }
         let (event_tx, event_rx) = mpsc::channel();
         let (cancel_tx, cancel_rx) = mpsc::channel();
+        let (answer_tx, answer_rx) = mpsc::channel();
         let runner = self.operation_runner.clone();
         let ctx = self.ctx.clone();
         let args = spec.request.args.clone();
@@ -1232,6 +1515,7 @@ impl App {
             let control = OperationControl {
                 events: event_tx.clone(),
                 cancel: cancel_rx,
+                answers: answer_rx,
                 ctx: ctx.clone(),
             };
             let result = runner(args, control);
@@ -1248,6 +1532,7 @@ impl App {
                 counts: ProgressCounts::default(),
                 rx: event_rx,
                 cancel_tx,
+                answers: answer_tx,
                 worker: Str::EngineWorkerDied,
                 retry: spec.retry,
             },
@@ -1260,12 +1545,85 @@ impl App {
         }
     }
 
+    fn fs_operation_running(&self) -> bool {
+        OperationKind::ALL
+            .iter()
+            .any(|kind| kind.is_file_op() && self.ops.contains_key(kind))
+    }
+
+    fn operated_names(&self) -> Vec<String> {
+        let rows = self.visible_entries();
+        self.selection_model(&rows)
+            .operated_names()
+            .into_iter()
+            .filter(|name| name != PARENT_NAME)
+            .collect()
+    }
+
+    fn info_target(&self) -> Option<String> {
+        let rows = self.visible_entries();
+        self.selection_model(&rows).info_target()
+    }
+
+    fn start_fs_operation(&mut self, request: OperationRequest, fs: FsOperation) {
+        if self.fs_operation_running() {
+            self.error = Some(LocaleText::key(Str::FileOpAlready));
+            return;
+        }
+        let (event_tx, event_rx) = mpsc::channel();
+        let (cancel_tx, cancel_rx) = mpsc::channel();
+        let (answer_tx, answer_rx) = mpsc::channel();
+        let runner = self.fs_operation_runner.clone();
+        let ctx = self.ctx.clone();
+        thread::spawn(move || {
+            let control = OperationControl {
+                events: event_tx.clone(),
+                cancel: cancel_rx,
+                answers: answer_rx,
+                ctx: ctx.clone(),
+            };
+            let result = runner(fs, control);
+            let _ = event_tx.send(OperationEvent::Finished(result));
+            if let Some(ctx) = &ctx {
+                ctx.request_repaint();
+            }
+        });
+        self.ops.insert(
+            request.kind,
+            RunningOperation {
+                description: request.description.clone(),
+                lines: Vec::new(),
+                counts: ProgressCounts::default(),
+                rx: event_rx,
+                cancel_tx,
+                answers: answer_tx,
+                worker: Str::FileWorkerDied,
+                retry: None,
+            },
+        );
+        self.status = Some(request.description);
+        self.error = None;
+        self.file_conflict = None;
+        self.cancel_confirm = false;
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
+    }
+
     fn drain_operations(&mut self) {
         let mut finished = Vec::new();
+        let mut conflict = None;
         for (kind, op) in self.ops.iter_mut() {
-            if let Some(result) = op.pump(self.locale) {
-                finished.push((*kind, result, op.retry.take()));
+            match op.pump(self.locale) {
+                OperationPump::Conflict(info) => conflict = Some(info),
+                OperationPump::Finished(result) => {
+                    finished.push((*kind, result, op.retry.take()));
+                }
+                OperationPump::Idle => {}
             }
+        }
+        if let Some(info) = conflict {
+            self.file_conflict = Some(info);
         }
         for (kind, result, retry) in finished {
             self.ops.remove(&kind);
@@ -1977,12 +2335,40 @@ impl App {
         }
     }
 
+    fn drain_info(&mut self) {
+        let Some(rx) = self.info_rx.take() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(info)) => {
+                self.info_dialog = InfoDialog {
+                    open: true,
+                    rows: localized_info_rows(self.locale, file_info_rows(&info)),
+                };
+                self.error = None;
+            }
+            Ok(Err(error)) => {
+                self.error = Some(LocaleText::plain(error.to_string()));
+            }
+            Err(TryRecvError::Empty) => {
+                self.info_rx = Some(rx);
+                if let Some(ctx) = &self.ctx {
+                    ctx.request_repaint_after(Duration::from_millis(50));
+                }
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.error = Some(LocaleText::key(Str::PropertiesWorkerDied));
+            }
+        }
+    }
+
     fn drain_pending(&mut self) {
         if let Some(path) = self.pending_open.take() {
             self.dispatch(Command::OpenArchive(path, None));
         }
         self.drain_operations();
         self.drain_dialog();
+        self.drain_info();
         let Some(receiver) = self.pending.take() else {
             return;
         };
@@ -2150,6 +2536,411 @@ impl App {
         if self.ops.is_empty() {
             self.status = None;
         }
+    }
+
+    fn request_copy(&mut self, move_mode: bool) {
+        if !self.archives.is_empty() {
+            self.error = Some(LocaleText::key(Str::CopyInsideArchive));
+            return;
+        }
+        if self.pending.is_some() {
+            self.error = Some(LocaleText::key(Str::ListingAlready));
+            return;
+        }
+        if self.fs_operation_running() {
+            self.error = Some(LocaleText::key(Str::FileOpAlready));
+            return;
+        }
+        let names = self.operated_names();
+        if names.is_empty() {
+            self.error = Some(LocaleText::key(Str::NothingSelected));
+            return;
+        }
+        let dest = self.path.display().to_string();
+        let info = copy_info_text(self.locale, &copy_info(&self.entries, &dest, &names));
+        let sources = names.iter().map(|name| self.path.join(name)).collect();
+        self.file_copy_dialog = FileCopyDialog {
+            open: true,
+            move_mode,
+            dest,
+            sources,
+            info,
+        };
+        self.error = None;
+    }
+
+    fn submit_copy(&mut self) {
+        if !self.file_copy_dialog.open {
+            return;
+        }
+        let dest = self.file_copy_dialog.dest.trim().to_owned();
+        if dest.is_empty() {
+            self.error = Some(LocaleText::key(Str::ChooseDest));
+            return;
+        }
+        if self.fs_operation_running() {
+            self.error = Some(LocaleText::key(Str::FileOpAlready));
+            return;
+        }
+        let dialog = self.file_copy_dialog.clone();
+        if dialog.sources.is_empty() {
+            self.error = Some(LocaleText::key(Str::NothingSelected));
+            return;
+        }
+        let (kind, progress) = if dialog.move_mode {
+            (OperationKind::Move, Str::MovingN)
+        } else {
+            (OperationKind::Copy, Str::CopyingN)
+        };
+        let description = LocaleText::with(
+            progress,
+            &[("{n}", LocaleText::plain(dialog.sources.len().to_string()))],
+        );
+        self.file_copy_dialog.open = false;
+        self.file_copy_dialog.sources.clear();
+        self.file_copy_dialog.info.clear();
+        self.start_fs_operation(
+            OperationRequest {
+                kind,
+                description,
+                args: Vec::new(),
+            },
+            FsOperation::Copy {
+                sources: dialog.sources,
+                dest: PathBuf::from(dest),
+                move_mode: dialog.move_mode,
+            },
+        );
+    }
+
+    fn cancel_copy(&mut self) {
+        self.file_copy_dialog = FileCopyDialog::default();
+        self.error = None;
+    }
+
+    fn request_delete(&mut self) {
+        if !self.archives.is_empty() {
+            self.error = Some(LocaleText::key(Str::DeleteInsideArchive));
+            return;
+        }
+        if self.pending.is_some() {
+            self.error = Some(LocaleText::key(Str::ListingAlready));
+            return;
+        }
+        if self.fs_operation_running() {
+            self.error = Some(LocaleText::key(Str::FileOpAlready));
+            return;
+        }
+        let names = self.operated_names();
+        if names.is_empty() {
+            self.error = Some(LocaleText::key(Str::NothingSelected));
+            return;
+        }
+        let paths = names.iter().map(|name| self.path.join(name)).collect();
+        let (title, message) = if names.len() == 1 {
+            let name = &names[0];
+            let is_dir = self
+                .entries
+                .iter()
+                .any(|entry| entry.name == *name && entry.is_dir);
+            if is_dir {
+                (
+                    Str::ConfirmFolderDelete,
+                    LocaleText::with(
+                        Str::DeleteFolderQuestion,
+                        &[("{name}", LocaleText::plain(name.clone()))],
+                    ),
+                )
+            } else {
+                (
+                    Str::ConfirmFileDelete,
+                    LocaleText::with(
+                        Str::DeleteFileQuestion,
+                        &[("{name}", LocaleText::plain(name.clone()))],
+                    ),
+                )
+            }
+        } else {
+            (
+                Str::ConfirmMultipleDelete,
+                LocaleText::with(
+                    Str::DeleteMultipleQuestion,
+                    &[("{n}", LocaleText::plain(names.len().to_string()))],
+                ),
+            )
+        };
+        self.delete_prompt = DeletePrompt {
+            open: true,
+            paths,
+            title: LocaleText::key(title),
+            message,
+        };
+        self.error = None;
+    }
+
+    fn confirm_delete(&mut self) {
+        if !self.delete_prompt.open {
+            return;
+        }
+        let prompt = self.delete_prompt.clone();
+        if self.fs_operation_running() {
+            self.error = Some(LocaleText::key(Str::FileOpAlready));
+            return;
+        }
+        self.delete_prompt.open = false;
+        self.delete_prompt.paths.clear();
+        let description = LocaleText::with(
+            Str::DeletingN,
+            &[("{n}", LocaleText::plain(prompt.paths.len().to_string()))],
+        );
+        self.start_fs_operation(
+            OperationRequest {
+                kind: OperationKind::Delete,
+                description,
+                args: Vec::new(),
+            },
+            FsOperation::Delete {
+                paths: prompt.paths,
+            },
+        );
+    }
+
+    fn cancel_delete(&mut self) {
+        self.delete_prompt = DeletePrompt::default();
+        self.error = None;
+    }
+
+    fn request_rename(&mut self) {
+        if !self.archives.is_empty() {
+            self.error = Some(LocaleText::key(Str::RenameInsideArchive));
+            return;
+        }
+        let Some(name) = self.info_target() else {
+            self.error = Some(LocaleText::key(Str::SelectOneItem));
+            return;
+        };
+        self.name_dialog = NameDialog {
+            open: true,
+            kind: NameDialogKind::Rename,
+            name: name.clone(),
+            value: name,
+        };
+        self.error = None;
+    }
+
+    fn request_new_folder(&mut self) {
+        if !self.archives.is_empty() {
+            self.error = Some(LocaleText::key(Str::CreateFolderInsideArchive));
+            return;
+        }
+        if self.pending.is_some() {
+            self.error = Some(LocaleText::key(Str::ListingAlready));
+            return;
+        }
+        if self.fs_operation_running() {
+            self.error = Some(LocaleText::key(Str::FileOpAlready));
+            return;
+        }
+        self.name_dialog = NameDialog {
+            open: true,
+            kind: NameDialogKind::Folder,
+            name: String::new(),
+            value: Str::NewFolder.text(self.locale).to_owned(),
+        };
+        self.error = None;
+    }
+
+    fn request_create_file(&mut self) {
+        if !self.archives.is_empty() {
+            self.error = Some(LocaleText::key(Str::CreateFileInsideArchive));
+            return;
+        }
+        if self.pending.is_some() {
+            self.error = Some(LocaleText::key(Str::ListingAlready));
+            return;
+        }
+        if self.fs_operation_running() {
+            self.error = Some(LocaleText::key(Str::FileOpAlready));
+            return;
+        }
+        self.name_dialog = NameDialog {
+            open: true,
+            kind: NameDialogKind::File,
+            name: String::new(),
+            value: Str::NewFile.text(self.locale).to_owned(),
+        };
+        self.error = None;
+    }
+
+    fn submit_name(&mut self) {
+        if !self.name_dialog.open {
+            return;
+        }
+        let dialog = self.name_dialog.clone();
+        let name = dialog.value.trim().to_owned();
+        if dialog.kind == NameDialogKind::Rename {
+            if name.is_empty() {
+                self.error = Some(LocaleText::key(Str::RenameEmptyName));
+                return;
+            }
+            if let Err(key) = validate_folder_name(&name) {
+                let key = if key == Str::EnterFolderName {
+                    Str::RenameEmptyName
+                } else {
+                    Str::RenameInvalidName
+                };
+                self.error = Some(LocaleText::key(key));
+                return;
+            }
+            let Some(before) = self.info_target() else {
+                self.error = Some(LocaleText::key(Str::SelectOneItem));
+                return;
+            };
+            if name != before && self.path.join(&name).exists() {
+                self.error = Some(LocaleText::key(Str::RenameTargetExists));
+                return;
+            }
+            if self.fs_operation_running() {
+                self.error = Some(LocaleText::key(Str::FileOpAlready));
+                return;
+            }
+            self.name_dialog.open = false;
+            self.start_fs_operation(
+                OperationRequest {
+                    kind: OperationKind::Rename,
+                    description: LocaleText::key(Str::RenamedStatus),
+                    args: Vec::new(),
+                },
+                FsOperation::Rename {
+                    path: self.path.join(&before),
+                    new_name: name,
+                },
+            );
+            return;
+        }
+        if let Err(key) = validate_folder_name(&name) {
+            self.error = Some(LocaleText::key(key));
+            return;
+        }
+        if self.fs_operation_running() {
+            self.error = Some(LocaleText::key(Str::FileOpAlready));
+            return;
+        }
+        let path = self.path.join(&name);
+        let (kind, operation, description) = if dialog.kind == NameDialogKind::Folder {
+            (
+                OperationKind::CreateFolder,
+                FsOperation::CreateFolder { path },
+                Str::CreatingFolder,
+            )
+        } else {
+            (
+                OperationKind::CreateFile,
+                FsOperation::CreateFile { path },
+                Str::CreatingFile,
+            )
+        };
+        self.name_dialog.open = false;
+        self.start_fs_operation(
+            OperationRequest {
+                kind,
+                description: LocaleText::key(description),
+                args: Vec::new(),
+            },
+            operation,
+        );
+    }
+
+    fn cancel_name(&mut self) {
+        self.name_dialog = NameDialog::default();
+        self.error = None;
+    }
+
+    fn request_info(&mut self) {
+        let rows = self.visible_entries();
+        let names: Vec<String> = self
+            .table
+            .selection
+            .keys()
+            .filter_map(|key| rows.get(key as usize))
+            .map(|entry| entry.name.clone())
+            .filter(|name| name != PARENT_NAME)
+            .collect();
+        if names.len() > 1 {
+            let info = copy_info(&rows, &self.display_path(), &names);
+            self.info_dialog = InfoDialog {
+                open: true,
+                rows: aggregated_info_rows(self.locale, &info),
+            };
+            self.error = None;
+            return;
+        }
+        let Some(name) = self.info_target() else {
+            self.error = Some(LocaleText::key(Str::SelectOneItem));
+            return;
+        };
+        if let Some(archive) = self.archives.last() {
+            let member = archive_member_path(&archive.folder, &name);
+            let entry = archive
+                .entries
+                .iter()
+                .find(|entry| entry.path == member)
+                .cloned();
+            let full = PathBuf::from(self.display_path()).join(&name);
+            let raw = match &entry {
+                Some(entry) => archive_info_rows(&full.display().to_string(), &name, entry),
+                None => vec![
+                    (Str::RowName, InfoValue::Text(name.clone())),
+                    (Str::RowPath, InfoValue::Text(full.display().to_string())),
+                ],
+            };
+            self.info_dialog = InfoDialog {
+                open: true,
+                rows: localized_info_rows(self.locale, raw),
+            };
+            self.error = None;
+            return;
+        }
+        if self.pending.is_some() {
+            self.error = Some(LocaleText::key(Str::ListingAlready));
+            return;
+        }
+        if self.info_rx.is_some() {
+            self.error = Some(LocaleText::key(Str::PropertiesAlready));
+            return;
+        }
+        let path = self.path.join(&name);
+        let provider = self.file_info_provider.clone();
+        let ctx = self.ctx.clone();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let result = provider(&path);
+            let _ = tx.send(result);
+            if let Some(ctx) = &ctx {
+                ctx.request_repaint();
+            }
+        });
+        self.info_rx = Some(rx);
+        self.error = None;
+    }
+
+    fn close_info(&mut self) {
+        self.info_dialog.open = false;
+        self.error = None;
+    }
+
+    fn submit_file_conflict(&mut self, choice: FileOverwrite) {
+        if self.file_conflict.take().is_none() {
+            return;
+        }
+        if let Some(op) = self.ops.values().next() {
+            op.answer(choice);
+        }
+        self.error = None;
+    }
+
+    fn cancel_file_conflict(&mut self) {
+        self.submit_file_conflict(FileOverwrite::Cancel);
     }
 }
 
@@ -2372,7 +3163,13 @@ fn toolbar(ui: &mut Ui, commands: &mut Vec<Command>, locale: Locale) {
             }))
             .show(ui);
         if let Some(index) = group.clicked {
-            commands.push(Command::NotImplemented(standard[index].1));
+            match standard[index].1 {
+                Str::ToolCopy => commands.push(Command::RequestCopy),
+                Str::ToolMove => commands.push(Command::RequestMove),
+                Str::MenuDelete => commands.push(Command::RequestDelete),
+                Str::ToolInfo => commands.push(Command::RequestInfo),
+                key => commands.push(Command::NotImplemented(key)),
+            }
         }
     });
 }
@@ -3029,6 +3826,204 @@ fn extract_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
     }
 }
 
+fn file_copy_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
+    if !app.file_copy_dialog.open {
+        return;
+    }
+    let dialog = app.file_copy_dialog.clone();
+    let title = if dialog.move_mode {
+        Str::MoveTitle
+    } else {
+        Str::CopyTitle
+    }
+    .text(locale);
+    let prompt = if dialog.move_mode {
+        Str::MoveTo
+    } else {
+        Str::CopyTo
+    }
+    .text(locale);
+    let mut submit = false;
+    let mut cancel = false;
+    egui::Window::new(title)
+        .id(egui::Id::unique("file-copy"))
+        .collapsible(false)
+        .resizable(true)
+        .show(ui.ctx(), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(prompt);
+                Input::new(&mut app.file_copy_dialog.dest)
+                    .small()
+                    .accessibility_label(Str::DestinationField.text(locale))
+                    .show(ui);
+            });
+            ui.monospace(&dialog.info);
+            ui.horizontal(|ui| {
+                submit = ui.button(Str::Ok.text(locale)).clicked();
+                cancel = ui.button(Str::Cancel.text(locale)).clicked();
+            });
+        });
+    if submit {
+        app.dispatch(Command::SubmitCopy);
+    } else if cancel {
+        app.dispatch(Command::CancelCopy);
+    }
+}
+
+fn delete_prompt(ui: &mut Ui, app: &mut App, locale: Locale) {
+    if !app.delete_prompt.open {
+        return;
+    }
+    let title = app.delete_prompt.title.text(locale);
+    let message = app.delete_prompt.message.text(locale);
+    let mut confirm = false;
+    let mut cancel = false;
+    egui::Window::new(title)
+        .id(egui::Id::unique("file-delete"))
+        .collapsible(false)
+        .resizable(false)
+        .show(ui.ctx(), |ui| {
+            ui.label(message.as_str());
+            ui.horizontal(|ui| {
+                confirm = ui.button(Str::Yes.text(locale)).clicked();
+                cancel = ui.button(Str::No.text(locale)).clicked();
+            });
+        });
+    if confirm {
+        app.dispatch(Command::ConfirmDelete);
+    } else if cancel {
+        app.dispatch(Command::CancelDelete);
+    }
+}
+
+fn name_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
+    if !app.name_dialog.open {
+        return;
+    }
+    let kind = app.name_dialog.kind;
+    let title = match kind {
+        NameDialogKind::Rename => Str::RenameTitle,
+        NameDialogKind::Folder => Str::CreateFolder,
+        NameDialogKind::File => Str::MenuCreateFile,
+    }
+    .text(locale);
+    let label = match kind {
+        NameDialogKind::Rename => Str::RenameLabel,
+        NameDialogKind::Folder => Str::FolderName,
+        NameDialogKind::File => Str::FileName,
+    }
+    .text(locale);
+    let mut submit = false;
+    let mut cancel = false;
+    egui::Window::new(title)
+        .id(egui::Id::unique("file-name"))
+        .collapsible(false)
+        .resizable(false)
+        .show(ui.ctx(), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(label);
+                Input::new(&mut app.name_dialog.value)
+                    .small()
+                    .accessibility_label(label)
+                    .show(ui);
+            });
+            ui.horizontal(|ui| {
+                submit = ui.button(Str::Ok.text(locale)).clicked();
+                cancel = ui.button(Str::Cancel.text(locale)).clicked();
+            });
+        });
+    if submit {
+        app.dispatch(Command::SubmitName);
+    } else if cancel {
+        app.dispatch(Command::CancelName);
+    }
+}
+
+fn file_conflict_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
+    let Some(info) = app.file_conflict.clone() else {
+        return;
+    };
+    let mut choice = None;
+    egui::Window::new(Str::ConfirmFileReplace.text(locale))
+        .id(egui::Id::unique("file-conflict"))
+        .collapsible(false)
+        .resizable(false)
+        .show(ui.ctx(), |ui| {
+            ui.strong(Str::DestinationContains.text(locale));
+            ui.label(Str::ReplaceQuestion.text(locale));
+            ui.monospace(info.destination.as_str());
+            let mut existing = String::new();
+            if let Some(size) = info.existing_size {
+                existing.push_str(&Str::Bytes.fmt(locale, &[("{n}", &size.to_string())]));
+            }
+            if let Some(modified) = info.existing_modified {
+                if !existing.is_empty() {
+                    existing.push_str(", ");
+                }
+                existing.push_str(&format_modified(modified));
+            }
+            if !existing.is_empty() {
+                ui.weak(existing);
+            }
+            ui.label(Str::WithThisOne.text(locale));
+            ui.monospace(info.source.as_str());
+            if let Some(size) = info.new_size {
+                ui.weak(Str::Bytes.fmt(locale, &[("{n}", &size.to_string())]));
+            }
+            ui.horizontal(|ui| {
+                if ui.button(Str::Yes.text(locale)).clicked() {
+                    choice = Some(FileOverwrite::Yes);
+                }
+                if ui.button(Str::YesToAll.text(locale)).clicked() {
+                    choice = Some(FileOverwrite::YesToAll);
+                }
+                if ui.button(Str::AutoRename.text(locale)).clicked() {
+                    choice = Some(FileOverwrite::AutoRename);
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button(Str::No.text(locale)).clicked() {
+                    choice = Some(FileOverwrite::No);
+                }
+                if ui.button(Str::NoToAll.text(locale)).clicked() {
+                    choice = Some(FileOverwrite::NoToAll);
+                }
+                if ui.button(Str::Cancel.text(locale)).clicked() {
+                    choice = Some(FileOverwrite::Cancel);
+                }
+            });
+        });
+    if let Some(choice) = choice {
+        app.dispatch(Command::SubmitFileConflict(choice));
+    }
+}
+
+fn info_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
+    if !app.info_dialog.open {
+        return;
+    }
+    let rows = app.info_dialog.rows.clone();
+    let mut close = false;
+    egui::Window::new(Str::Properties.text(locale))
+        .id(egui::Id::unique("file-info"))
+        .collapsible(false)
+        .resizable(true)
+        .show(ui.ctx(), |ui| {
+            for (key, value) in rows {
+                ui.horizontal(|ui| {
+                    ui.strong(key);
+                    ui.label(value);
+                });
+            }
+            if ui.button(Str::Close.text(locale)).clicked() {
+                close = true;
+            }
+        });
+    if close {
+        app.dispatch(Command::CloseInfo);
+    }
+}
+
 fn progress_window(ui: &mut Ui, app: &mut App, locale: Locale) {
     let mut cancel = false;
     let operations: Vec<(OperationKind, LocaleText, Vec<String>, ProgressCounts)> = app
@@ -3140,6 +4135,11 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     }
     let blocked = app.password_prompt.is_some()
         || app.overwrite_prompt.is_some()
+        || app.file_conflict.is_some()
+        || app.file_copy_dialog.open
+        || app.delete_prompt.open
+        || app.name_dialog.open
+        || app.info_dialog.open
         || app.add_dialog.open
         || app.extract_dialog.open
         || app.select_dialog.open
@@ -3157,6 +4157,11 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     select_dialog(ui, app, locale);
     password_dialog(ui, app, locale);
     overwrite_dialog(ui, app, locale);
+    file_conflict_dialog(ui, app, locale);
+    file_copy_dialog(ui, app, locale);
+    delete_prompt(ui, app, locale);
+    name_dialog(ui, app, locale);
+    info_dialog(ui, app, locale);
     add_dialog(ui, app, locale);
     extract_dialog(ui, app, locale);
     progress_window(ui, app, locale);

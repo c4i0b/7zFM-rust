@@ -1,0 +1,7 @@
+---
+source: crates/sevenz-fm-next/tests/fileops.rs
+expression: "text.join(\"\\n\")"
+---
+Are you sure you want to delete 'a.txt'?
+Yes
+No

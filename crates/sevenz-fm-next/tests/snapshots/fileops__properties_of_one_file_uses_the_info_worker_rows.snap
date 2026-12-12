@@ -1,0 +1,17 @@
+---
+source: crates/sevenz-fm-next/tests/fileops.rs
+expression: "text.join(\"\\n\")"
+---
+Name
+a.txt
+Path
+/home/caio/Downloads/a.txt
+Type
+File
+Size
+5
+Modified
+2025-11-01 12:26
+Attributes
+A
+Close

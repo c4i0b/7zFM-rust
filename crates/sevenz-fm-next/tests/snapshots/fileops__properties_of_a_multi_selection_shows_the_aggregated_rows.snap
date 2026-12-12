@@ -1,0 +1,15 @@
+---
+source: crates/sevenz-fm-next/tests/fileops.rs
+expression: "text.join(\"\\n\")"
+---
+
+3 object(s) selected
+Folders
+1
+Files
+2
+Size
+13
+Path
+/home/caio/Downloads
+Close

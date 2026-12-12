@@ -12,7 +12,7 @@
 | V9 | Keyboard navigation and richer selection | done | P1 | [V9](tasks/V9.md) |
 | V10 | Context menus for rows and column headers | pending | P1 | [V10](tasks/V10.md) |
 | V11 | Browse archives as virtual folders | done | P1 | [V11](tasks/V11.md) |
-| V12 | Filesystem file operations and Properties | pending | P1 | [V12](tasks/V12.md) |
+| V12 | Filesystem file operations and Properties | done | P1 | [V12](tasks/V12.md) |
 | V13 | Sorting and upstream columns in the file list | pending | P1 | [V13](tasks/V13.md) |
 | V22 | Robust real-folder listing | pending | P1 | [V22](tasks/V22.md) |
 | V14 | Engine commands — CRC, benchmark, format info and archive edit | deferred | P2 | [V14](tasks/V14.md) |
