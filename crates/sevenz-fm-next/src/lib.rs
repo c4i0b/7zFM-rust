@@ -41,9 +41,16 @@ pub type Lister = Arc<dyn Fn(&Path) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 
 pub type ArchiveLister = Arc<dyn Fn(&Path, Option<&str>) -> io::Result<Vec<Entry>> + Send + Sync>;
 
+pub type DialogProvider = Arc<dyn Fn() -> io::Result<Option<PathBuf>> + Send + Sync>;
+
+pub fn real_open_archive_dialog() -> io::Result<Option<PathBuf>> {
+    Ok(rfd::FileDialog::new().pick_file())
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub enum Command {
     Navigate(PathBuf),
+    RequestOpenArchive,
     OpenArchive(PathBuf, Option<String>),
     Up,
     Refresh,
@@ -72,6 +79,7 @@ impl std::fmt::Debug for Command {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Navigate(path) => f.debug_tuple("Navigate").field(path).finish(),
+            Self::RequestOpenArchive => f.write_str("RequestOpenArchive"),
             Self::OpenArchive(path, password) => f
                 .debug_tuple("OpenArchive")
                 .field(path)
@@ -589,6 +597,9 @@ pub struct App {
     add_state: Arc<Mutex<AddOptions>>,
     extract_state: Arc<Mutex<ExtractOptions>>,
     pending: Option<Receiver<Listing>>,
+    pending_open: Option<PathBuf>,
+    dialog_rx: Option<Receiver<io::Result<Option<PathBuf>>>>,
+    dialog_provider: DialogProvider,
     ops: BTreeMap<OperationKind, RunningOperation>,
     test_queue: VecDeque<OperationSpec>,
     test_prompt_pending: bool,
@@ -602,10 +613,10 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(lister: Lister) -> Self {
+    fn base(lister: Lister) -> Self {
         let path = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let mut app = Self {
-            path: path.clone(),
+        Self {
+            path,
             entries: Vec::new(),
             table: TableState::default(),
             mode: egui::ThemePreference::System,
@@ -622,6 +633,9 @@ impl App {
             add_state: Arc::new(Mutex::new(AddOptions::default())),
             extract_state: Arc::new(Mutex::new(ExtractOptions::default())),
             pending: None,
+            pending_open: None,
+            dialog_rx: None,
+            dialog_provider: Arc::new(real_open_archive_dialog),
             ops: BTreeMap::new(),
             test_queue: VecDeque::new(),
             test_prompt_pending: false,
@@ -632,41 +646,38 @@ impl App {
             operation_runner: production_operation_runner(),
             background: egui::Color32::WHITE,
             exit: false,
+        }
+    }
+
+    pub fn new(lister: Lister, argument: Option<PathBuf>) -> Self {
+        let mut app = Self::base(lister);
+        let Some(path) = argument else {
+            let start = app.path.clone();
+            app.load_folder(start);
+            return app;
         };
-        app.load_folder(path);
+        let name = path.to_string_lossy();
+        if path.is_dir() && !is_archive_candidate(&name) {
+            app.load_folder(path);
+        } else if path.is_file() {
+            if is_archive_candidate(&name) {
+                app.pending_open = Some(path);
+            } else {
+                app.error = Some(format!("not an archive: {}", path.display()));
+            }
+        } else if path.exists() {
+            app.pending_open = Some(path);
+        } else {
+            app.error = Some(format!("path not found: {}", path.display()));
+        }
         app
     }
 
     pub fn with_entries(path: PathBuf, entries: Vec<FsEntry>) -> Self {
-        Self {
-            path,
-            entries,
-            table: TableState::default(),
-            mode: egui::ThemePreference::System,
-            about_open: false,
-            last_command: None,
-            password_prompt: None,
-            overwrite_prompt: None,
-            add_dialog: AddDialog::default(),
-            extract_dialog: ExtractDialog::default(),
-            archive: None,
-            status: None,
-            error: None,
-            passwords: HashMap::new(),
-            add_state: Arc::new(Mutex::new(AddOptions::default())),
-            extract_state: Arc::new(Mutex::new(ExtractOptions::default())),
-            pending: None,
-            ops: BTreeMap::new(),
-            test_queue: VecDeque::new(),
-            test_prompt_pending: false,
-            cancel_confirm: false,
-            ctx: None,
-            lister: Arc::new(|_| Ok(Vec::new())),
-            archive_lister: Arc::new(list_entries_with_password),
-            operation_runner: production_operation_runner(),
-            background: egui::Color32::WHITE,
-            exit: false,
-        }
+        let mut app = Self::base(Arc::new(|_| Ok(Vec::new())));
+        app.path = path;
+        app.entries = entries;
+        app
     }
 
     pub fn with_operation_runner(mut self, runner: OperationRunner) -> Self {
@@ -677,6 +688,15 @@ impl App {
     pub fn with_archive_lister(mut self, lister: ArchiveLister) -> Self {
         self.archive_lister = lister;
         self
+    }
+
+    pub fn with_dialog_provider(mut self, provider: DialogProvider) -> Self {
+        self.dialog_provider = provider;
+        self
+    }
+
+    pub fn is_dialog_pending(&self) -> bool {
+        self.dialog_rx.is_some()
     }
 
     pub fn remembered_password(&self, archive: &Path) -> Option<&str> {
@@ -748,7 +768,12 @@ impl App {
                     self.error = Some(format!("path not found: {}", path.display()));
                 }
             }
-            Command::OpenArchive(path, password) => self.open_archive(path, password),
+            Command::RequestOpenArchive => self.request_open_archive(),
+            Command::OpenArchive(path, password) => {
+                let password =
+                    password.or_else(|| self.remembered_password(&path).map(str::to_owned));
+                self.open_archive(path, password);
+            }
             Command::Up => self.up(),
             Command::Refresh => self.refresh(),
             Command::Exit => self.exit = true,
@@ -949,6 +974,54 @@ impl App {
         self.entries = entries;
         self.table.selection.clear();
         self.error = None;
+    }
+
+    fn request_open_archive(&mut self) {
+        if self.dialog_rx.is_some() {
+            self.error = Some("a dialog is already running".into());
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let provider = self.dialog_provider.clone();
+        let ctx = self.ctx.clone();
+        thread::spawn(move || {
+            let result = provider();
+            let _ = tx.send(result);
+            if let Some(ctx) = &ctx {
+                ctx.request_repaint();
+            }
+        });
+        self.dialog_rx = Some(rx);
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
+    }
+
+    fn drain_dialog(&mut self) {
+        let Some(rx) = self.dialog_rx.take() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(Some(path))) => {
+                let password = self.remembered_password(&path).map(str::to_owned);
+                self.dispatch(Command::OpenArchive(path, password));
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(error)) => {
+                self.status = None;
+                self.error = Some(error.to_string());
+            }
+            Err(TryRecvError::Empty) => {
+                self.dialog_rx = Some(rx);
+                if let Some(ctx) = &self.ctx {
+                    ctx.request_repaint_after(Duration::from_millis(50));
+                }
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.status = None;
+                self.error = Some("dialog worker died".into());
+            }
+        }
     }
 
     fn open_archive(&mut self, path: PathBuf, password: Option<String>) {
@@ -1426,7 +1499,11 @@ impl App {
     }
 
     fn drain_pending(&mut self) {
+        if let Some(path) = self.pending_open.take() {
+            self.dispatch(Command::OpenArchive(path, None));
+        }
         self.drain_operations();
+        self.drain_dialog();
         let Some(receiver) = self.pending.take() else {
             return;
         };
@@ -1638,6 +1715,9 @@ fn menu_bar(ui: &mut Ui, commands: &mut Vec<Command>, mode: egui::ThemePreferenc
     ui.horizontal(|ui| {
         let file = menu_button(ui, "File");
         Menu::new().show(&file, |menu| {
+            if menu.item("Open archive…").clicked() {
+                commands.push(Command::RequestOpenArchive);
+            }
             if menu.item("Exit").clicked() {
                 commands.push(Command::Exit);
             }

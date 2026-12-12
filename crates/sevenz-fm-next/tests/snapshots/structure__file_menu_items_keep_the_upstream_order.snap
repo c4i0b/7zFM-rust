@@ -1,5 +1,6 @@
 ---
 source: crates/sevenz-fm-next/tests/structure.rs
-expression: "labels(harness.root().query_all_by_role(Role::MenuItem)).join(\"\\n\")"
+expression: "items.join(\"\\n\")"
 ---
+Open archive…
 Exit

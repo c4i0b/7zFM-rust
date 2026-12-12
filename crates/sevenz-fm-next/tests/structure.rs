@@ -61,7 +61,9 @@ fn file_menu_items_keep_the_upstream_order() {
     harness.run();
     harness.get_by_label("File").click();
     harness.run();
-    insta::assert_snapshot!(labels(harness.root().query_all_by_role(Role::MenuItem)).join("\n"));
+    let items = labels(harness.root().query_all_by_role(Role::MenuItem));
+    assert!(items.iter().any(|label| label == "Open archive…"));
+    insta::assert_snapshot!(items.join("\n"));
 }
 
 #[test]

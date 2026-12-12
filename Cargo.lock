@@ -3279,6 +3279,7 @@ dependencies = [
  "fastframe-ui",
  "iconflow",
  "insta",
+ "rfd",
  "sevenz-fm-core",
  "tempfile",
 ]

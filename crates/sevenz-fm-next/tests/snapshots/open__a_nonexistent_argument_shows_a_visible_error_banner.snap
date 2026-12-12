@@ -1,0 +1,5 @@
+---
+source: crates/sevenz-fm-next/tests/open.rs
+expression: normalized
+---
+path not found: <dir>/missing.7z
