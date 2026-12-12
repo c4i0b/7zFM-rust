@@ -1,0 +1,5 @@
+---
+source: crates/sevenz-fm-next/tests/test.rs
+expression: "labels(harness.root().query_all_by_label_contains(\"You must select one or more files\")).join(\"\\n\")"
+---
+You must select one or more files

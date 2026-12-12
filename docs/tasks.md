@@ -4,7 +4,7 @@
 | V1 | Progress and cancel pipeline for archive operations | done | P0 | [V1](tasks/V1.md) |
 | V2 | Extract selected entries from a folder or archive | done | P0 | [V2](tasks/V2.md) |
 | V3 | Add files and folders to an archive | done | P0 | [V3](tasks/V3.md) |
-| V4 | Test archives from the list | pending | P0 | [V4](tasks/V4.md) |
+| V4 | Test archives from the list | done | P0 | [V4](tasks/V4.md) |
 | V5 | Open an archive from a CLI argument or a native Open dialog | pending | P0 | [V5](tasks/V5.md) |
 | V6 | Password and overwrite prompts on operation retry | done | P0 | [V6](tasks/V6.md) |
 | V7 | Wire the seven GUI locales | pending | P1 | [V7](tasks/V7.md) |

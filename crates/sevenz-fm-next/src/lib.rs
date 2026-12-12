@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -18,7 +18,7 @@ use sevenz_fm_core::{
     archive_entry_to_fs, archive_member_path, child_entries, child_path, extract_command,
     extract_destination_name, format_modified, format_size, is_archive_candidate,
     is_overwrite_error, is_password_error, list_entries_with_password, sevenz_stream,
-    sorted_entries, tree_node_name, validate_add_options,
+    sorted_entries, test_command_with_paths, tree_node_name, validate_add_options,
 };
 
 fastframe_icons::icons! {
@@ -59,6 +59,7 @@ pub enum Command {
     RequestExtract,
     SubmitExtract,
     CancelExtract,
+    RequestTest,
     StartOperation(OperationRequest),
     StartOperationWithRetry(OperationSpec),
     RequestCancel,
@@ -90,6 +91,7 @@ impl std::fmt::Debug for Command {
             Self::RequestExtract => f.write_str("RequestExtract"),
             Self::SubmitExtract => f.write_str("SubmitExtract"),
             Self::CancelExtract => f.write_str("CancelExtract"),
+            Self::RequestTest => f.write_str("RequestTest"),
             Self::StartOperation(request) => {
                 f.debug_tuple("StartOperation").field(request).finish()
             }
@@ -131,7 +133,7 @@ impl OperationKind {
         match self {
             Self::Add => "Added",
             Self::Extract => "Extracted",
-            Self::Test => "Tested",
+            Self::Test => "tested OK",
             Self::Copy => "Copied",
             Self::Move => "Moved",
             Self::Delete => "Deleted",
@@ -555,6 +557,20 @@ impl std::fmt::Debug for ExtractDialog {
     }
 }
 
+#[derive(Clone)]
+struct TestOptions {
+    archive: PathBuf,
+    paths: Vec<String>,
+    password: Option<String>,
+}
+
+#[derive(Clone)]
+struct TestTarget {
+    archive: PathBuf,
+    paths: Vec<String>,
+    password: Option<String>,
+}
+
 pub struct App {
     pub path: PathBuf,
     pub entries: Vec<FsEntry>,
@@ -574,6 +590,8 @@ pub struct App {
     extract_state: Arc<Mutex<ExtractOptions>>,
     pending: Option<Receiver<Listing>>,
     ops: BTreeMap<OperationKind, RunningOperation>,
+    test_queue: VecDeque<OperationSpec>,
+    test_prompt_pending: bool,
     cancel_confirm: bool,
     ctx: Option<egui::Context>,
     lister: Lister,
@@ -605,6 +623,8 @@ impl App {
             extract_state: Arc::new(Mutex::new(ExtractOptions::default())),
             pending: None,
             ops: BTreeMap::new(),
+            test_queue: VecDeque::new(),
+            test_prompt_pending: false,
             cancel_confirm: false,
             ctx: None,
             lister,
@@ -637,6 +657,8 @@ impl App {
             extract_state: Arc::new(Mutex::new(ExtractOptions::default())),
             pending: None,
             ops: BTreeMap::new(),
+            test_queue: VecDeque::new(),
+            test_prompt_pending: false,
             cancel_confirm: false,
             ctx: None,
             lister: Arc::new(|_| Ok(Vec::new())),
@@ -750,6 +772,7 @@ impl App {
             Command::RequestExtract => self.request_extract(),
             Command::SubmitExtract => self.submit_extract(),
             Command::CancelExtract => self.cancel_extract(),
+            Command::RequestTest => self.request_test(),
             Command::StartOperation(request) => {
                 self.start_operation(OperationSpec {
                     request,
@@ -869,7 +892,9 @@ impl App {
         }
         for (kind, result, retry) in finished {
             self.ops.remove(&kind);
-            match result {
+            let is_test = kind == OperationKind::Test;
+            let mut prompted = false;
+            match &result {
                 Ok(OperationOutcome::Completed) => {
                     self.status = Some(kind.done().to_owned());
                     self.error = None;
@@ -881,7 +906,6 @@ impl App {
                 Err(error) => {
                     let message = error.to_string();
                     self.status = None;
-                    let mut prompted = false;
                     if let Some(retry) = retry {
                         prompted = retry.password
                             && self.offer_password_prompt(
@@ -889,11 +913,17 @@ impl App {
                                 PasswordAction::Operation(retry.clone()),
                             )
                             || retry.overwrite && self.offer_overwrite_prompt(&message, retry);
+                        if prompted && is_test && self.password_prompt.is_some() {
+                            self.test_prompt_pending = true;
+                        }
                     }
                     if !prompted {
                         self.error = Some(message);
                     }
                 }
+            }
+            if is_test {
+                self.advance_test_queue(&result, prompted);
             }
             if let Some(ctx) = &self.ctx {
                 ctx.request_repaint();
@@ -1268,6 +1298,133 @@ impl App {
         self.error = None;
     }
 
+    fn request_test(&mut self) {
+        if self.is_operation_running(OperationKind::Test) || !self.test_queue.is_empty() {
+            self.error = Some("Test is already running".into());
+            return;
+        }
+        let targets = self.test_targets();
+        if targets.is_empty() {
+            self.error = Some("You must select one or more files".into());
+            return;
+        }
+        let mut queue: VecDeque<OperationSpec> = targets
+            .iter()
+            .map(|target| self.test_spec(target))
+            .collect();
+        let first = queue.pop_front().expect("at least one test target");
+        self.test_queue = queue;
+        self.error = None;
+        self.start_operation(first);
+    }
+
+    fn test_targets(&self) -> Vec<TestTarget> {
+        if let Some(archive) = &self.archive {
+            let rows = self.visible_entries();
+            let paths: Vec<String> = self
+                .table
+                .selection
+                .keys()
+                .filter_map(|key| rows.get(key as usize))
+                .filter(|entry| entry.name != "..")
+                .map(|entry| archive_member_path(&archive.folder, &entry.name))
+                .collect();
+            if paths.is_empty() {
+                return Vec::new();
+            }
+            let password = self
+                .remembered_password(&archive.path)
+                .or(archive.password.as_deref())
+                .unwrap_or_default()
+                .to_owned();
+            return vec![TestTarget {
+                archive: archive.path.clone(),
+                paths,
+                password: (!password.is_empty()).then_some(password),
+            }];
+        }
+        let keys: Vec<u64> = if self.table.selection.is_empty() {
+            self.table.selection.cursor().into_iter().collect()
+        } else {
+            self.table.selection.keys().collect()
+        };
+        keys.into_iter()
+            .filter_map(|key| self.entries.get(key as usize))
+            .filter(|entry| !entry.is_dir && is_archive_candidate(&entry.name))
+            .map(|entry| {
+                let archive = self.path.join(&entry.name);
+                let password = self
+                    .remembered_password(&archive)
+                    .unwrap_or_default()
+                    .to_owned();
+                TestTarget {
+                    archive,
+                    paths: Vec::new(),
+                    password: (!password.is_empty()).then_some(password),
+                }
+            })
+            .collect()
+    }
+
+    fn test_spec(&self, target: &TestTarget) -> OperationSpec {
+        let state = Arc::new(Mutex::new(TestOptions {
+            archive: target.archive.clone(),
+            paths: target.paths.clone(),
+            password: target.password.clone(),
+        }));
+        let rebuild_state = state.clone();
+        let rebuild = move |answer: &PromptAnswer| {
+            let mut guard = rebuild_state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let PromptAnswer::Password(password) = answer {
+                guard.password = Some(password.clone());
+            }
+            OperationRequest {
+                kind: OperationKind::Test,
+                description: "Testing".into(),
+                args: test_command_with_paths(
+                    &guard.archive,
+                    &guard.paths,
+                    guard.password.as_deref(),
+                ),
+            }
+        };
+        let request = OperationRequest {
+            kind: OperationKind::Test,
+            description: "Testing".into(),
+            args: test_command_with_paths(
+                &target.archive,
+                &target.paths,
+                target.password.as_deref(),
+            ),
+        };
+        OperationSpec {
+            request,
+            retry: Some(OperationRetry::new(
+                target.archive.clone(),
+                true,
+                false,
+                rebuild,
+            )),
+        }
+    }
+
+    fn start_next_test(&mut self) {
+        if let Some(spec) = self.test_queue.pop_front() {
+            self.start_operation(spec);
+        }
+    }
+
+    fn advance_test_queue(&mut self, result: &io::Result<OperationOutcome>, prompted: bool) {
+        match result {
+            Ok(OperationOutcome::Completed) if !prompted => self.start_next_test(),
+            Ok(OperationOutcome::Cancelled) => self.test_queue.clear(),
+            Err(_) if prompted => {}
+            _ => self.test_queue.clear(),
+        }
+    }
+
     fn drain_pending(&mut self) {
         self.drain_operations();
         let Some(receiver) = self.pending.take() else {
@@ -1319,6 +1476,7 @@ impl App {
     }
 
     fn offer_password_prompt(&mut self, message: &str, action: PasswordAction) -> bool {
+        self.test_prompt_pending = false;
         if !is_password_error(message) {
             return false;
         }
@@ -1340,6 +1498,7 @@ impl App {
             return;
         };
         let value = std::mem::take(&mut prompt.value);
+        self.test_prompt_pending = false;
         if value.is_empty() {
             prompt.message = "enter a password".to_owned();
             self.password_prompt = Some(prompt);
@@ -1365,6 +1524,10 @@ impl App {
     fn cancel_password(&mut self) {
         self.password_prompt = None;
         self.error = None;
+        if self.test_prompt_pending {
+            self.test_queue.clear();
+            self.test_prompt_pending = false;
+        }
         if self.ops.is_empty() {
             self.status = None;
         }
@@ -1559,6 +1722,7 @@ fn toolbar(ui: &mut Ui, commands: &mut Vec<Command>) {
             match archive[index].1 {
                 "Add" => commands.push(Command::RequestAdd),
                 "Extract" => commands.push(Command::RequestExtract),
+                "Test" => commands.push(Command::RequestTest),
                 label => commands.push(Command::NotImplemented(label)),
             }
         }

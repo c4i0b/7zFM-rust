@@ -182,12 +182,12 @@ fn a_finished_operation_sets_status_and_frees_the_slot() {
         .state_mut()
         .dispatch(Command::StartOperation(request(OperationKind::Test)));
     wait_until(&mut harness, |harness| {
-        harness.state().status() == Some("Tested")
+        harness.state().status() == Some("tested OK")
     });
-    assert_eq!(harness.state().status(), Some("Tested"));
+    assert_eq!(harness.state().status(), Some("tested OK"));
     assert_eq!(harness.state().error(), None);
     assert!(!harness.state().is_operation_running(OperationKind::Test));
-    assert!(harness.root().query_by_label("Tested").is_some());
+    assert!(harness.root().query_by_label("tested OK").is_some());
 }
 
 #[test]

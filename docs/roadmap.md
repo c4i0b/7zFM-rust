@@ -112,7 +112,7 @@ This doc moves in the same commit that lands, changes or drops a behavior: finis
 
 ## Planned (vanilla rewrite, in relevance order)
 
-1. V1, V6, V2 and V3 done: non-blocking progress/cancel pipeline with per-kind slots, injected runner seam and status/error routing, shared password/overwrite retry prompts on the operation seam, and upstream-shaped Extract and Add dialogs that derive their targets from the folder selection and build every switch through core; V4–V5 (P0) remain: Test and CLI/Open archive.
+1. V1, V6, V2, V3 and V4 done: non-blocking progress/cancel pipeline with per-kind slots, injected runner seam and status/error routing, shared password/overwrite retry prompts on the operation seam, upstream-shaped Extract and Add dialogs that derive their targets from the folder selection and build every switch through core, and toolbar Test resolving the focused archive, selected archive files or selected mounted entries with one core-built `t` request per target; V5 (P0) remains: CLI/Open archive.
 2. V7–V12 (P1): seven locales, menus and accelerators, selection and keyboard, context menu, virtual folders, filesystem file operations.
 3. V13 and V22 (P1): sorting/columns and robust real-folder listing, after V9 and V11.
 4. V14–V21 and V23 (P2, deferred): engine commands, Options/Messages, external tools, drag/drop, favorites/history, crate cutover, desktop icon, address combo, view modes. Owner review before starting any of them.
