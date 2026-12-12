@@ -1,0 +1,6 @@
+---
+source: crates/sevenz-fm-next/tests/operations.rs
+expression: "streamed.join(\"\\n\")"
+---
+second streamed line
+first streamed line

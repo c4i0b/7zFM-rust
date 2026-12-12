@@ -1,9 +1,10 @@
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use egui::Ui;
 use fastframe_ui::{
@@ -12,8 +13,9 @@ use fastframe_ui::{
 };
 use iconflow::{IconRef, Pack, Size, Style};
 use sevenz_fm_core::{
-    Entry, FsEntry, SortState, archive_entry_to_fs, child_entries, format_modified, format_size,
-    is_archive_candidate, is_password_error, list_entries_with_password, sorted_entries,
+    Entry, FsEntry, ProgressCounts, SortState, StreamItem, archive_entry_to_fs, child_entries,
+    format_modified, format_size, is_archive_candidate, is_password_error,
+    list_entries_with_password, sevenz_stream, sorted_entries,
 };
 
 fastframe_icons::icons! {
@@ -46,7 +48,155 @@ pub enum Command {
     SetMode(egui::ThemePreference),
     About,
     Activate(usize),
+    StartOperation(OperationRequest),
+    RequestCancel,
+    ConfirmCancel,
+    DismissCancel,
     NotImplemented(&'static str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OperationKind {
+    Add,
+    Extract,
+    Test,
+    Copy,
+    Move,
+    Delete,
+}
+
+impl OperationKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Add => "Add",
+            Self::Extract => "Extract",
+            Self::Test => "Test",
+            Self::Copy => "Copy",
+            Self::Move => "Move",
+            Self::Delete => "Delete",
+        }
+    }
+
+    fn done(self) -> &'static str {
+        match self {
+            Self::Add => "Added",
+            Self::Extract => "Extracted",
+            Self::Test => "Tested",
+            Self::Copy => "Copied",
+            Self::Move => "Moved",
+            Self::Delete => "Deleted",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct OperationRequest {
+    pub kind: OperationKind,
+    pub description: String,
+    pub args: Vec<String>,
+}
+
+impl std::fmt::Debug for OperationRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OperationRequest")
+            .field("kind", &self.kind)
+            .field("description", &self.description)
+            .field("args", &"<redacted>")
+            .finish()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperationOutcome {
+    Completed,
+    Cancelled,
+}
+
+enum OperationEvent {
+    Line(String),
+    Finished(io::Result<OperationOutcome>),
+}
+
+pub struct OperationControl {
+    events: Sender<OperationEvent>,
+    cancel: Receiver<()>,
+    ctx: Option<egui::Context>,
+}
+
+impl OperationControl {
+    pub fn emit_line(&self, line: impl Into<String>) {
+        let _ = self.events.send(OperationEvent::Line(line.into()));
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
+    }
+
+    pub fn cancel_requested(&mut self) -> bool {
+        self.cancel.try_recv().is_ok()
+    }
+
+    pub fn wait_for_cancel(&mut self) {
+        let _ = self.cancel.recv();
+    }
+}
+
+pub type OperationRunner =
+    Arc<dyn Fn(Vec<String>, OperationControl) -> io::Result<OperationOutcome> + Send + Sync>;
+
+fn production_operation_runner() -> OperationRunner {
+    Arc::new(|args, mut control| {
+        let mut stream = sevenz_stream(&args)?;
+        loop {
+            while let Some(item) = stream.try_recv() {
+                match item {
+                    StreamItem::Line(line) => control.emit_line(line),
+                    StreamItem::Closed => {
+                        return stream.finish().map(|()| OperationOutcome::Completed);
+                    }
+                }
+            }
+            if control.cancel_requested() {
+                stream.cancel()?;
+                return Ok(OperationOutcome::Cancelled);
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    })
+}
+
+const PROGRESS_LINES: usize = 10;
+
+struct RunningOperation {
+    description: String,
+    lines: Vec<String>,
+    counts: ProgressCounts,
+    rx: Receiver<OperationEvent>,
+    cancel_tx: Sender<()>,
+    worker: &'static str,
+}
+
+impl RunningOperation {
+    fn request_cancel(&self) {
+        let _ = self.cancel_tx.send(());
+    }
+
+    fn pump(&mut self) -> Option<io::Result<OperationOutcome>> {
+        loop {
+            match self.rx.try_recv() {
+                Ok(OperationEvent::Line(line)) => {
+                    self.counts.observe(&line);
+                    self.lines.push(line);
+                    let excess = self.lines.len().saturating_sub(PROGRESS_LINES);
+                    self.lines.drain(..excess);
+                }
+                Ok(OperationEvent::Finished(result)) => return Some(result),
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => {
+                    return Some(Err(io::Error::other(self.worker)));
+                }
+            }
+        }
+    }
 }
 
 enum Listing {
@@ -93,11 +243,15 @@ pub struct App {
     pub about_open: bool,
     pub last_command: Option<Command>,
     archive: Option<Archive>,
+    status: Option<String>,
     error: Option<String>,
     password_prompt: Option<PasswordPrompt>,
     pending: Option<Receiver<Listing>>,
+    ops: BTreeMap<OperationKind, RunningOperation>,
+    cancel_confirm: bool,
     ctx: Option<egui::Context>,
     lister: Lister,
+    operation_runner: OperationRunner,
     background: egui::Color32,
     exit: bool,
 }
@@ -113,11 +267,15 @@ impl App {
             about_open: false,
             last_command: None,
             archive: None,
+            status: None,
             error: None,
             password_prompt: None,
             pending: None,
+            ops: BTreeMap::new(),
+            cancel_confirm: false,
             ctx: None,
             lister,
+            operation_runner: production_operation_runner(),
             background: egui::Color32::WHITE,
             exit: false,
         };
@@ -134,14 +292,35 @@ impl App {
             about_open: false,
             last_command: None,
             archive: None,
+            status: None,
             error: None,
             password_prompt: None,
             pending: None,
+            ops: BTreeMap::new(),
+            cancel_confirm: false,
             ctx: None,
             lister: Arc::new(|_| Ok(Vec::new())),
+            operation_runner: production_operation_runner(),
             background: egui::Color32::WHITE,
             exit: false,
         }
+    }
+
+    pub fn with_operation_runner(mut self, runner: OperationRunner) -> Self {
+        self.operation_runner = runner;
+        self
+    }
+
+    pub fn status(&self) -> Option<&str> {
+        self.status.as_deref()
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    pub fn is_operation_running(&self, kind: OperationKind) -> bool {
+        self.ops.contains_key(&kind)
     }
 
     pub fn dispatch(&mut self, command: Command) {
@@ -193,6 +372,21 @@ impl App {
             }
             Command::About => self.about_open = true,
             Command::Activate(row) => self.activate(row),
+            Command::StartOperation(request) => self.start_operation(request),
+            Command::RequestCancel => {
+                if !self.ops.is_empty() {
+                    self.cancel_confirm = true;
+                }
+            }
+            Command::ConfirmCancel => {
+                if !self.ops.is_empty() {
+                    for op in self.ops.values() {
+                        op.request_cancel();
+                    }
+                    self.cancel_confirm = false;
+                }
+            }
+            Command::DismissCancel => self.cancel_confirm = false,
             Command::NotImplemented(label) => {
                 self.error = Some(format!("{label} is not implemented in this build"));
             }
@@ -238,6 +432,84 @@ impl App {
 
     pub fn is_listing(&self) -> bool {
         self.pending.is_some()
+    }
+
+    fn start_operation(&mut self, request: OperationRequest) {
+        if self.ops.contains_key(&request.kind) {
+            self.error = Some(format!("{} is already running", request.kind.label()));
+            return;
+        }
+        let (event_tx, event_rx) = mpsc::channel();
+        let (cancel_tx, cancel_rx) = mpsc::channel();
+        let runner = self.operation_runner.clone();
+        let ctx = self.ctx.clone();
+        let args = request.args.clone();
+        thread::spawn(move || {
+            let control = OperationControl {
+                events: event_tx.clone(),
+                cancel: cancel_rx,
+                ctx: ctx.clone(),
+            };
+            let result = runner(args, control);
+            let _ = event_tx.send(OperationEvent::Finished(result));
+            if let Some(ctx) = &ctx {
+                ctx.request_repaint();
+            }
+        });
+        self.ops.insert(
+            request.kind,
+            RunningOperation {
+                description: request.description.clone(),
+                lines: Vec::new(),
+                counts: ProgressCounts::default(),
+                rx: event_rx,
+                cancel_tx,
+                worker: "operation worker died",
+            },
+        );
+        self.status = Some(request.description);
+        self.error = None;
+        self.cancel_confirm = false;
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
+    }
+
+    fn drain_operations(&mut self) {
+        let mut finished = Vec::new();
+        for (kind, op) in self.ops.iter_mut() {
+            if let Some(result) = op.pump() {
+                finished.push((*kind, result));
+            }
+        }
+        for (kind, result) in finished {
+            self.ops.remove(&kind);
+            match result {
+                Ok(OperationOutcome::Completed) => {
+                    self.status = Some(kind.done().to_owned());
+                    self.error = None;
+                }
+                Ok(OperationOutcome::Cancelled) => {
+                    self.status = Some("Cancelled".to_owned());
+                    self.error = None;
+                }
+                Err(error) => {
+                    self.status = None;
+                    self.error = Some(error.to_string());
+                }
+            }
+            if let Some(ctx) = &self.ctx {
+                ctx.request_repaint();
+            }
+        }
+        if self.ops.is_empty() {
+            self.cancel_confirm = false;
+        }
+        if !self.ops.is_empty()
+            && let Some(ctx) = &self.ctx
+        {
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
     }
 
     fn load_folder(&mut self, path: PathBuf) {
@@ -343,6 +615,7 @@ impl App {
     }
 
     fn drain_pending(&mut self) {
+        self.drain_operations();
         let Some(receiver) = &self.pending else {
             return;
         };
@@ -718,7 +991,13 @@ fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> (Opti
     (response.activated, picked)
 }
 
-fn status_bar(ui: &mut Ui, entries: &[FsEntry], table: &TableState, error: Option<&str>) {
+fn status_bar(
+    ui: &mut Ui,
+    entries: &[FsEntry],
+    table: &TableState,
+    status: Option<&str>,
+    error: Option<&str>,
+) {
     let selected = table.selection.len();
     let selected_size: u64 = table
         .selection
@@ -744,6 +1023,10 @@ fn status_bar(ui: &mut Ui, entries: &[FsEntry], table: &TableState, error: Optio
         ui.add_space(8.0);
         for part in parts {
             ui.add(Label::new(part).font(TextRole::Caption));
+            ui.add(egui::Separator::default().vertical());
+        }
+        if let Some(status) = status {
+            ui.add(Label::new(status).font(TextRole::Caption));
             ui.add(egui::Separator::default().vertical());
         }
         if let Some(error) = error {
@@ -780,6 +1063,72 @@ fn password_dialog(ui: &mut Ui, app: &mut App) {
     }
 }
 
+fn progress_window(ui: &mut Ui, app: &mut App) {
+    let mut cancel = false;
+    let operations: Vec<(OperationKind, String, Vec<String>, ProgressCounts)> = app
+        .ops
+        .iter()
+        .map(|(kind, op)| (*kind, op.description.clone(), op.lines.clone(), op.counts))
+        .collect();
+    for (kind, description, lines, counts) in operations {
+        egui::Window::new(description)
+            .id(egui::Id::unique(format!("progress-{kind:?}")))
+            .collapsible(false)
+            .resizable(true)
+            .show(ui.ctx(), |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Files:");
+                    ui.label(
+                        counts
+                            .files
+                            .map(|value| value.to_string())
+                            .unwrap_or_default(),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Errors:");
+                    ui.label(
+                        counts
+                            .errors
+                            .map(|value| value.to_string())
+                            .unwrap_or_default(),
+                    );
+                });
+                if let Some(last) = lines.last() {
+                    ui.monospace(last);
+                }
+                for line in &lines[..lines.len().saturating_sub(1)] {
+                    ui.label(line);
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+    }
+    if cancel {
+        app.dispatch(Command::RequestCancel);
+    }
+    if app.cancel_confirm && !app.ops.is_empty() {
+        let mut confirm = false;
+        let mut dismiss = false;
+        egui::Window::new("Cancel operation?")
+            .collapsible(false)
+            .resizable(false)
+            .show(ui.ctx(), |ui| {
+                ui.label("Are you sure you want to cancel?");
+                ui.horizontal(|ui| {
+                    confirm = ui.button("Yes").clicked();
+                    dismiss = ui.button("No").clicked();
+                });
+            });
+        if confirm {
+            app.dispatch(Command::ConfirmCancel);
+        } else if dismiss {
+            app.dispatch(Command::DismissCancel);
+        }
+    }
+}
+
 pub fn render(ui: &mut Ui, app: &mut App) {
     app.ctx = Some(ui.ctx().clone());
     app.background = fastframe_ui::tokens(ui.ctx()).background;
@@ -797,7 +1146,13 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     egui::Panel::bottom("status")
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
-            status_bar(ui, &entries, &table, app.error.as_deref());
+            status_bar(
+                ui,
+                &entries,
+                &table,
+                app.status.as_deref(),
+                app.error.as_deref(),
+            );
         });
     let central = egui::CentralPanel::default().show(ui, |ui| file_table(ui, &mut table, &entries));
     let activated = central.inner.0;
@@ -821,6 +1176,7 @@ pub fn render(ui: &mut Ui, app: &mut App) {
         app.dispatch(command);
     }
     password_dialog(ui, app);
+    progress_window(ui, app);
     if app.about_open {
         let mut open = true;
         let mut close_requested = false;

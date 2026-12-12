@@ -1,7 +1,7 @@
 # Tasks (live) — vanilla rewrite queue. One file per task holds status, purpose, scope, dependencies, DoD and landing note; this file is only the index. The old T/G/R/O1/AUDIT queue was cleared on this branch; prior evidence stays cited in features.md, gaps.md and the roadmap Done list. Non-goals: one panel, no F9/tree/breadcrumb/right address arrow, no visual parity, Linux only, Studio look only. `deferred` rows need owner review before work starts. Delegation and TDD rules live in docs/modeling.md.
 | ID | Title | Status | Priority | Task |
 |---|---|---|---|---|
-| V1 | Progress and cancel pipeline for archive operations | pending | P0 | [V1](tasks/V1.md) |
+| V1 | Progress and cancel pipeline for archive operations | done | P0 | [V1](tasks/V1.md) |
 | V2 | Extract selected entries from a folder or archive | pending | P0 | [V2](tasks/V2.md) |
 | V3 | Add files and folders to an archive | pending | P0 | [V3](tasks/V3.md) |
 | V4 | Test archives from the list | pending | P0 | [V4](tasks/V4.md) |
