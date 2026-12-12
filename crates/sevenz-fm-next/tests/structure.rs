@@ -199,16 +199,54 @@ fn address_field_fills_the_row_with_the_button_on_the_right() {
     );
 }
 
+fn glyph(name: &str, dark: bool) -> String {
+    let style = if dark {
+        iconflow::Style::Filled
+    } else {
+        iconflow::Style::Outline
+    };
+    let icon = iconflow::try_icon(
+        iconflow::Pack::Remixicon,
+        name,
+        style,
+        iconflow::Size::Regular,
+    )
+    .unwrap();
+    char::from_u32(icon.codepoint).unwrap().to_string()
+}
+
+fn choose_mode(harness: &mut Harness<'static, App>, mode: &str) {
+    harness.get_by_label("View").click();
+    harness.run();
+    harness.get_by_label("Appearance").click();
+    harness.run();
+    harness.get_by_label(mode).click();
+    harness.run();
+}
+
 #[test]
-fn rows_show_folder_archive_and_text_icons() {
+fn file_rows_use_remix_icons_that_follow_the_mode() {
     let mut harness = harness();
     harness.run();
-    let icons = ["Folder", "Archive", "Text", "Code", "Image", "File"];
-    let labels = labels(harness.root().query_all_by_role(Role::Image))
-        .into_iter()
-        .filter(|label| icons.contains(&label.as_str()))
-        .collect::<Vec<_>>();
-    insta::assert_snapshot!(labels.join("\n"));
+    choose_mode(&mut harness, "Light");
+    for name in ["folder", "file-zip", "file-text"] {
+        assert!(
+            harness.root().query_by_label(&glyph(name, false)).is_some(),
+            "no light icon for {name}"
+        );
+    }
+
+    choose_mode(&mut harness, "Dark");
+    for name in ["folder", "file-zip", "file-text"] {
+        assert!(
+            harness.root().query_by_label(&glyph(name, true)).is_some(),
+            "no dark icon for {name}"
+        );
+        assert!(
+            harness.root().query_by_label(&glyph(name, false)).is_none(),
+            "the light icon for {name} stayed in dark mode"
+        );
+    }
 }
 
 #[test]

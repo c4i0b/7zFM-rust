@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,6 +10,7 @@ use fastframe_ui::{
     Button, ButtonGroup, Column, Input, Label, Look, Menu, MenuItem, Table,
     TableHeaderConfiguration, TableRowConfiguration, TableState, TableStyle, TextRole, Theme,
 };
+use iconflow::{IconRef, Pack, Size, Style};
 use sevenz_fm_core::{
     Entry, FsEntry, SortState, archive_entry_to_fs, child_entries, format_modified, format_size,
     is_archive_candidate, is_password_error, list_entries_with_password, sorted_entries,
@@ -29,12 +29,6 @@ fastframe_icons::icons! {
         Info => lucide "info",
         Up => lucide "chevron-up",
         Down => lucide "chevron-down",
-        Folder => "folder",
-        File => "file",
-        ArchiveFile => "file-archive",
-        CodeFile => "file-code",
-        ImageFile => "file-image",
-        TextFile => "file-text",
     }
 }
 
@@ -104,10 +98,6 @@ pub struct App {
     pending: Option<Receiver<Listing>>,
     ctx: Option<egui::Context>,
     lister: Lister,
-    icon_theme: Option<String>,
-    installed_themes: Vec<String>,
-    theme_candidates: Vec<String>,
-    icon_cache: HashMap<String, Vec<u8>>,
     background: egui::Color32,
     exit: bool,
 }
@@ -128,10 +118,6 @@ impl App {
             pending: None,
             ctx: None,
             lister,
-            icon_theme: None,
-            installed_themes: Vec::new(),
-            theme_candidates: Vec::new(),
-            icon_cache: HashMap::new(),
             background: egui::Color32::WHITE,
             exit: false,
         };
@@ -153,10 +139,6 @@ impl App {
             pending: None,
             ctx: None,
             lister: Arc::new(|_| Ok(Vec::new())),
-            icon_theme: None,
-            installed_themes: Vec::new(),
-            theme_candidates: Vec::new(),
-            icon_cache: HashMap::new(),
             background: egui::Color32::WHITE,
             exit: false,
         }
@@ -441,6 +423,19 @@ pub fn list_directory(path: &Path) -> io::Result<Vec<FsEntry>> {
     Ok(entries)
 }
 
+fn install_icon_font(ctx: &egui::Context) {
+    for font in iconflow::fonts() {
+        ctx.add_font(egui::FontInsert::new(
+            font.family,
+            egui::FontData::from_static(font.bytes),
+            vec![egui::InsertFontFamily {
+                family: egui::FontFamily::Name(font.family.into()),
+                priority: egui::FontPriority::Highest,
+            }],
+        ));
+    }
+}
+
 pub fn setup(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     fastframe_icons::install::<Icon>(ctx);
@@ -449,6 +444,7 @@ pub fn setup(ctx: &egui::Context) {
     let rendering = fastframe_text::detect();
     rendering.apply_to(&mut fonts);
     ctx.set_fonts(fonts);
+    install_icon_font(ctx);
     ctx.all_styles_mut(|style| rendering.apply_to_visuals(&mut style.visuals));
     fastframe_ui::set_look(ctx, Look::studio().with_theme(Theme::studio()));
     ctx.set_theme(egui::ThemePreference::System);
@@ -458,6 +454,7 @@ pub fn setup(ctx: &egui::Context) {
 pub fn setup_test(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     fastframe_icons::install::<Icon>(ctx);
+    install_icon_font(ctx);
     fastframe_ui::set_look(ctx, Look::studio().with_theme(Theme::studio()));
     ctx.set_theme(egui::ThemePreference::System);
     ctx.set_zoom_factor(1.15);
@@ -591,49 +588,12 @@ fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>) {
     });
 }
 
-fn theme_candidates() -> Vec<String> {
-    let mut preferred = Vec::new();
-    if let Ok(theme) = std::env::var("GTK_THEME") {
-        preferred.push(theme);
-    }
-    if let Some(theme) = freedesktop_icons::default_theme_gtk() {
-        preferred.push(theme);
-    }
-    preferred
+fn remix_style(dark: bool) -> Style {
+    if dark { Style::Filled } else { Style::Outline }
 }
 
-fn icon_theme(installed: &[String], candidates: &[String]) -> Option<String> {
-    candidates
-        .iter()
-        .find(|theme| installed.contains(theme))
-        .cloned()
-        .or_else(|| installed.first().cloned())
-}
-
-fn system_icon(
-    name: &str,
-    theme: Option<&str>,
-    cache: &mut HashMap<String, Vec<u8>>,
-) -> Option<egui::Image<'static>> {
-    let bytes = if let Some(bytes) = cache.get(name) {
-        bytes.clone()
-    } else {
-        let mut lookup = freedesktop_icons::lookup(name)
-            .with_size(16)
-            .force_svg()
-            .with_cache();
-        if let Some(theme) = theme {
-            lookup = lookup.with_theme(theme);
-        }
-        let path = lookup.find()?;
-        let bytes = std::fs::read(path).ok()?;
-        cache.insert(name.to_owned(), bytes.clone());
-        bytes
-    };
-    Some(egui::Image::from_bytes(
-        format!("bytes://z7fm-{name}.svg"),
-        bytes,
-    ))
+fn remix_icon(name: &str, dark: bool) -> Option<IconRef> {
+    iconflow::try_icon(Pack::Remixicon, name, remix_style(dark), Size::Regular).ok()
 }
 
 static PLAIN_TABLE_STYLE: PlainTableStyle = PlainTableStyle;
@@ -670,16 +630,12 @@ impl TableStyle for PlainTableStyle {
     }
 }
 
-fn entry_icon(entry: &FsEntry) -> (Icon, &'static str, &'static [&'static str]) {
+fn entry_icon(entry: &FsEntry) -> (&'static str, &'static str) {
     if entry.is_dir {
-        return (Icon::Folder, "Folder", &["folder", "inode-directory"]);
+        return ("Folder", "folder");
     }
     if is_archive_candidate(&entry.name) {
-        return (
-            Icon::ArchiveFile,
-            "Archive",
-            &["application-zip", "package-x-generic"],
-        );
+        return ("Archive", "file-zip");
     }
     let extension = Path::new(&entry.name)
         .extension()
@@ -688,38 +644,32 @@ fn entry_icon(entry: &FsEntry) -> (Icon, &'static str, &'static [&'static str]) 
         .to_ascii_lowercase();
     match extension.as_str() {
         "c" | "cpp" | "h" | "js" | "json" | "py" | "rs" | "sh" | "toml" | "ts" => {
-            (Icon::CodeFile, "Code", &["text-x-script", "text-x-generic"])
+            ("Code", "file-code")
         }
-        "bmp" | "gif" | "ico" | "jpeg" | "jpg" | "png" | "svg" | "webp" => {
-            (Icon::ImageFile, "Image", &["image-x-generic"])
-        }
-        "log" | "md" | "rst" | "txt" => (Icon::TextFile, "Text", &["text-x-generic"]),
-        _ => (Icon::File, "File", &["text-x-generic"]),
+        "bmp" | "gif" | "ico" | "jpeg" | "jpg" | "png" | "svg" | "webp" => ("Image", "image"),
+        "log" | "md" | "rst" | "txt" => ("Text", "file-text"),
+        _ => ("File", "file"),
     }
 }
 
-fn row_image(
-    entry: &FsEntry,
-    theme: Option<&str>,
-    color: egui::Color32,
-    cache: &mut HashMap<String, Vec<u8>>,
-) -> (egui::Image<'static>, &'static str) {
-    let (fallback, alt, names) = entry_icon(entry);
-    for name in names {
-        if let Some(image) = system_icon(name, theme, cache) {
-            return (image, alt);
-        }
-    }
-    (fallback.image(color, 16.0), alt)
+fn row_icon(ui: &mut Ui, entry: &FsEntry) {
+    let (_, name) = entry_icon(entry);
+    let Some(icon) = remix_icon(name, ui.visuals().dark_mode) else {
+        return;
+    };
+    let Some(glyph) = char::from_u32(icon.codepoint) else {
+        return;
+    };
+    let font = egui::FontId::new(16.0, egui::FontFamily::Name(icon.family.into()));
+    let color = fastframe_ui::tokens(ui.ctx()).foreground;
+    ui.add(egui::Label::new(
+        egui::RichText::new(glyph.to_string())
+            .font(font)
+            .color(color),
+    ));
 }
 
-fn file_table(
-    ui: &mut Ui,
-    table: &mut TableState,
-    entries: &[FsEntry],
-    theme: Option<&str>,
-    cache: &mut HashMap<String, Vec<u8>>,
-) -> (Option<usize>, bool) {
+fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> (Option<usize>, bool) {
     let columns = [
         Column::new("name", "Name")
             .width(260.0)
@@ -746,10 +696,8 @@ fn file_table(
             let entry = &entries[cell.row];
             match cell.column {
                 0 => {
-                    let color = fastframe_ui::tokens(ui.ctx()).foreground;
-                    let (image, alt) = row_image(entry, theme, color, cache);
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.add(image.alt_text(alt));
+                        row_icon(ui, entry);
                         cell.label(ui, entry.name.as_str());
                     });
                 }
@@ -837,21 +785,10 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     app.background = fastframe_ui::tokens(ui.ctx()).background;
     app.drain_pending();
 
-    if app.installed_themes.is_empty() {
-        app.installed_themes = freedesktop_icons::list_themes();
-        app.theme_candidates = theme_candidates();
-    }
-    let resolved = icon_theme(&app.installed_themes, &app.theme_candidates);
-    if resolved != app.icon_theme {
-        app.icon_theme = resolved.clone();
-        app.icon_cache.clear();
-    }
-    let theme = resolved;
     let mut path = app.display_path();
     let entries = app.visible_entries();
     let mut commands = Vec::new();
     let mut table = std::mem::take(&mut app.table);
-    let mut icon_cache = std::mem::take(&mut app.icon_cache);
     egui::Panel::top("menu").show(ui, |ui| menu_bar(ui, &mut commands, app.mode));
     egui::Panel::top("toolbar").show(ui, |ui| toolbar(ui, &mut commands));
     egui::Panel::top("address").show(ui, |ui| {
@@ -862,9 +799,7 @@ pub fn render(ui: &mut Ui, app: &mut App) {
         .show(ui, |ui| {
             status_bar(ui, &entries, &table, app.error.as_deref());
         });
-    let central = egui::CentralPanel::default().show(ui, |ui| {
-        file_table(ui, &mut table, &entries, theme.as_deref(), &mut icon_cache)
-    });
+    let central = egui::CentralPanel::default().show(ui, |ui| file_table(ui, &mut table, &entries));
     let activated = central.inner.0;
     let picked = central.inner.1;
     let click_in_list = ui.input(|input| {
@@ -879,7 +814,6 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     }
 
     app.table = table;
-    app.icon_cache = icon_cache;
     if let Some(row) = activated {
         commands.push(Command::Activate(row));
     }
@@ -1011,20 +945,41 @@ mod tests {
     }
 
     #[test]
-    fn icon_theme_uses_only_installed_themes() {
-        let installed = ["breeze".to_owned(), "Adwaita".to_owned()];
-        let candidates = ["breeze".to_owned()];
-        assert_eq!(
-            icon_theme(&installed, &candidates).as_deref(),
-            Some("breeze")
-        );
-        let candidates = ["missing".to_owned()];
-        assert_eq!(
-            icon_theme(&installed, &candidates).as_deref(),
-            Some("breeze")
-        );
-        let installed = ["onlytheme".to_owned()];
-        assert_eq!(icon_theme(&installed, &[]).as_deref(), Some("onlytheme"));
+    fn remix_icons_resolve_in_both_modes() {
+        for name in [
+            "folder",
+            "file-zip",
+            "file-code",
+            "image",
+            "file-text",
+            "file",
+        ] {
+            let light = remix_icon(name, false).unwrap_or_else(|| panic!("no light {name}"));
+            let dark = remix_icon(name, true).unwrap_or_else(|| panic!("no dark {name}"));
+            assert_eq!(light.family, dark.family);
+            assert_ne!(light.codepoint, dark.codepoint, "{name} did not change");
+        }
+        assert!(remix_icon("not-an-icon", false).is_none());
+    }
+
+    #[test]
+    fn file_types_map_to_remix_names() {
+        let cases = [
+            ("dir", true, ("Folder", "folder")),
+            ("a.7z", false, ("Archive", "file-zip")),
+            ("a.rs", false, ("Code", "file-code")),
+            ("a.png", false, ("Image", "image")),
+            ("a.txt", false, ("Text", "file-text")),
+            ("a.bin", false, ("File", "file")),
+        ];
+        for (name, is_dir, expected) in cases {
+            let entry = FsEntry {
+                name: name.into(),
+                is_dir,
+                ..FsEntry::default()
+            };
+            assert_eq!(entry_icon(&entry), expected);
+        }
     }
 
     #[test]
