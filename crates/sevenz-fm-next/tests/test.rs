@@ -109,7 +109,7 @@ fn toolbar_tests_the_focused_archive_when_nothing_is_selected() {
         test_command_with_paths(Path::new(&format!("{FOLDER}/one.7z")), &[], None)
     );
     assert!(harness.state().is_operation_running(OperationKind::Test));
-    assert_eq!(harness.state().status(), Some("Testing"));
+    assert_eq!(harness.state().status().as_deref(), Some("Testing"));
     assert!(
         harness
             .root()
@@ -144,9 +144,9 @@ fn a_successful_test_sets_the_upstream_ok_status() {
     harness.run();
     harness.get_by_label("Test").click();
     wait_until(&mut harness, |harness| {
-        harness.state().status() == Some("tested OK")
+        harness.state().status().as_deref() == Some("tested OK")
     });
-    assert_eq!(harness.state().error(), None);
+    assert_eq!(harness.state().error().as_deref(), None);
     assert!(!harness.state().is_operation_running(OperationKind::Test));
     insta::assert_snapshot!(
         labels(harness.root().query_all_by_label_contains("tested OK")).join("\n")
@@ -232,7 +232,10 @@ fn a_second_test_request_is_rejected_visibly() {
     });
     harness.state_mut().dispatch(Command::RequestTest);
     harness.run();
-    assert_eq!(harness.state().error(), Some("Test is already running"));
+    assert_eq!(
+        harness.state().error().as_deref(),
+        Some("a test is already running")
+    );
     assert_eq!(calls.lock().unwrap().len(), 1);
     insta::assert_snapshot!(
         labels(
@@ -267,7 +270,7 @@ fn a_password_failure_retries_the_same_target_with_the_core_builder() {
     harness.state_mut().password_prompt.as_mut().unwrap().value = "open-sesame".into();
     harness.get_by_label("OK").click();
     wait_until(&mut harness, |harness| {
-        harness.state().status() == Some("tested OK")
+        harness.state().status().as_deref() == Some("tested OK")
     });
     let seen = calls.lock().unwrap();
     assert_eq!(seen.len(), 2);
@@ -312,5 +315,5 @@ fn cancelling_a_test_stops_the_remaining_targets() {
     });
     harness.run_steps(5);
     assert_eq!(calls.lock().unwrap().len(), 1);
-    assert_eq!(harness.state().status(), Some("Cancelled"));
+    assert_eq!(harness.state().status().as_deref(), Some("cancelled"));
 }

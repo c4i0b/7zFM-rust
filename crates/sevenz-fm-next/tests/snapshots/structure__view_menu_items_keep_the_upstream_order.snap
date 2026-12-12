@@ -4,3 +4,4 @@ expression: "labels(harness.root().query_all_by_role(Role::MenuItem)).join(\"\\n
 ---
 Refresh
 Appearance
+Language

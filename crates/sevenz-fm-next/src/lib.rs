@@ -13,10 +13,10 @@ use fastframe_ui::{
 };
 use iconflow::{IconRef, Pack, Size, Style};
 use sevenz_fm_core::{
-    AddOptions, Entry, ExtractOptions, Format, FsEntry, Level, Method, OverwriteMode, PathMode,
-    ProgressCounts, SortState, StreamItem, UpdateMode, add_archive_name, add_command,
-    archive_entry_to_fs, archive_member_path, child_entries, child_path, extract_command,
-    extract_destination_name, format_modified, format_size, is_archive_candidate,
+    AddOptions, Entry, ExtractOptions, Format, FsEntry, Level, Locale, Method, OverwriteMode,
+    PathMode, ProgressCounts, SortState, Str, StreamItem, UpdateMode, add_archive_name,
+    add_command, archive_entry_to_fs, archive_member_path, child_entries, child_path,
+    extract_command, extract_destination_name, format_modified, format_size, is_archive_candidate,
     is_overwrite_error, is_password_error, list_entries_with_password, sevenz_stream,
     sorted_entries, test_command_with_paths, tree_node_name, validate_add_options,
 };
@@ -34,6 +34,89 @@ fastframe_icons::icons! {
         Info => lucide "info",
         Up => lucide "chevron-up",
         Down => lucide "chevron-down",
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum LocaleText {
+    Key(Str),
+    With(Str, Vec<(&'static str, LocaleText)>),
+    Plain(String),
+}
+
+impl LocaleText {
+    pub fn key(key: Str) -> Self {
+        Self::Key(key)
+    }
+
+    pub fn with(key: Str, args: &[(&'static str, LocaleText)]) -> Self {
+        Self::With(key, args.to_vec())
+    }
+
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self::Plain(text.into())
+    }
+
+    pub fn text(&self, locale: Locale) -> String {
+        match self {
+            Self::Key(key) => key.text(locale).to_owned(),
+            Self::Plain(text) => text.clone(),
+            Self::With(key, args) => {
+                let values: Vec<(String, String)> = args
+                    .iter()
+                    .map(|(placeholder, value)| ((*placeholder).to_owned(), value.text(locale)))
+                    .collect();
+                let references: Vec<(&str, &str)> = values
+                    .iter()
+                    .map(|(placeholder, value)| (placeholder.as_str(), value.as_str()))
+                    .collect();
+                key.fmt(locale, &references)
+            }
+        }
+    }
+}
+
+impl From<Str> for LocaleText {
+    fn from(key: Str) -> Self {
+        Self::Key(key)
+    }
+}
+
+impl From<String> for LocaleText {
+    fn from(text: String) -> Self {
+        Self::Plain(text)
+    }
+}
+
+impl From<&str> for LocaleText {
+    fn from(text: &str) -> Self {
+        Self::Plain(text.to_owned())
+    }
+}
+
+fn validation_text(error: &io::Error) -> LocaleText {
+    let message = error.to_string();
+    for key in [
+        Str::NoFilesSelected,
+        Str::PasswordEmpty,
+        Str::EncryptNoPassword,
+    ] {
+        if message == key.text(Locale::En) {
+            return LocaleText::key(key);
+        }
+    }
+    LocaleText::plain(message)
+}
+
+fn language_name(locale: Locale) -> Str {
+    match locale {
+        Locale::En => Str::LocaleEnglish,
+        Locale::PtBr => Str::LocalePtBr,
+        Locale::Es => Str::LocaleEs,
+        Locale::ZhCn => Str::LocaleZhCn,
+        Locale::Ru => Str::LocaleRu,
+        Locale::De => Str::LocaleDe,
+        Locale::Fr => Str::LocaleFr,
     }
 }
 
@@ -72,7 +155,8 @@ pub enum Command {
     RequestCancel,
     ConfirmCancel,
     DismissCancel,
-    NotImplemented(&'static str),
+    SetLocale(Locale),
+    NotImplemented(Str),
 }
 
 impl std::fmt::Debug for Command {
@@ -110,7 +194,8 @@ impl std::fmt::Debug for Command {
             Self::RequestCancel => f.write_str("RequestCancel"),
             Self::ConfirmCancel => f.write_str("ConfirmCancel"),
             Self::DismissCancel => f.write_str("DismissCancel"),
-            Self::NotImplemented(label) => f.debug_tuple("NotImplemented").field(label).finish(),
+            Self::SetLocale(locale) => f.debug_tuple("SetLocale").field(locale).finish(),
+            Self::NotImplemented(key) => f.debug_tuple("NotImplemented").field(key).finish(),
         }
     }
 }
@@ -126,25 +211,23 @@ pub enum OperationKind {
 }
 
 impl OperationKind {
-    fn label(self) -> &'static str {
+    fn done(self) -> Str {
         match self {
-            Self::Add => "Add",
-            Self::Extract => "Extract",
-            Self::Test => "Test",
-            Self::Copy => "Copy",
-            Self::Move => "Move",
-            Self::Delete => "Delete",
+            Self::Add => Str::Added,
+            Self::Extract => Str::Extracted,
+            Self::Test => Str::TestedOk,
+            Self::Copy => Str::Copied,
+            Self::Move => Str::Moved,
+            Self::Delete => Str::Deleted,
         }
     }
 
-    fn done(self) -> &'static str {
+    fn already(self) -> Str {
         match self {
-            Self::Add => "Added",
-            Self::Extract => "Extracted",
-            Self::Test => "tested OK",
-            Self::Copy => "Copied",
-            Self::Move => "Moved",
-            Self::Delete => "Deleted",
+            Self::Add => Str::AddAlready,
+            Self::Extract => Str::ExtractAlready,
+            Self::Test => Str::TestAlready,
+            Self::Copy | Self::Move | Self::Delete => Str::FileOpAlready,
         }
     }
 }
@@ -152,7 +235,7 @@ impl OperationKind {
 #[derive(Clone, PartialEq, Eq)]
 pub struct OperationRequest {
     pub kind: OperationKind,
-    pub description: String,
+    pub description: LocaleText,
     pub args: Vec<String>,
 }
 
@@ -309,12 +392,12 @@ fn production_operation_runner() -> OperationRunner {
 const PROGRESS_LINES: usize = 10;
 
 struct RunningOperation {
-    description: String,
+    description: LocaleText,
     lines: Vec<String>,
     counts: ProgressCounts,
     rx: Receiver<OperationEvent>,
     cancel_tx: Sender<()>,
-    worker: &'static str,
+    worker: Str,
     retry: Option<OperationRetry>,
 }
 
@@ -323,7 +406,7 @@ impl RunningOperation {
         let _ = self.cancel_tx.send(());
     }
 
-    fn pump(&mut self) -> Option<io::Result<OperationOutcome>> {
+    fn pump(&mut self, locale: Locale) -> Option<io::Result<OperationOutcome>> {
         loop {
             match self.rx.try_recv() {
                 Ok(OperationEvent::Line(line)) => {
@@ -335,7 +418,7 @@ impl RunningOperation {
                 Ok(OperationEvent::Finished(result)) => return Some(result),
                 Err(TryRecvError::Empty) => return None,
                 Err(TryRecvError::Disconnected) => {
-                    return Some(Err(io::Error::other(self.worker)));
+                    return Some(Err(io::Error::other(self.worker.text(locale))));
                 }
             }
         }
@@ -388,7 +471,7 @@ impl std::fmt::Debug for PasswordAction {
 #[derive(Clone)]
 pub struct PasswordPrompt {
     pub archive: PathBuf,
-    pub message: String,
+    pub message: LocaleText,
     pub value: String,
     pub show_password: bool,
     action: PasswordAction,
@@ -408,7 +491,7 @@ impl std::fmt::Debug for PasswordPrompt {
 
 #[derive(Clone)]
 pub struct OverwritePrompt {
-    pub message: String,
+    pub message: LocaleText,
     retry: Option<OperationRetry>,
 }
 
@@ -591,8 +674,9 @@ pub struct App {
     pub add_dialog: AddDialog,
     pub extract_dialog: ExtractDialog,
     archive: Option<Archive>,
-    status: Option<String>,
-    error: Option<String>,
+    locale: Locale,
+    status: Option<LocaleText>,
+    error: Option<LocaleText>,
     passwords: HashMap<PathBuf, String>,
     add_state: Arc<Mutex<AddOptions>>,
     extract_state: Arc<Mutex<ExtractOptions>>,
@@ -627,6 +711,7 @@ impl App {
             add_dialog: AddDialog::default(),
             extract_dialog: ExtractDialog::default(),
             archive: None,
+            locale: Locale::En,
             status: None,
             error: None,
             passwords: HashMap::new(),
@@ -651,6 +736,7 @@ impl App {
 
     pub fn new(lister: Lister, argument: Option<PathBuf>) -> Self {
         let mut app = Self::base(lister);
+        app.locale = Locale::from_env();
         let Some(path) = argument else {
             let start = app.path.clone();
             app.load_folder(start);
@@ -663,12 +749,18 @@ impl App {
             if is_archive_candidate(&name) {
                 app.pending_open = Some(path);
             } else {
-                app.error = Some(format!("not an archive: {}", path.display()));
+                app.error = Some(LocaleText::with(
+                    Str::NotArchive,
+                    &[("{path}", LocaleText::plain(path.display().to_string()))],
+                ));
             }
         } else if path.exists() {
             app.pending_open = Some(path);
         } else {
-            app.error = Some(format!("path not found: {}", path.display()));
+            app.error = Some(LocaleText::with(
+                Str::PathNotFound,
+                &[("{path}", LocaleText::plain(path.display().to_string()))],
+            ));
         }
         app
     }
@@ -678,6 +770,32 @@ impl App {
         app.path = path;
         app.entries = entries;
         app
+    }
+
+    pub fn with_locale(mut self, locale: Locale) -> Self {
+        self.locale = locale;
+        self
+    }
+
+    pub fn with_locale_detection(
+        mut self,
+        lc_all: Option<&str>,
+        lc_messages: Option<&str>,
+        lang: Option<&str>,
+    ) -> Self {
+        self.locale = Locale::from_values(lc_all, lc_messages, lang);
+        self
+    }
+
+    pub fn locale(&self) -> Locale {
+        self.locale
+    }
+
+    pub fn set_locale(&mut self, locale: Locale) {
+        self.locale = locale;
+        if let Some(ctx) = &self.ctx {
+            ctx.request_repaint();
+        }
     }
 
     pub fn with_operation_runner(mut self, runner: OperationRunner) -> Self {
@@ -725,12 +843,12 @@ impl App {
         self.passwords.insert(archive.to_path_buf(), password);
     }
 
-    pub fn status(&self) -> Option<&str> {
-        self.status.as_deref()
+    pub fn status(&self) -> Option<String> {
+        self.status.as_ref().map(|text| text.text(self.locale))
     }
 
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+    pub fn error(&self) -> Option<String> {
+        self.error.as_ref().map(|text| text.text(self.locale))
     }
 
     pub fn is_operation_running(&self, kind: OperationKind) -> bool {
@@ -748,7 +866,10 @@ impl App {
                     if is_archive_candidate(&path.to_string_lossy()) {
                         self.open_archive(path, None);
                     } else {
-                        self.error = Some(format!("not an archive: {}", path.display()));
+                        self.error = Some(LocaleText::with(
+                            Str::NotArchive,
+                            &[("{path}", LocaleText::plain(path.display().to_string()))],
+                        ));
                     }
                 } else if let Some(archive) = &mut self.archive {
                     let text = path.to_string_lossy().replace('\\', "/");
@@ -762,10 +883,16 @@ impl App {
                         self.table.selection.clear();
                         self.error = None;
                     } else {
-                        self.error = Some(format!("path not found: {}", path.display()));
+                        self.error = Some(LocaleText::with(
+                            Str::PathNotFound,
+                            &[("{path}", LocaleText::plain(path.display().to_string()))],
+                        ));
                     }
                 } else {
-                    self.error = Some(format!("path not found: {}", path.display()));
+                    self.error = Some(LocaleText::with(
+                        Str::PathNotFound,
+                        &[("{path}", LocaleText::plain(path.display().to_string()))],
+                    ));
                 }
             }
             Command::RequestOpenArchive => self.request_open_archive(),
@@ -819,8 +946,12 @@ impl App {
                 }
             }
             Command::DismissCancel => self.cancel_confirm = false,
+            Command::SetLocale(locale) => self.set_locale(locale),
             Command::NotImplemented(label) => {
-                self.error = Some(format!("{label} is not implemented in this build"));
+                self.error = Some(LocaleText::with(
+                    Str::NotImplementedLabel,
+                    &[("{label}", LocaleText::key(label))],
+                ));
             }
         }
     }
@@ -868,7 +999,7 @@ impl App {
 
     fn start_operation(&mut self, spec: OperationSpec) {
         if self.ops.contains_key(&spec.request.kind) {
-            self.error = Some(format!("{} is already running", spec.request.kind.label()));
+            self.error = Some(LocaleText::key(spec.request.kind.already()));
             return;
         }
         let (event_tx, event_rx) = mpsc::channel();
@@ -896,7 +1027,7 @@ impl App {
                 counts: ProgressCounts::default(),
                 rx: event_rx,
                 cancel_tx,
-                worker: "operation worker died",
+                worker: Str::EngineWorkerDied,
                 retry: spec.retry,
             },
         );
@@ -911,7 +1042,7 @@ impl App {
     fn drain_operations(&mut self) {
         let mut finished = Vec::new();
         for (kind, op) in self.ops.iter_mut() {
-            if let Some(result) = op.pump() {
+            if let Some(result) = op.pump(self.locale) {
                 finished.push((*kind, result, op.retry.take()));
             }
         }
@@ -921,11 +1052,11 @@ impl App {
             let mut prompted = false;
             match &result {
                 Ok(OperationOutcome::Completed) => {
-                    self.status = Some(kind.done().to_owned());
+                    self.status = Some(LocaleText::key(kind.done()));
                     self.error = None;
                 }
                 Ok(OperationOutcome::Cancelled) => {
-                    self.status = Some("Cancelled".to_owned());
+                    self.status = Some(LocaleText::key(Str::Cancelled));
                     self.error = None;
                 }
                 Err(error) => {
@@ -943,7 +1074,7 @@ impl App {
                         }
                     }
                     if !prompted {
-                        self.error = Some(message);
+                        self.error = Some(LocaleText::plain(message));
                     }
                 }
             }
@@ -966,7 +1097,10 @@ impl App {
 
     fn load_folder(&mut self, path: PathBuf) {
         let Ok(mut entries) = (self.lister)(&path) else {
-            self.error = Some(format!("cannot list {}", path.display()));
+            self.error = Some(LocaleText::with(
+                Str::CannotList,
+                &[("{path}", LocaleText::plain(path.display().to_string()))],
+            ));
             return;
         };
         entries = sorted_entries(&entries, SortState::default());
@@ -978,7 +1112,7 @@ impl App {
 
     fn request_open_archive(&mut self) {
         if self.dialog_rx.is_some() {
-            self.error = Some("a dialog is already running".into());
+            self.error = Some(LocaleText::key(Str::DialogAlready));
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -1009,7 +1143,7 @@ impl App {
             Ok(Ok(None)) => {}
             Ok(Err(error)) => {
                 self.status = None;
-                self.error = Some(error.to_string());
+                self.error = Some(LocaleText::plain(error.to_string()));
             }
             Err(TryRecvError::Empty) => {
                 self.dialog_rx = Some(rx);
@@ -1019,7 +1153,7 @@ impl App {
             }
             Err(TryRecvError::Disconnected) => {
                 self.status = None;
-                self.error = Some("dialog worker died".into());
+                self.error = Some(LocaleText::key(Str::DialogWorkerDied));
             }
         }
     }
@@ -1103,7 +1237,7 @@ impl App {
             }
         } else if is_archive_candidate(&entry.name) {
             if self.archive.is_some() {
-                self.error = Some("nested archives are not implemented in this build".into());
+                self.error = Some(LocaleText::key(Str::NestedArchive));
             } else {
                 let path = self.path.join(&entry.name);
                 self.open_archive(path, None);
@@ -1113,15 +1247,15 @@ impl App {
 
     fn request_add(&mut self) {
         if self.archive.is_some() {
-            self.error = Some("add is not supported inside an archive".into());
+            self.error = Some(LocaleText::key(Str::AddInsideArchive));
             return;
         }
         if self.pending.is_some() {
-            self.error = Some("a listing is already running".into());
+            self.error = Some(LocaleText::key(Str::ListingAlready));
             return;
         }
         if self.is_operation_running(OperationKind::Add) {
-            self.error = Some("Add is already running".into());
+            self.error = Some(LocaleText::key(Str::AddAlready));
             return;
         }
         let names: Vec<String> = self
@@ -1132,7 +1266,7 @@ impl App {
             .map(|entry| entry.name.clone())
             .collect();
         if names.is_empty() {
-            self.error = Some("nothing selected".into());
+            self.error = Some(LocaleText::key(Str::NothingSelected));
             return;
         }
         let base = self.path.display().to_string();
@@ -1157,20 +1291,20 @@ impl App {
             return;
         }
         if self.add_dialog.archive.trim().is_empty() {
-            self.error = Some("choose an archive path first".into());
+            self.error = Some(LocaleText::key(Str::ChooseArchivePath));
             return;
         }
         if self.add_dialog.password != self.add_dialog.password_repeat {
-            self.error = Some("passwords do not match".into());
+            self.error = Some(LocaleText::key(Str::PasswordsDoNotMatch));
             return;
         }
         if self.is_operation_running(OperationKind::Add) {
-            self.error = Some("Add is already running".into());
+            self.error = Some(LocaleText::key(Str::AddAlready));
             return;
         }
         let options = self.add_dialog.options();
         if let Err(error) = validate_add_options(&options) {
-            self.error = Some(error.to_string());
+            self.error = Some(validation_text(&error));
             return;
         }
         let archive = PathBuf::from(&options.archive);
@@ -1192,7 +1326,7 @@ impl App {
                 }
                 OperationRequest {
                     kind: OperationKind::Add,
-                    description: "Adding".into(),
+                    description: LocaleText::key(Str::ProgressAdding),
                     args: add_command(&guard),
                 }
             }
@@ -1200,7 +1334,7 @@ impl App {
         let retry = OperationRetry::new(archive, true, false, rebuild);
         let request = OperationRequest {
             kind: OperationKind::Add,
-            description: "Adding".into(),
+            description: LocaleText::key(Str::ProgressAdding),
             args: add_command(&options),
         };
         self.add_dialog.open = false;
@@ -1222,11 +1356,11 @@ impl App {
 
     fn request_extract(&mut self) {
         if self.pending.is_some() {
-            self.error = Some("a listing is already running".into());
+            self.error = Some(LocaleText::key(Str::ListingAlready));
             return;
         }
         if self.is_operation_running(OperationKind::Extract) {
-            self.error = Some("Extract is already running".into());
+            self.error = Some(LocaleText::key(Str::ExtractAlready));
             return;
         }
         let (archive, paths, items, base, password) = if let Some(archive) = &self.archive {
@@ -1244,7 +1378,7 @@ impl App {
                 items.push(entry.name.clone());
             }
             if items.is_empty() {
-                self.error = Some("You must select one or more files".into());
+                self.error = Some(LocaleText::key(Str::SelectFiles));
                 return;
             }
             let path = archive.path.clone();
@@ -1266,7 +1400,7 @@ impl App {
                 .filter_map(|key| self.entries.get(key as usize))
                 .collect();
             if selected.is_empty() {
-                self.error = Some("You must select one or more files".into());
+                self.error = Some(LocaleText::key(Str::SelectFiles));
                 return;
             }
             let archives: Vec<&FsEntry> = selected
@@ -1274,7 +1408,7 @@ impl App {
                 .filter(|entry| !entry.is_dir && is_archive_candidate(&entry.name))
                 .collect();
             if archives.len() != 1 {
-                self.error = Some("select one archive to extract".into());
+                self.error = Some(LocaleText::key(Str::SelectOneArchive));
                 return;
             }
             let archive = self.path.join(&archives[0].name);
@@ -1309,11 +1443,11 @@ impl App {
         }
         let dest = self.extract_dialog.dest.trim();
         if dest.is_empty() {
-            self.error = Some("choose a destination first".into());
+            self.error = Some(LocaleText::key(Str::ChooseDest));
             return;
         }
         if self.is_operation_running(OperationKind::Extract) {
-            self.error = Some("Extract is already running".into());
+            self.error = Some(LocaleText::key(Str::ExtractAlready));
             return;
         }
         let options = ExtractOptions {
@@ -1346,7 +1480,7 @@ impl App {
                 }
                 OperationRequest {
                     kind: OperationKind::Extract,
-                    description: "Extracting".into(),
+                    description: LocaleText::key(Str::ProgressExtracting),
                     args: extract_command(&guard),
                 }
             }
@@ -1354,7 +1488,7 @@ impl App {
         let retry = OperationRetry::new(archive, true, true, rebuild);
         let request = OperationRequest {
             kind: OperationKind::Extract,
-            description: "Extracting".into(),
+            description: LocaleText::key(Str::ProgressExtracting),
             args: extract_command(&options),
         };
         self.extract_dialog.open = false;
@@ -1373,12 +1507,12 @@ impl App {
 
     fn request_test(&mut self) {
         if self.is_operation_running(OperationKind::Test) || !self.test_queue.is_empty() {
-            self.error = Some("Test is already running".into());
+            self.error = Some(LocaleText::key(Str::TestAlready));
             return;
         }
         let targets = self.test_targets();
         if targets.is_empty() {
-            self.error = Some("You must select one or more files".into());
+            self.error = Some(LocaleText::key(Str::SelectFiles));
             return;
         }
         let mut queue: VecDeque<OperationSpec> = targets
@@ -1455,7 +1589,7 @@ impl App {
             }
             OperationRequest {
                 kind: OperationKind::Test,
-                description: "Testing".into(),
+                description: LocaleText::key(Str::ProgressTesting),
                 args: test_command_with_paths(
                     &guard.archive,
                     &guard.paths,
@@ -1465,7 +1599,7 @@ impl App {
         };
         let request = OperationRequest {
             kind: OperationKind::Test,
-            description: "Testing".into(),
+            description: LocaleText::key(Str::ProgressTesting),
             args: test_command_with_paths(
                 &target.archive,
                 &target.paths,
@@ -1530,7 +1664,7 @@ impl App {
                 Ok(Listing::Failed { path, message }) => {
                     received = true;
                     if !self.offer_password_prompt(&message, PasswordAction::Open(path)) {
-                        self.error = Some(message);
+                        self.error = Some(LocaleText::plain(message));
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -1561,7 +1695,7 @@ impl App {
         self.forget_password(&archive);
         self.password_prompt = Some(PasswordPrompt {
             archive,
-            message: message.to_owned(),
+            message: LocaleText::plain(message.to_owned()),
             value: String::new(),
             show_password: false,
             action,
@@ -1577,7 +1711,7 @@ impl App {
         let value = std::mem::take(&mut prompt.value);
         self.test_prompt_pending = false;
         if value.is_empty() {
-            prompt.message = "enter a password".to_owned();
+            prompt.message = LocaleText::key(Str::EnterPasswordError);
             self.password_prompt = Some(prompt);
             return;
         }
@@ -1615,7 +1749,7 @@ impl App {
             return false;
         }
         self.overwrite_prompt = Some(OverwritePrompt {
-            message: message.to_owned(),
+            message: LocaleText::plain(message.to_owned()),
             retry: Some(retry),
         });
         self.error = None;
@@ -1670,6 +1804,25 @@ pub fn list_directory(path: &Path) -> io::Result<Vec<FsEntry>> {
     Ok(entries)
 }
 
+pub const CJK_FONT: &[u8] = include_bytes!("assets/droid-sans-fallback-cjk-subset.ttf");
+
+pub fn install_cjk_font(ctx: &egui::Context) {
+    ctx.add_font(egui::FontInsert::new(
+        "cjk-fallback",
+        egui::FontData::from_static(CJK_FONT),
+        vec![
+            egui::InsertFontFamily {
+                family: egui::FontFamily::Proportional,
+                priority: egui::FontPriority::Lowest,
+            },
+            egui::InsertFontFamily {
+                family: egui::FontFamily::Monospace,
+                priority: egui::FontPriority::Lowest,
+            },
+        ],
+    ));
+}
+
 fn install_icon_font(ctx: &egui::Context) {
     for font in iconflow::fonts() {
         ctx.add_font(egui::FontInsert::new(
@@ -1692,6 +1845,7 @@ pub fn setup(ctx: &egui::Context) {
     rendering.apply_to(&mut fonts);
     ctx.set_fonts(fonts);
     install_icon_font(ctx);
+    install_cjk_font(ctx);
     ctx.all_styles_mut(|style| rendering.apply_to_visuals(&mut style.visuals));
     fastframe_ui::set_look(ctx, Look::studio().with_theme(Theme::studio()));
     ctx.set_theme(egui::ThemePreference::System);
@@ -1702,6 +1856,7 @@ pub fn setup_test(ctx: &egui::Context) {
     egui_extras::install_image_loaders(ctx);
     fastframe_icons::install::<Icon>(ctx);
     install_icon_font(ctx);
+    install_cjk_font(ctx);
     fastframe_ui::set_look(ctx, Look::studio().with_theme(Theme::studio()));
     ctx.set_theme(egui::ThemePreference::System);
     ctx.set_zoom_factor(1.15);
@@ -1711,108 +1866,121 @@ fn menu_button(ui: &mut Ui, label: &str) -> egui::Response {
     ui.add(Button::new(label).small())
 }
 
-fn menu_bar(ui: &mut Ui, commands: &mut Vec<Command>, mode: egui::ThemePreference) {
+fn menu_bar(ui: &mut Ui, commands: &mut Vec<Command>, mode: egui::ThemePreference, locale: Locale) {
     ui.horizontal(|ui| {
-        let file = menu_button(ui, "File");
+        let file = menu_button(ui, Str::MenuFile.text(locale));
         Menu::new().show(&file, |menu| {
-            if menu.item("Open archive…").clicked() {
+            if menu.item(Str::MenuOpenArchive.text(locale)).clicked() {
                 commands.push(Command::RequestOpenArchive);
             }
-            if menu.item("Exit").clicked() {
+            if menu.item(Str::MenuExit.text(locale)).clicked() {
                 commands.push(Command::Exit);
             }
         });
 
-        let edit = menu_button(ui, "Edit");
+        let edit = menu_button(ui, Str::MenuEdit.text(locale));
         Menu::new().show(&edit, |menu| {
-            if menu.item("Select All").clicked() {
+            if menu.item(Str::MenuSelectAll.text(locale)).clicked() {
                 commands.push(Command::SelectAll);
             }
-            if menu.item("Deselect All").clicked() {
+            if menu.item(Str::DeselectAll.text(locale)).clicked() {
                 commands.push(Command::DeselectAll);
             }
         });
 
-        let view = menu_button(ui, "View");
+        let view = menu_button(ui, Str::MenuView.text(locale));
         Menu::new().show(&view, |menu| {
-            if menu.item("Refresh").clicked() {
+            if menu.item(Str::MenuRefresh.text(locale)).clicked() {
                 commands.push(Command::Refresh);
             }
-            menu.submenu("Appearance", |menu| {
-                for (label, value) in [
-                    ("Automatic", egui::ThemePreference::System),
-                    ("Light", egui::ThemePreference::Light),
-                    ("Dark", egui::ThemePreference::Dark),
+            menu.submenu(Str::MenuAppearance.text(locale), |menu| {
+                for (key, value) in [
+                    (Str::ThemeAutomatic, egui::ThemePreference::System),
+                    (Str::ThemeLight, egui::ThemePreference::Light),
+                    (Str::ThemeDark, egui::ThemePreference::Dark),
                 ] {
                     if menu
-                        .add(MenuItem::new(label).checked(mode == value))
+                        .add(MenuItem::new(key.text(locale)).checked(mode == value))
                         .clicked()
                     {
                         commands.push(Command::SetMode(value));
                     }
                 }
             });
+            menu.submenu(Str::LanguageLabel.text(locale), |menu| {
+                for available in Locale::ALL {
+                    if menu
+                        .add(
+                            MenuItem::new(language_name(available).text(locale))
+                                .checked(available == locale),
+                        )
+                        .clicked()
+                    {
+                        commands.push(Command::SetLocale(available));
+                    }
+                }
+            });
         });
 
-        let favorites = menu_button(ui, "Favorites");
+        let favorites = menu_button(ui, Str::MenuFavorites.text(locale));
         Menu::new().show(&favorites, |menu| {
-            if menu.item("Add current folder").clicked() {
-                commands.push(Command::NotImplemented("Favorites"));
+            if menu.item(Str::MenuAddCurrentFolder.text(locale)).clicked() {
+                commands.push(Command::NotImplemented(Str::MenuFavorites));
             }
         });
 
-        let tools = menu_button(ui, "Tools");
+        let tools = menu_button(ui, Str::MenuTools.text(locale));
         Menu::new().show(&tools, |menu| {
-            if menu.item("Options").clicked() {
-                commands.push(Command::NotImplemented("Options"));
+            if menu.item(Str::Options.text(locale)).clicked() {
+                commands.push(Command::NotImplemented(Str::Options));
             }
         });
 
-        let help = menu_button(ui, "Help");
+        let help = menu_button(ui, Str::MenuHelp.text(locale));
         Menu::new().show(&help, |menu| {
-            if menu.item("About").clicked() {
+            if menu.item(Str::MenuAboutShort.text(locale)).clicked() {
                 commands.push(Command::About);
             }
         });
     });
 }
 
-fn toolbar(ui: &mut Ui, commands: &mut Vec<Command>) {
+fn toolbar(ui: &mut Ui, commands: &mut Vec<Command>, locale: Locale) {
     let color = fastframe_ui::tokens(ui.ctx()).foreground;
     let archive = [
-        (Icon::Add, "Add"),
-        (Icon::Extract, "Extract"),
-        (Icon::Test, "Test"),
+        (Icon::Add, Str::AddButton),
+        (Icon::Extract, Str::ToolExtract),
+        (Icon::Test, Str::ToolTest),
     ];
     let standard = [
-        (Icon::Copy, "Copy"),
-        (Icon::Move, "Move"),
-        (Icon::Delete, "Delete"),
-        (Icon::Info, "Info"),
+        (Icon::Copy, Str::ToolCopy),
+        (Icon::Move, Str::ToolMove),
+        (Icon::Delete, Str::MenuDelete),
+        (Icon::Info, Str::ToolInfo),
     ];
     ui.horizontal(|ui| {
         let group = ButtonGroup::new()
-            .buttons(
-                archive
-                    .iter()
-                    .map(|(icon, label)| Button::new(*label).small().icon(icon.image(color, 16.0))),
-            )
+            .buttons(archive.iter().map(|(icon, key)| {
+                Button::new(key.text(locale))
+                    .small()
+                    .icon(icon.image(color, 16.0))
+            }))
             .show(ui);
         if let Some(index) = group.clicked {
             match archive[index].1 {
-                "Add" => commands.push(Command::RequestAdd),
-                "Extract" => commands.push(Command::RequestExtract),
-                "Test" => commands.push(Command::RequestTest),
-                label => commands.push(Command::NotImplemented(label)),
+                Str::AddButton => commands.push(Command::RequestAdd),
+                Str::ToolExtract => commands.push(Command::RequestExtract),
+                Str::ToolTest => commands.push(Command::RequestTest),
+                key => commands.push(Command::NotImplemented(key)),
             }
         }
         ui.add(egui::Separator::default().vertical());
         let group = ButtonGroup::new()
-            .buttons(
-                standard
-                    .iter()
-                    .map(|(icon, label)| Button::new(*label).small().icon(icon.image(color, 16.0))),
-            )
+            .buttons(standard.iter().map(|(icon, key)| {
+                Button::new(key.text(locale))
+                    .small()
+                    .icon(icon.image(color, 16.0))
+            }))
             .show(ui);
         if let Some(index) = group.clicked {
             commands.push(Command::NotImplemented(standard[index].1));
@@ -1820,14 +1988,14 @@ fn toolbar(ui: &mut Ui, commands: &mut Vec<Command>) {
     });
 }
 
-fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>) {
+fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>, locale: Locale) {
     let color = fastframe_ui::tokens(ui.ctx()).foreground;
     ui.horizontal(|ui| {
         if ui
             .add(
                 Button::icon_only(Icon::Up.image(color, 14.0))
                     .small()
-                    .tooltip("Up"),
+                    .tooltip(Str::AddressUp.text(locale)),
             )
             .clicked()
         {
@@ -1835,7 +2003,7 @@ fn address(ui: &mut Ui, path: &mut String, commands: &mut Vec<Command>) {
         }
         let response = Input::new(path)
             .small()
-            .accessibility_label("Address")
+            .accessibility_label(Str::AddressLabel.text(locale))
             .show(ui);
         if response.submitted {
             commands.push(Command::Navigate(PathBuf::from(path.clone())));
@@ -1924,18 +2092,23 @@ fn row_icon(ui: &mut Ui, entry: &FsEntry) {
     ));
 }
 
-fn file_table(ui: &mut Ui, table: &mut TableState, entries: &[FsEntry]) -> (Option<usize>, bool) {
+fn file_table(
+    ui: &mut Ui,
+    table: &mut TableState,
+    entries: &[FsEntry],
+    locale: Locale,
+) -> (Option<usize>, bool) {
     let columns = [
-        Column::new("name", "Name")
+        Column::new("name", Str::ColumnName.text(locale))
             .width(260.0)
             .fill()
             .sortable()
             .text_center(true),
-        Column::new("size", "Size")
+        Column::new("size", Str::ColumnSize.text(locale))
             .width(100.0)
             .text_center(true)
             .sortable(),
-        Column::new("modified", "Modified")
+        Column::new("modified", Str::ColumnModified.text(locale))
             .width(180.0)
             .text_center(true)
             .sortable(),
@@ -1977,8 +2150,9 @@ fn status_bar(
     ui: &mut Ui,
     entries: &[FsEntry],
     table: &TableState,
-    status: Option<&str>,
-    error: Option<&str>,
+    status: Option<String>,
+    error: Option<String>,
+    locale: Locale,
 ) {
     let selected = table.selection.len();
     let selected_size: u64 = table
@@ -1992,7 +2166,10 @@ fn status_bar(
         .cursor()
         .and_then(|key| entries.get(key as usize));
     let parts = [
-        format!("{selected} / {} object(s) selected", entries.len()),
+        Str::ObjectsSelected.fmt(
+            locale,
+            &[("{n}", &format!("{selected} / {}", entries.len()))],
+        ),
         format_size(selected_size),
         focused
             .and_then(|entry| entry.size)
@@ -2017,33 +2194,34 @@ fn status_bar(
     });
 }
 
-fn password_dialog(ui: &mut Ui, app: &mut App) {
+fn password_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
     let Some(prompt) = app.password_prompt.as_mut() else {
         return;
     };
     let mut submit = false;
     let mut cancel = false;
-    let message = prompt.message.clone();
+    let message = prompt.message.text(locale);
     let mut show = prompt.show_password;
-    egui::Window::new("Enter password")
+    egui::Window::new(Str::EnterPasswordWindow.text(locale))
         .collapsible(false)
         .resizable(false)
         .show(ui.ctx(), |ui| {
             ui.label(message.as_str());
             ui.horizontal(|ui| {
-                ui.label("Enter password:");
+                ui.label(Str::EnterPasswordLabel.text(locale));
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut prompt.value)
                         .password(!show)
-                        .hint_text("password"),
+                        .hint_text(Str::PasswordHint.text(locale)),
                 );
-                ui.ctx()
-                    .accesskit_node_builder(field.id, |node| node.set_label("Password"));
+                ui.ctx().accesskit_node_builder(field.id, |node| {
+                    node.set_label(Str::PasswordField.text(locale))
+                });
             });
-            ui.checkbox(&mut show, "Show password");
+            ui.checkbox(&mut show, Str::ShowPassword.text(locale));
             ui.horizontal(|ui| {
-                submit = ui.button("OK").clicked();
-                cancel = ui.button("Cancel").clicked();
+                submit = ui.button(Str::Ok.text(locale)).clicked();
+                cancel = ui.button(Str::Cancel.text(locale)).clicked();
             });
         });
     prompt.show_password = show;
@@ -2054,40 +2232,40 @@ fn password_dialog(ui: &mut Ui, app: &mut App) {
     }
 }
 
-fn overwrite_dialog(ui: &mut Ui, app: &mut App) {
+fn overwrite_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
     let Some(prompt) = app.overwrite_prompt.as_ref() else {
         return;
     };
-    let message = prompt.message.clone();
+    let message = prompt.message.text(locale);
     let mut choice = None;
     let mut cancel = false;
-    egui::Window::new("Confirm File Replace")
+    egui::Window::new(Str::ConfirmFileReplace.text(locale))
         .collapsible(false)
         .resizable(false)
         .show(ui.ctx(), |ui| {
-            ui.label("Destination folder already contains processed file.");
-            ui.label("Would you like to replace the existing file with this one?");
+            ui.label(Str::DestinationContains.text(locale));
+            ui.label(Str::ReplaceQuestionWithThis.text(locale));
             ui.label(message.as_str());
-            ui.label("7zz applies the choice to the whole extraction.");
+            ui.label(Str::ExtractionScope.text(locale));
             ui.horizontal(|ui| {
-                if ui.button("Yes").clicked() {
+                if ui.button(Str::Yes.text(locale)).clicked() {
                     choice = Some(OverwriteMode::Overwrite);
                 }
-                if ui.button("Yes to All").clicked() {
+                if ui.button(Str::YesToAll.text(locale)).clicked() {
                     choice = Some(OverwriteMode::Overwrite);
                 }
-                if ui.button("Auto Rename").clicked() {
+                if ui.button(Str::AutoRename.text(locale)).clicked() {
                     choice = Some(OverwriteMode::RenameNew);
                 }
             });
             ui.horizontal(|ui| {
-                if ui.button("No").clicked() {
+                if ui.button(Str::No.text(locale)).clicked() {
                     choice = Some(OverwriteMode::Skip);
                 }
-                if ui.button("No to All").clicked() {
+                if ui.button(Str::NoToAll.text(locale)).clicked() {
                     choice = Some(OverwriteMode::Skip);
                 }
-                cancel = ui.button("Cancel").clicked();
+                cancel = ui.button(Str::Cancel.text(locale)).clicked();
             });
         });
     if let Some(mode) = choice {
@@ -2097,122 +2275,148 @@ fn overwrite_dialog(ui: &mut Ui, app: &mut App) {
     }
 }
 
-fn add_dialog(ui: &mut Ui, app: &mut App) {
+fn add_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
     if !app.add_dialog.open {
         return;
     }
     let mut submit = false;
     let mut cancel = false;
     let paths = app.add_dialog.paths.clone();
-    egui::Window::new("Add to Archive")
+    egui::Window::new(Str::AddDialogTitle.text(locale))
         .collapsible(false)
         .resizable(false)
         .show(ui.ctx(), |ui| {
             let dialog = &mut app.add_dialog;
             ui.horizontal(|ui| {
-                ui.label("Archive:");
+                ui.label(Str::ArchiveLabel.text(locale));
                 Input::new(&mut dialog.archive)
                     .small()
-                    .accessibility_label("Archive")
+                    .accessibility_label(Str::ArchiveField.text(locale))
                     .show(ui);
             });
             ui.horizontal(|ui| {
-                ui.label("Archive format:");
-                ui.radio_value(&mut dialog.format, Format::SevenZ, "7z");
-                ui.radio_value(&mut dialog.format, Format::Zip, "zip");
+                ui.label(Str::ArchiveFormatLabel.text(locale));
+                ui.radio_value(
+                    &mut dialog.format,
+                    Format::SevenZ,
+                    Str::FormatSevenZ.text(locale),
+                );
+                ui.radio_value(&mut dialog.format, Format::Zip, Str::FormatZip.text(locale));
             });
             ui.horizontal(|ui| {
-                ui.label("Compression level:");
-                for (level, label) in [
-                    (Level::Store, "Store"),
-                    (Level::Fastest, "Fastest"),
-                    (Level::Fast, "Fast"),
-                    (Level::Normal, "Normal"),
-                    (Level::Maximum, "Maximum"),
-                    (Level::Ultra, "Ultra"),
+                ui.label(Str::CompressionLevelLabel.text(locale));
+                for (level, key) in [
+                    (Level::Store, Str::LevelStore),
+                    (Level::Fastest, Str::LevelFastest),
+                    (Level::Fast, Str::LevelFast),
+                    (Level::Normal, Str::LevelNormal),
+                    (Level::Maximum, Str::LevelMaximum),
+                    (Level::Ultra, Str::LevelUltra),
                 ] {
-                    ui.radio_value(&mut dialog.level, level, label);
+                    ui.radio_value(&mut dialog.level, level, key.text(locale));
                 }
             });
             if dialog.format == Format::SevenZ {
                 ui.horizontal(|ui| {
-                    ui.label("Compression method:");
-                    ui.radio_value(&mut dialog.method, None, "Default");
-                    ui.radio_value(&mut dialog.method, Some(Method::Lzma2), "LZMA2");
-                    ui.radio_value(&mut dialog.method, Some(Method::Lzma), "LZMA");
-                    ui.checkbox(&mut dialog.solid, "Solid block");
+                    ui.label(Str::CompressionMethodLabel.text(locale));
+                    ui.radio_value(&mut dialog.method, None, Str::MethodDefault.text(locale));
+                    ui.radio_value(
+                        &mut dialog.method,
+                        Some(Method::Lzma2),
+                        Str::MethodLzma2.text(locale),
+                    );
+                    ui.radio_value(
+                        &mut dialog.method,
+                        Some(Method::Lzma),
+                        Str::MethodLzma.text(locale),
+                    );
+                    ui.checkbox(&mut dialog.solid, Str::SolidBlockLabel.text(locale));
                 });
             }
             ui.horizontal(|ui| {
-                ui.label("Dictionary (MB):");
+                ui.label(Str::Dictionary.text(locale));
                 Input::new(&mut dialog.dict_mb)
                     .small()
-                    .accessibility_label("Dictionary")
+                    .accessibility_label(Str::DictionaryField.text(locale))
                     .show(ui);
-                ui.label("Threads:");
+                ui.label(Str::Threads.text(locale));
                 Input::new(&mut dialog.threads)
                     .small()
-                    .accessibility_label("Threads")
+                    .accessibility_label(Str::ThreadsField.text(locale))
                     .show(ui);
-                ui.label("Split:");
+                ui.label(Str::Split.text(locale));
                 Input::new(&mut dialog.split)
                     .small()
-                    .accessibility_label("Split")
+                    .accessibility_label(Str::SplitField.text(locale))
                     .show(ui);
             });
             ui.horizontal(|ui| {
-                ui.label("Parameters:");
+                ui.label(Str::ParametersLabel.text(locale));
                 Input::new(&mut dialog.parameters)
                     .small()
-                    .accessibility_label("Parameters")
+                    .accessibility_label(Str::ParametersField.text(locale))
                     .show(ui);
             });
             ui.horizontal(|ui| {
-                ui.label("Update mode:");
-                for (mode, label) in [
-                    (UpdateMode::AddAndReplace, "Add and replace files"),
-                    (UpdateMode::UpdateAndAdd, "Update and add files"),
-                    (UpdateMode::FreshenExisting, "Freshen existing files"),
-                    (UpdateMode::Synchronize, "Synchronize files"),
+                ui.label(Str::UpdateModeLabel.text(locale));
+                for (mode, key) in [
+                    (UpdateMode::AddAndReplace, Str::UpdateAddReplace),
+                    (UpdateMode::UpdateAndAdd, Str::UpdateUpdateAdd),
+                    (UpdateMode::FreshenExisting, Str::UpdateFreshen),
+                    (UpdateMode::Synchronize, Str::UpdateSynchronize),
                 ] {
-                    ui.radio_value(&mut dialog.update, mode, label);
+                    ui.radio_value(&mut dialog.update, mode, key.text(locale));
                 }
             });
-            ui.strong("Options");
+            ui.strong(Str::Options.text(locale));
             ui.horizontal(|ui| {
-                ui.checkbox(&mut dialog.compress_shared, "Compress shared files");
-                ui.checkbox(&mut dialog.delete_after, "Delete files after compression");
+                ui.checkbox(
+                    &mut dialog.compress_shared,
+                    Str::CompressShared.text(locale),
+                );
+                ui.checkbox(
+                    &mut dialog.delete_after,
+                    Str::DeleteAfterCompress.text(locale),
+                );
             });
-            ui.strong("Encryption");
+            ui.strong(Str::EncryptionGroup.text(locale));
             ui.horizontal(|ui| {
-                ui.label("Enter password:");
+                ui.label(Str::EnterPasswordLabel.text(locale));
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut dialog.password)
                         .password(!dialog.show_password)
-                        .hint_text("password"),
+                        .hint_text(Str::PasswordHint.text(locale)),
                 );
-                ui.ctx()
-                    .accesskit_node_builder(field.id, |node| node.set_label("Add password"));
-                ui.label("Reenter password:");
+                ui.ctx().accesskit_node_builder(field.id, |node| {
+                    node.set_label(Str::AddPasswordField.text(locale))
+                });
+                ui.label(Str::ReenterPasswordLabel.text(locale));
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut dialog.password_repeat)
                         .password(!dialog.show_password)
-                        .hint_text("password"),
+                        .hint_text(Str::PasswordHint.text(locale)),
                 );
-                ui.ctx()
-                    .accesskit_node_builder(field.id, |node| node.set_label("Repeat password"));
+                ui.ctx().accesskit_node_builder(field.id, |node| {
+                    node.set_label(Str::RepeatPasswordField.text(locale))
+                });
             });
             ui.horizontal(|ui| {
-                ui.checkbox(&mut dialog.show_password, "Show Password");
-                ui.checkbox(&mut dialog.encrypt_filenames, "Encrypt file names");
+                ui.checkbox(
+                    &mut dialog.show_password,
+                    Str::ShowPasswordLabel.text(locale),
+                );
+                ui.checkbox(
+                    &mut dialog.encrypt_filenames,
+                    Str::EncryptFilenamesLabel.text(locale),
+                );
             });
-            ui.strong("Files:");
+            ui.strong(Str::FilesLabel.text(locale));
             for path in &paths {
                 ui.monospace(path);
             }
             ui.horizontal(|ui| {
-                submit = ui.button("OK").clicked();
-                cancel = ui.button("Cancel").clicked();
+                submit = ui.button(Str::Ok.text(locale)).clicked();
+                cancel = ui.button(Str::Cancel.text(locale)).clicked();
             });
         });
     if submit {
@@ -2222,13 +2426,19 @@ fn add_dialog(ui: &mut Ui, app: &mut App) {
     }
 }
 
-fn extract_dialog(ui: &mut Ui, app: &mut App) {
+fn extract_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
     if !app.extract_dialog.open {
         return;
     }
     let mut submit = false;
     let mut cancel = false;
-    let title = format!("Extract : {}", app.extract_dialog.archive.display());
+    let title = Str::ExtractTitle.fmt(
+        locale,
+        &[(
+            "{archive}",
+            &app.extract_dialog.archive.display().to_string(),
+        )],
+    );
     let items = app.extract_dialog.items.clone();
     egui::Window::new(title)
         .collapsible(false)
@@ -2236,65 +2446,74 @@ fn extract_dialog(ui: &mut Ui, app: &mut App) {
         .show(ui.ctx(), |ui| {
             let dialog = &mut app.extract_dialog;
             ui.horizontal(|ui| {
-                ui.label("Extract to:");
+                ui.label(Str::ExtractTo.text(locale));
                 Input::new(&mut dialog.dest)
                     .small()
-                    .accessibility_label("Destination")
+                    .accessibility_label(Str::DestinationField.text(locale))
                     .show(ui);
             });
             ui.horizontal(|ui| {
-                ui.strong("Selected items:");
+                ui.strong(Str::SelectedItems.text(locale));
                 for item in &items {
                     ui.monospace(item);
                 }
             });
-            ui.strong("Path mode:");
+            ui.strong(Str::PathModeLabel.text(locale));
             ui.horizontal(|ui| {
-                ui.radio_value(&mut dialog.path_mode, PathMode::Full, "Full pathnames");
-                ui.radio_value(&mut dialog.path_mode, PathMode::NoPaths, "No pathnames");
+                ui.radio_value(
+                    &mut dialog.path_mode,
+                    PathMode::Full,
+                    Str::FullPathnames.text(locale),
+                );
+                ui.radio_value(
+                    &mut dialog.path_mode,
+                    PathMode::NoPaths,
+                    Str::NoPathnames.text(locale),
+                );
             });
-            ui.checkbox(
-                &mut dialog.eliminate_dup,
-                "Eliminate duplication of root folder",
-            );
-            ui.strong("Overwrite mode:");
+            ui.checkbox(&mut dialog.eliminate_dup, Str::EliminateDup.text(locale));
+            ui.strong(Str::OverwriteModeLabel.text(locale));
             ui.horizontal(|ui| {
-                ui.radio_value(&mut dialog.overwrite, None, "Ask before overwrite");
+                ui.radio_value(&mut dialog.overwrite, None, Str::OverwriteAsk.text(locale));
                 ui.radio_value(
                     &mut dialog.overwrite,
                     Some(OverwriteMode::Overwrite),
-                    "Overwrite without prompt",
+                    Str::OverwriteWithoutPrompt.text(locale),
                 );
                 ui.radio_value(
                     &mut dialog.overwrite,
                     Some(OverwriteMode::Skip),
-                    "Skip existing files",
+                    Str::OverwriteSkip.text(locale),
                 );
                 ui.radio_value(
                     &mut dialog.overwrite,
                     Some(OverwriteMode::RenameNew),
-                    "Auto rename",
+                    Str::OverwriteAutoRename.text(locale),
                 );
                 ui.radio_value(
                     &mut dialog.overwrite,
                     Some(OverwriteMode::RenameExisting),
-                    "Auto rename existing files",
+                    Str::OverwriteRenameExisting.text(locale),
                 );
             });
-            ui.strong("Password");
+            ui.strong(Str::PasswordGroup.text(locale));
             ui.horizontal(|ui| {
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut dialog.password)
                         .password(!dialog.show_password)
-                        .hint_text("password"),
+                        .hint_text(Str::PasswordHint.text(locale)),
                 );
-                ui.ctx()
-                    .accesskit_node_builder(field.id, |node| node.set_label("Extract password"));
+                ui.ctx().accesskit_node_builder(field.id, |node| {
+                    node.set_label(Str::ExtractPasswordField.text(locale))
+                });
             });
-            ui.checkbox(&mut dialog.show_password, "Show Password");
+            ui.checkbox(
+                &mut dialog.show_password,
+                Str::ShowPasswordLabel.text(locale),
+            );
             ui.horizontal(|ui| {
-                submit = ui.button("OK").clicked();
-                cancel = ui.button("Cancel").clicked();
+                submit = ui.button(Str::Ok.text(locale)).clicked();
+                cancel = ui.button(Str::Cancel.text(locale)).clicked();
             });
         });
     if submit {
@@ -2304,21 +2523,21 @@ fn extract_dialog(ui: &mut Ui, app: &mut App) {
     }
 }
 
-fn progress_window(ui: &mut Ui, app: &mut App) {
+fn progress_window(ui: &mut Ui, app: &mut App, locale: Locale) {
     let mut cancel = false;
-    let operations: Vec<(OperationKind, String, Vec<String>, ProgressCounts)> = app
+    let operations: Vec<(OperationKind, LocaleText, Vec<String>, ProgressCounts)> = app
         .ops
         .iter()
         .map(|(kind, op)| (*kind, op.description.clone(), op.lines.clone(), op.counts))
         .collect();
     for (kind, description, lines, counts) in operations {
-        egui::Window::new(description)
+        egui::Window::new(description.text(locale))
             .id(egui::Id::unique(format!("progress-{kind:?}")))
             .collapsible(false)
             .resizable(true)
             .show(ui.ctx(), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Files:");
+                    ui.label(Str::FilesLabel.text(locale));
                     ui.label(
                         counts
                             .files
@@ -2327,7 +2546,7 @@ fn progress_window(ui: &mut Ui, app: &mut App) {
                     );
                 });
                 ui.horizontal(|ui| {
-                    ui.label("Errors:");
+                    ui.label(Str::ProgressErrors.text(locale));
                     ui.label(
                         counts
                             .errors
@@ -2341,7 +2560,7 @@ fn progress_window(ui: &mut Ui, app: &mut App) {
                 for line in &lines[..lines.len().saturating_sub(1)] {
                     ui.label(line);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(Str::Cancel.text(locale)).clicked() {
                     cancel = true;
                 }
             });
@@ -2352,14 +2571,14 @@ fn progress_window(ui: &mut Ui, app: &mut App) {
     if app.cancel_confirm && !app.ops.is_empty() {
         let mut confirm = false;
         let mut dismiss = false;
-        egui::Window::new("Cancel operation?")
+        egui::Window::new(Str::CancelOperationTitle.text(locale))
             .collapsible(false)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                ui.label("Are you sure you want to cancel?");
+                ui.label(Str::ProgressAskCancel.text(locale));
                 ui.horizontal(|ui| {
-                    confirm = ui.button("Yes").clicked();
-                    dismiss = ui.button("No").clicked();
+                    confirm = ui.button(Str::Yes.text(locale)).clicked();
+                    dismiss = ui.button(Str::No.text(locale)).clicked();
                 });
             });
         if confirm {
@@ -2374,28 +2593,24 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     app.ctx = Some(ui.ctx().clone());
     app.background = fastframe_ui::tokens(ui.ctx()).background;
     app.drain_pending();
+    let locale = app.locale;
 
     let mut path = app.display_path();
     let entries = app.visible_entries();
     let mut commands = Vec::new();
     let mut table = std::mem::take(&mut app.table);
-    egui::Panel::top("menu").show(ui, |ui| menu_bar(ui, &mut commands, app.mode));
-    egui::Panel::top("toolbar").show(ui, |ui| toolbar(ui, &mut commands));
+    egui::Panel::top("menu").show(ui, |ui| menu_bar(ui, &mut commands, app.mode, locale));
+    egui::Panel::top("toolbar").show(ui, |ui| toolbar(ui, &mut commands, locale));
     egui::Panel::top("address").show(ui, |ui| {
-        address(ui, &mut path, &mut commands);
+        address(ui, &mut path, &mut commands, locale);
     });
     egui::Panel::bottom("status")
         .frame(egui::Frame::NONE)
         .show(ui, |ui| {
-            status_bar(
-                ui,
-                &entries,
-                &table,
-                app.status.as_deref(),
-                app.error.as_deref(),
-            );
+            status_bar(ui, &entries, &table, app.status(), app.error(), locale);
         });
-    let central = egui::CentralPanel::default().show(ui, |ui| file_table(ui, &mut table, &entries));
+    let central =
+        egui::CentralPanel::default().show(ui, |ui| file_table(ui, &mut table, &entries, locale));
     let activated = central.inner.0;
     let picked = central.inner.1;
     let click_in_list = ui.input(|input| {
@@ -2416,22 +2631,22 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     for command in commands {
         app.dispatch(command);
     }
-    password_dialog(ui, app);
-    overwrite_dialog(ui, app);
-    add_dialog(ui, app);
-    extract_dialog(ui, app);
-    progress_window(ui, app);
+    password_dialog(ui, app, locale);
+    overwrite_dialog(ui, app, locale);
+    add_dialog(ui, app, locale);
+    extract_dialog(ui, app, locale);
+    progress_window(ui, app, locale);
     if app.about_open {
         let mut open = true;
         let mut close_requested = false;
-        egui::Window::new("About 7-Zip")
+        egui::Window::new(Str::AboutTitle.text(locale))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                ui.label("7zFM-rust");
-                ui.label("A 7-Zip file manager built with egui and fastframe");
-                if ui.button("OK").clicked() {
+                ui.label(Str::AppTitle.text(locale));
+                ui.label(Str::AboutDescription.text(locale));
+                if ui.button(Str::Ok.text(locale)).clicked() {
                     close_requested = true;
                 }
             });
@@ -2500,7 +2715,7 @@ mod tests {
         let mut app = App::with_entries(dir.path().to_path_buf(), Vec::new());
         app.dispatch(Command::Navigate(file));
         assert!(
-            app.error
+            app.error()
                 .as_deref()
                 .is_some_and(|error| error.contains("not an archive"))
         );
@@ -2548,7 +2763,7 @@ mod tests {
             false,
             |answer: &PromptAnswer| OperationRequest {
                 kind: OperationKind::Extract,
-                description: format!("{answer:?}"),
+                description: format!("{answer:?}").into(),
                 args: vec!["secret".to_owned()],
             },
         );

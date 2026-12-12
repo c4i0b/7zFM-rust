@@ -25,7 +25,7 @@ fn harness_with(runner: OperationRunner) -> Harness<'static, App> {
 fn request(kind: OperationKind) -> OperationRequest {
     OperationRequest {
         kind,
-        description: format!("{kind:?}ing an archive"),
+        description: format!("{kind:?}ing an archive").into(),
         args: Vec::new(),
     }
 }
@@ -118,7 +118,10 @@ fn a_second_operation_of_the_same_kind_is_rejected_visibly() {
         .state_mut()
         .dispatch(Command::StartOperation(request(OperationKind::Test)));
     harness.step();
-    assert_eq!(harness.state().error(), Some("Test is already running"));
+    assert_eq!(
+        harness.state().error().as_deref(),
+        Some("a test is already running")
+    );
     let shown = labels(
         harness
             .root()
@@ -167,8 +170,8 @@ fn cancel_asks_for_confirmation_before_signalling_the_worker() {
     wait_until(&mut harness, |harness| {
         !harness.state().is_operation_running(OperationKind::Extract)
     });
-    assert_eq!(harness.state().status(), Some("Cancelled"));
-    assert_eq!(harness.state().error(), None);
+    assert_eq!(harness.state().status().as_deref(), Some("cancelled"));
+    assert_eq!(harness.state().error().as_deref(), None);
 }
 
 #[test]
@@ -182,10 +185,10 @@ fn a_finished_operation_sets_status_and_frees_the_slot() {
         .state_mut()
         .dispatch(Command::StartOperation(request(OperationKind::Test)));
     wait_until(&mut harness, |harness| {
-        harness.state().status() == Some("tested OK")
+        harness.state().status().as_deref() == Some("tested OK")
     });
-    assert_eq!(harness.state().status(), Some("tested OK"));
-    assert_eq!(harness.state().error(), None);
+    assert_eq!(harness.state().status().as_deref(), Some("tested OK"));
+    assert_eq!(harness.state().error().as_deref(), None);
     assert!(!harness.state().is_operation_running(OperationKind::Test));
     assert!(harness.root().query_by_label("tested OK").is_some());
 }
@@ -197,9 +200,11 @@ fn a_failed_operation_routes_the_error_to_the_status_bar() {
     harness
         .state_mut()
         .dispatch(Command::StartOperation(request(OperationKind::Add)));
-    wait_until(&mut harness, |harness| harness.state().error().is_some());
-    assert_eq!(harness.state().error(), Some("engine failed"));
-    assert_eq!(harness.state().status(), None);
+    wait_until(&mut harness, |harness| {
+        harness.state().error().as_deref().is_some()
+    });
+    assert_eq!(harness.state().error().as_deref(), Some("engine failed"));
+    assert_eq!(harness.state().status().as_deref(), None);
     assert!(!harness.state().is_operation_running(OperationKind::Add));
     assert!(harness.root().query_by_label("engine failed").is_some());
 }

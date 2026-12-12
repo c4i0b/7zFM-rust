@@ -8,7 +8,7 @@ use std::time::Duration;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use sevenz_fm_core::{Entry, FsEntry, OverwriteMode};
+use sevenz_fm_core::{Entry, FsEntry, Locale, OverwriteMode};
 use sevenz_fm_next::{
     App, ArchiveLister, Command, OperationKind, OperationOutcome, OperationRequest, OperationRetry,
     OperationRunner, OperationSpec, PromptAnswer, render, setup_test,
@@ -44,14 +44,14 @@ fn retry_spec(
         answers.lock().unwrap().push(answer.clone());
         OperationRequest {
             kind: OperationKind::Extract,
-            description: "Retrying extraction".to_owned(),
+            description: "Retrying extraction".into(),
             args: Vec::new(),
         }
     });
     OperationSpec {
         request: OperationRequest {
             kind: OperationKind::Extract,
-            description: "Extracting".to_owned(),
+            description: "Extracting".into(),
             args: Vec::new(),
         },
         retry: Some(retry),
@@ -167,7 +167,7 @@ fn a_password_failure_shows_the_shared_dialog_and_the_answer_retries_the_operati
     );
     assert!(harness.state().password_prompt.is_none());
     wait_until(&mut harness, |harness| {
-        harness.state().status() == Some("Extracted")
+        harness.state().status().as_deref() == Some("extracted")
     });
     assert_eq!(*calls.lock().unwrap(), 2);
 }
@@ -197,7 +197,7 @@ fn a_wrong_password_reprompts_with_the_7zz_message_and_a_cleared_field() {
             .state()
             .password_prompt
             .as_ref()
-            .is_some_and(|prompt| prompt.message.contains("Wrong password?"))
+            .is_some_and(|prompt| prompt.message.text(Locale::En).contains("Wrong password?"))
     });
     assert_eq!(harness.state().password_prompt.as_ref().unwrap().value, "");
     assert_eq!(
@@ -214,7 +214,7 @@ fn a_wrong_password_reprompts_with_the_7zz_message_and_a_cleared_field() {
     harness.state_mut().password_prompt.as_mut().unwrap().value = "right".to_owned();
     harness.get_by_label("OK").click();
     wait_until(&mut harness, |harness| {
-        harness.state().status() == Some("Extracted")
+        harness.state().status().as_deref() == Some("extracted")
     });
     assert_eq!(answers.lock().unwrap().len(), 2);
     assert_eq!(
@@ -247,8 +247,8 @@ fn cancelling_the_password_prompt_never_retries_and_leaves_the_slot_free() {
     assert!(harness.state().password_prompt.is_none());
     assert!(harness.root().query_by_label("Enter password").is_none());
     assert!(!harness.state().is_operation_running(OperationKind::Extract));
-    assert_eq!(harness.state().error(), None);
-    assert_eq!(harness.state().status(), None);
+    assert_eq!(harness.state().error().as_deref(), None);
+    assert_eq!(harness.state().status().as_deref(), None);
     assert!(answers.lock().unwrap().is_empty());
     assert_eq!(*calls.lock().unwrap(), 1);
 }
@@ -273,7 +273,13 @@ fn an_empty_password_is_refused_without_dispatching_a_retry() {
     harness.run();
     assert!(harness.state().password_prompt.is_some());
     assert_eq!(
-        harness.state().password_prompt.as_ref().unwrap().message,
+        harness
+            .state()
+            .password_prompt
+            .as_ref()
+            .unwrap()
+            .message
+            .text(Locale::En),
         "enter a password"
     );
     assert!(answers.lock().unwrap().is_empty());
@@ -315,7 +321,7 @@ fn overwrite_choices_reach_the_retry_seam_as_verified_core_modes() {
             .get_by_label(button)
             .click();
         wait_until(&mut harness, |harness| {
-            harness.state().status() == Some("Extracted")
+            harness.state().status().as_deref() == Some("extracted")
         });
         assert_eq!(
             answers.lock().unwrap().as_slice(),
@@ -357,8 +363,8 @@ fn cancelling_the_overwrite_prompt_never_retries_and_leaves_the_slot_free() {
             .is_none()
     );
     assert!(!harness.state().is_operation_running(OperationKind::Extract));
-    assert_eq!(harness.state().error(), None);
-    assert_eq!(harness.state().status(), None);
+    assert_eq!(harness.state().error().as_deref(), None);
+    assert_eq!(harness.state().status().as_deref(), None);
     assert!(answers.lock().unwrap().is_empty());
     assert_eq!(*calls.lock().unwrap(), 1);
 }
@@ -374,10 +380,12 @@ fn a_password_error_without_a_retry_descriptor_stays_in_the_error_banner() {
         .state_mut()
         .dispatch(Command::StartOperation(OperationRequest {
             kind: OperationKind::Test,
-            description: "Testing".to_owned(),
+            description: "Testing".into(),
             args: Vec::new(),
         }));
-    wait_until(&mut harness, |harness| harness.state().error().is_some());
+    wait_until(&mut harness, |harness| {
+        harness.state().error().as_deref().is_some()
+    });
     assert!(
         harness
             .state()

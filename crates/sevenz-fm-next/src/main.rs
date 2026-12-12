@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use sevenz_fm_core::{Locale, Str};
 use sevenz_fm_next::{App, list_directory, setup};
 
 fn main() -> eframe::Result<()> {
@@ -10,7 +11,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "7zFM-rust",
+        Str::AppTitle.text(Locale::from_env()),
         options,
         Box::new(|cc| {
             setup(&cc.egui_ctx);

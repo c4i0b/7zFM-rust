@@ -227,7 +227,7 @@ fn submitting_add_runs_one_operation_with_the_core_options() {
     assert!(harness.state().add_dialog.password.is_empty());
     assert!(harness.state().add_dialog.password_repeat.is_empty());
     assert!(harness.state().is_operation_running(OperationKind::Add));
-    assert_eq!(harness.state().status(), Some("Adding"));
+    assert_eq!(harness.state().status().as_deref(), Some("Adding"));
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn add_retries_after_a_password_answer() {
     harness.state_mut().password_prompt.as_mut().unwrap().value = "open-sesame".into();
     harness.get_by_label("OK").click();
     wait_until(&mut harness, |harness| {
-        harness.state().status() == Some("Added")
+        harness.state().status().as_deref() == Some("added")
     });
     let seen = calls.lock().unwrap();
     assert_eq!(seen.len(), 2);
@@ -282,6 +282,7 @@ fn add_without_a_selection_reports_the_upstream_error() {
     app.dispatch(Command::RequestAdd);
     assert!(
         app.error()
+            .as_deref()
             .is_some_and(|error| error.contains("nothing selected"))
     );
     assert!(!app.add_dialog.open);

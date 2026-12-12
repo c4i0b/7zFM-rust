@@ -8,7 +8,7 @@ use std::time::Duration;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use sevenz_fm_core::{Entry, FsEntry};
+use sevenz_fm_core::{Entry, FsEntry, Str};
 use sevenz_fm_next::{App, ArchiveLister, Command, DialogProvider, Lister, render, setup_test};
 
 fn entry(name: &str) -> FsEntry {
@@ -70,7 +70,7 @@ fn a_folder_argument_opens_the_browser_at_that_folder() {
     assert_eq!(app.entries.len(), 1);
     assert_eq!(app.entries[0].name, "a.txt");
     assert!(app.archive_path().is_none());
-    assert_eq!(app.error(), None);
+    assert_eq!(app.error().as_deref(), None);
     assert_eq!(seen.lock().unwrap().as_slice(), [dir.path().to_path_buf()]);
     let mut harness = harness(app);
     harness.run();
@@ -93,7 +93,7 @@ fn an_archive_argument_opens_through_the_password_aware_path() {
         Some(Command::OpenArchive(archive.clone(), None))
     );
     assert!(!harness.state().is_listing());
-    assert_eq!(harness.state().error(), None);
+    assert_eq!(harness.state().error().as_deref(), None);
     assert!(harness.state().visible_entries().len() > 1);
     assert!(harness.root().query_by_label("file.txt").is_some());
 }
@@ -113,6 +113,7 @@ fn a_plain_file_argument_reports_an_error_without_starting_a_listing() {
         App::new(Arc::new(|_| Ok(Vec::new())), Some(file.clone())).with_archive_lister(lister);
     assert!(
         app.error()
+            .as_deref()
             .is_some_and(|error| error.contains("not an archive"))
     );
     assert!(!app.is_listing());
@@ -135,6 +136,7 @@ fn a_nonexistent_argument_shows_a_visible_error_banner() {
     let app = App::new(Arc::new(|_| Ok(Vec::new())), Some(missing.clone()));
     assert!(
         app.error()
+            .as_deref()
             .is_some_and(|error| error.contains("path not found"))
     );
     assert!(!app.is_listing());
@@ -203,7 +205,7 @@ fn an_open_dialog_success_dispatches_the_same_open_path() {
         harness.state().last_command,
         Some(Command::OpenArchive(archive, None))
     );
-    assert_eq!(harness.state().error(), None);
+    assert_eq!(harness.state().error().as_deref(), None);
     assert!(!harness.state().is_dialog_pending());
 }
 
@@ -212,15 +214,15 @@ fn an_open_dialog_cancel_is_silent() {
     let provider: DialogProvider = Arc::new(|| Ok(None));
     let mut app = App::with_entries(PathBuf::from("/tmp"), Vec::<FsEntry>::new())
         .with_dialog_provider(provider);
-    app.dispatch(Command::NotImplemented("Favorites"));
-    let before = app.error().unwrap().to_owned();
+    app.dispatch(Command::NotImplemented(Str::MenuFavorites));
+    let before = app.error().as_deref().unwrap().to_owned();
     let mut harness = harness(app);
     harness.run();
     harness.get_by_label("File").click();
     harness.run();
     harness.get_by_label("Open archive…").click();
     wait_until(&mut harness, |harness| !harness.state().is_dialog_pending());
-    assert_eq!(harness.state().error(), Some(before.as_str()));
+    assert_eq!(harness.state().error().as_deref(), Some(before.as_str()));
     assert_eq!(harness.state().status(), None);
     assert!(harness.state().archive_path().is_none());
     assert!(!harness.state().is_listing());
@@ -238,7 +240,7 @@ fn an_open_dialog_error_reaches_the_status_cell() {
     harness.run();
     harness.get_by_label("Open archive…").click();
     wait_until(&mut harness, |harness| {
-        harness.state().error() == Some("no file chooser")
+        harness.state().error().as_deref() == Some("no file chooser")
     });
     assert_eq!(harness.state().status(), None);
     assert!(harness.root().query_by_label("no file chooser").is_some());
@@ -268,12 +270,15 @@ fn a_second_open_dialog_request_is_rejected_visibly() {
         harness.get_by_label("Open archive…").click();
         harness.run();
     }
-    assert_eq!(harness.state().error(), Some("a dialog is already running"));
+    assert_eq!(
+        harness.state().error().as_deref(),
+        Some("a file dialog is already open")
+    );
     assert_eq!(*calls.lock().unwrap(), 1);
     assert!(
         harness
             .root()
-            .query_by_label("a dialog is already running")
+            .query_by_label("a file dialog is already open")
             .is_some()
     );
     let _ = release_tx.send(());

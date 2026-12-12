@@ -175,7 +175,7 @@ fn submitting_the_dialog_runs_one_operation_with_the_core_options() {
     assert_eq!(calls.lock().unwrap().len(), 1);
     assert!(!harness.state().extract_dialog.open);
     assert!(harness.state().is_operation_running(OperationKind::Extract));
-    assert_eq!(harness.state().status(), Some("Extracting"));
+    assert_eq!(harness.state().status().as_deref(), Some("Extracting"));
     let options: ExtractOptions = harness.state().extract_options();
     assert_eq!(
         options.archive,
@@ -225,7 +225,7 @@ fn extract_retries_after_password_and_overwrite_answers() {
         .get_by_label("Auto Rename")
         .click();
     wait_until(&mut harness, |harness| {
-        harness.state().status() == Some("Extracted")
+        harness.state().status().as_deref() == Some("extracted")
     });
     assert_eq!(*calls.lock().unwrap(), 3);
     let options = harness.state().extract_options();
