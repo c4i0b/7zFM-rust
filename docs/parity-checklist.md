@@ -549,7 +549,7 @@ Features this build adds that upstream 26.06 does not have. They are outside ups
 | ID | Title | Decision | Owner reference |
 |---|---|---|---|
 | `EXT-TREE` | Folder tree pane | keep | docs/decisions.md#t11-revisit-tree-pane-extension |
-| `EXT-EXTRACT-STRIP` | Inline extract strip and drop zone | remove | docs/tasks/T49.md |
+| `EXT-EXTRACT-STRIP` | Inline extract strip and drop zone | remove | docs/gaps.md |
 | `EXT-HIDDEN-FILES` | View > Show hidden files | keep | docs/gaps.md#t39-navigation-and-directory-expansion-re-verification |
 | `EXT-DIAGNOSTIC-MESSAGES` | Tools > Diagnostic messages | keep | docs/features.md#options-and-diagnostic-messages |
 | `EXT-FORMAT-INFO` | Tools > Show information about supported formats | keep | docs/gaps.md#t26-decisions-for-the-engine-call-sites |

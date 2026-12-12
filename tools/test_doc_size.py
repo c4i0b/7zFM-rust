@@ -17,6 +17,7 @@ BUDGETS = {
     TASK_INDEX: 115,
     "docs/testing.md": 60,
     "docs/stack.md": 80,
+    "docs/modeling.md": 80,
     "docs/features.md": 200,
     "docs/parity.md": 130,
     "docs/gaps.md": 180,

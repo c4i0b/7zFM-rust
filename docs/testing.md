@@ -42,7 +42,7 @@ Each guardrail is a rule the codebase already enforces somewhere; this section s
 
 ## Golden comparison
 
-A visual comparison against the original 7zFM is a **measurement phase, not a CI gate**: it produces evidence and tasks, never screenshots or scripts in git. `docs/parity.md` is the source-derived catalog; this procedure supplies the rendered picture and is re-run whenever a layout/UI gap is closed. The tasks that run it are G1-G3 in [docs/tasks.md](tasks.md) (bodies in `docs/tasks/G1.md`–`G3.md`).
+A visual comparison against the original 7zFM is a **measurement phase, not a CI gate**: it produces evidence and tasks, never screenshots or scripts in git. `docs/parity.md` is the source-derived catalog; this procedure supplies the rendered picture and is re-run whenever a layout/UI gap is closed. The tasks that run it are G1-G3 in [docs/tasks.md](tasks.md) (bodies in `G1`–`G3.md`).
 
 Reference capture: download the official `7z2606-x64.exe` from ip7z/7zip release 26.06 and verify its digest against the release metadata with host `gh api` at capture time (never a transcribed digest). Extract `7zFM.exe`, `7z.dll`, `7-zip.dll`, `7z.exe` and `7zG.exe` with the Containerfile-verified 7zz — the last two are required or upstream Add fails with `File not found`. Use the wine image pinned in `tools/wine-smoke.sh`, `wineboot -i`, `winecfg /v win10`, DPI 96, `WINEDLLOVERRIDES='mscoree=;mshtml=;winemenubuilder.exe='`, Xvfb at a fixed resolution with openbox, then `import -window <id>` only after `wmctrl -lp` stabilizes. Require two identical frames (MD5) before accepting a capture.
 
