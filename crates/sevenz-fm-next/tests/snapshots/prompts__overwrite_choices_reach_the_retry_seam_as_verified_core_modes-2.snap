@@ -1,0 +1,8 @@
+---
+source: crates/sevenz-fm-next/tests/prompts.rs
+expression: "dialog_labels(&harness, \"Confirm File Replace\").join(\"\\n\")"
+---
+Destination folder already contains processed file.
+Would you like to replace the existing file with this one?
+destination file already exists: 7zz asked whether to overwrite
+7zz applies the choice to the whole extraction.

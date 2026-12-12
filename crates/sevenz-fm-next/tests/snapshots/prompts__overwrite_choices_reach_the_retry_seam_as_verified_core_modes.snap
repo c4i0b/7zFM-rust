@@ -1,0 +1,10 @@
+---
+source: crates/sevenz-fm-next/tests/prompts.rs
+expression: "dialog_buttons(&harness, \"Confirm File Replace\").join(\"\\n\")"
+---
+Yes
+Yes to All
+Auto Rename
+No
+No to All
+Cancel

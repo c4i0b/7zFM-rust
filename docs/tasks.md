@@ -6,7 +6,7 @@
 | V3 | Add files and folders to an archive | pending | P0 | [V3](tasks/V3.md) |
 | V4 | Test archives from the list | pending | P0 | [V4](tasks/V4.md) |
 | V5 | Open an archive from a CLI argument or a native Open dialog | pending | P0 | [V5](tasks/V5.md) |
-| V6 | Password and overwrite prompts on operation retry | pending | P0 | [V6](tasks/V6.md) |
+| V6 | Password and overwrite prompts on operation retry | done | P0 | [V6](tasks/V6.md) |
 | V7 | Wire the seven GUI locales | pending | P1 | [V7](tasks/V7.md) |
 | V8 | Full menu bar and accelerators | pending | P1 | [V8](tasks/V8.md) |
 | V9 | Keyboard navigation and richer selection | pending | P1 | [V9](tasks/V9.md) |

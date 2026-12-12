@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,9 +13,9 @@ use fastframe_ui::{
 };
 use iconflow::{IconRef, Pack, Size, Style};
 use sevenz_fm_core::{
-    Entry, FsEntry, ProgressCounts, SortState, StreamItem, archive_entry_to_fs, child_entries,
-    format_modified, format_size, is_archive_candidate, is_password_error,
-    list_entries_with_password, sevenz_stream, sorted_entries,
+    Entry, FsEntry, OverwriteMode, ProgressCounts, SortState, StreamItem, archive_entry_to_fs,
+    child_entries, format_modified, format_size, is_archive_candidate, is_overwrite_error,
+    is_password_error, list_entries_with_password, sevenz_stream, sorted_entries,
 };
 
 fastframe_icons::icons! {
@@ -36,7 +36,9 @@ fastframe_icons::icons! {
 
 pub type Lister = Arc<dyn Fn(&Path) -> io::Result<Vec<FsEntry>> + Send + Sync>;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+pub type ArchiveLister = Arc<dyn Fn(&Path, Option<&str>) -> io::Result<Vec<Entry>> + Send + Sync>;
+
+#[derive(Clone, PartialEq, Eq)]
 pub enum Command {
     Navigate(PathBuf),
     OpenArchive(PathBuf, Option<String>),
@@ -49,10 +51,43 @@ pub enum Command {
     About,
     Activate(usize),
     StartOperation(OperationRequest),
+    StartOperationWithRetry(OperationSpec),
     RequestCancel,
     ConfirmCancel,
     DismissCancel,
     NotImplemented(&'static str),
+}
+
+impl std::fmt::Debug for Command {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Navigate(path) => f.debug_tuple("Navigate").field(path).finish(),
+            Self::OpenArchive(path, password) => f
+                .debug_tuple("OpenArchive")
+                .field(path)
+                .field(&password.as_ref().map(|_| "<redacted>"))
+                .finish(),
+            Self::Up => f.write_str("Up"),
+            Self::Refresh => f.write_str("Refresh"),
+            Self::Exit => f.write_str("Exit"),
+            Self::SelectAll => f.write_str("SelectAll"),
+            Self::DeselectAll => f.write_str("DeselectAll"),
+            Self::SetMode(mode) => f.debug_tuple("SetMode").field(mode).finish(),
+            Self::About => f.write_str("About"),
+            Self::Activate(row) => f.debug_tuple("Activate").field(row).finish(),
+            Self::StartOperation(request) => {
+                f.debug_tuple("StartOperation").field(request).finish()
+            }
+            Self::StartOperationWithRetry(spec) => f
+                .debug_tuple("StartOperationWithRetry")
+                .field(spec)
+                .finish(),
+            Self::RequestCancel => f.write_str("RequestCancel"),
+            Self::ConfirmCancel => f.write_str("ConfirmCancel"),
+            Self::DismissCancel => f.write_str("DismissCancel"),
+            Self::NotImplemented(label) => f.debug_tuple("NotImplemented").field(label).finish(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -110,6 +145,88 @@ impl std::fmt::Debug for OperationRequest {
 pub enum OperationOutcome {
     Completed,
     Cancelled,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum PromptAnswer {
+    Password(String),
+    Overwrite(OverwriteMode),
+}
+
+impl std::fmt::Debug for PromptAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Password(_) => f.debug_tuple("Password").field(&"<redacted>").finish(),
+            Self::Overwrite(mode) => f.debug_tuple("Overwrite").field(mode).finish(),
+        }
+    }
+}
+
+pub type OperationRebuild = Arc<dyn Fn(&PromptAnswer) -> OperationRequest + Send + Sync>;
+
+#[derive(Clone)]
+pub struct OperationRetry {
+    pub archive: PathBuf,
+    pub password: bool,
+    pub overwrite: bool,
+    rebuild: OperationRebuild,
+}
+
+impl OperationRetry {
+    pub fn new(
+        archive: PathBuf,
+        password: bool,
+        overwrite: bool,
+        rebuild: impl Fn(&PromptAnswer) -> OperationRequest + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            archive,
+            password,
+            overwrite,
+            rebuild: Arc::new(rebuild),
+        }
+    }
+
+    pub fn rebuild(&self, answer: &PromptAnswer) -> OperationRequest {
+        (self.rebuild)(answer)
+    }
+}
+
+impl PartialEq for OperationRetry {
+    fn eq(&self, other: &Self) -> bool {
+        self.archive == other.archive
+            && self.password == other.password
+            && self.overwrite == other.overwrite
+            && Arc::ptr_eq(&self.rebuild, &other.rebuild)
+    }
+}
+
+impl Eq for OperationRetry {}
+
+impl std::fmt::Debug for OperationRetry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OperationRetry")
+            .field("archive", &self.archive)
+            .field("password", &self.password)
+            .field("overwrite", &self.overwrite)
+            .field("rebuild", &"<closure>")
+            .finish()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct OperationSpec {
+    pub request: OperationRequest,
+    pub retry: Option<OperationRetry>,
+}
+
+impl std::fmt::Debug for OperationSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OperationSpec")
+            .field("request", &self.request)
+            .field("retry", &self.retry)
+            .finish()
+    }
 }
 
 enum OperationEvent {
@@ -173,6 +290,7 @@ struct RunningOperation {
     rx: Receiver<OperationEvent>,
     cancel_tx: Sender<()>,
     worker: &'static str,
+    retry: Option<OperationRetry>,
 }
 
 impl RunningOperation {
@@ -208,7 +326,6 @@ enum Listing {
     Failed {
         path: PathBuf,
         message: String,
-        password: bool,
     },
 }
 
@@ -219,18 +336,62 @@ struct Archive {
     password: Option<String>,
 }
 
-struct PasswordPrompt {
-    path: PathBuf,
-    message: String,
-    value: String,
+#[derive(Clone)]
+enum PasswordAction {
+    Open(PathBuf),
+    Operation(OperationRetry),
+}
+
+impl PasswordAction {
+    fn archive(&self) -> &Path {
+        match self {
+            Self::Open(path) => path,
+            Self::Operation(retry) => &retry.archive,
+        }
+    }
+}
+
+impl std::fmt::Debug for PasswordAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Open(path) => f.debug_tuple("Open").field(path).finish(),
+            Self::Operation(retry) => f.debug_tuple("Operation").field(retry).finish(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct PasswordPrompt {
+    pub archive: PathBuf,
+    pub message: String,
+    pub value: String,
+    pub show_password: bool,
+    action: PasswordAction,
 }
 
 impl std::fmt::Debug for PasswordPrompt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PasswordPrompt")
-            .field("path", &self.path)
+            .field("archive", &self.archive)
             .field("message", &self.message)
             .field("value", &"<redacted>")
+            .field("show_password", &self.show_password)
+            .field("action", &self.action)
+            .finish()
+    }
+}
+
+#[derive(Clone)]
+pub struct OverwritePrompt {
+    pub message: String,
+    retry: Option<OperationRetry>,
+}
+
+impl std::fmt::Debug for OverwritePrompt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OverwritePrompt")
+            .field("message", &self.message)
+            .field("retry", &self.retry)
             .finish()
     }
 }
@@ -242,15 +403,18 @@ pub struct App {
     pub mode: egui::ThemePreference,
     pub about_open: bool,
     pub last_command: Option<Command>,
+    pub password_prompt: Option<PasswordPrompt>,
+    pub overwrite_prompt: Option<OverwritePrompt>,
     archive: Option<Archive>,
     status: Option<String>,
     error: Option<String>,
-    password_prompt: Option<PasswordPrompt>,
+    passwords: HashMap<PathBuf, String>,
     pending: Option<Receiver<Listing>>,
     ops: BTreeMap<OperationKind, RunningOperation>,
     cancel_confirm: bool,
     ctx: Option<egui::Context>,
     lister: Lister,
+    archive_lister: ArchiveLister,
     operation_runner: OperationRunner,
     background: egui::Color32,
     exit: bool,
@@ -266,15 +430,18 @@ impl App {
             mode: egui::ThemePreference::System,
             about_open: false,
             last_command: None,
+            password_prompt: None,
+            overwrite_prompt: None,
             archive: None,
             status: None,
             error: None,
-            password_prompt: None,
+            passwords: HashMap::new(),
             pending: None,
             ops: BTreeMap::new(),
             cancel_confirm: false,
             ctx: None,
             lister,
+            archive_lister: Arc::new(list_entries_with_password),
             operation_runner: production_operation_runner(),
             background: egui::Color32::WHITE,
             exit: false,
@@ -291,15 +458,18 @@ impl App {
             mode: egui::ThemePreference::System,
             about_open: false,
             last_command: None,
+            password_prompt: None,
+            overwrite_prompt: None,
             archive: None,
             status: None,
             error: None,
-            password_prompt: None,
+            passwords: HashMap::new(),
             pending: None,
             ops: BTreeMap::new(),
             cancel_confirm: false,
             ctx: None,
             lister: Arc::new(|_| Ok(Vec::new())),
+            archive_lister: Arc::new(list_entries_with_password),
             operation_runner: production_operation_runner(),
             background: egui::Color32::WHITE,
             exit: false,
@@ -309,6 +479,23 @@ impl App {
     pub fn with_operation_runner(mut self, runner: OperationRunner) -> Self {
         self.operation_runner = runner;
         self
+    }
+
+    pub fn with_archive_lister(mut self, lister: ArchiveLister) -> Self {
+        self.archive_lister = lister;
+        self
+    }
+
+    pub fn remembered_password(&self, archive: &Path) -> Option<&str> {
+        self.passwords.get(archive).map(String::as_str)
+    }
+
+    pub fn forget_password(&mut self, archive: &Path) {
+        self.passwords.remove(archive);
+    }
+
+    fn remember_password(&mut self, archive: &Path, password: String) {
+        self.passwords.insert(archive.to_path_buf(), password);
     }
 
     pub fn status(&self) -> Option<&str> {
@@ -372,7 +559,13 @@ impl App {
             }
             Command::About => self.about_open = true,
             Command::Activate(row) => self.activate(row),
-            Command::StartOperation(request) => self.start_operation(request),
+            Command::StartOperation(request) => {
+                self.start_operation(OperationSpec {
+                    request,
+                    retry: None,
+                });
+            }
+            Command::StartOperationWithRetry(spec) => self.start_operation(spec),
             Command::RequestCancel => {
                 if !self.ops.is_empty() {
                     self.cancel_confirm = true;
@@ -434,16 +627,16 @@ impl App {
         self.pending.is_some()
     }
 
-    fn start_operation(&mut self, request: OperationRequest) {
-        if self.ops.contains_key(&request.kind) {
-            self.error = Some(format!("{} is already running", request.kind.label()));
+    fn start_operation(&mut self, spec: OperationSpec) {
+        if self.ops.contains_key(&spec.request.kind) {
+            self.error = Some(format!("{} is already running", spec.request.kind.label()));
             return;
         }
         let (event_tx, event_rx) = mpsc::channel();
         let (cancel_tx, cancel_rx) = mpsc::channel();
         let runner = self.operation_runner.clone();
         let ctx = self.ctx.clone();
-        let args = request.args.clone();
+        let args = spec.request.args.clone();
         thread::spawn(move || {
             let control = OperationControl {
                 events: event_tx.clone(),
@@ -457,17 +650,18 @@ impl App {
             }
         });
         self.ops.insert(
-            request.kind,
+            spec.request.kind,
             RunningOperation {
-                description: request.description.clone(),
+                description: spec.request.description.clone(),
                 lines: Vec::new(),
                 counts: ProgressCounts::default(),
                 rx: event_rx,
                 cancel_tx,
                 worker: "operation worker died",
+                retry: spec.retry,
             },
         );
-        self.status = Some(request.description);
+        self.status = Some(spec.request.description);
         self.error = None;
         self.cancel_confirm = false;
         if let Some(ctx) = &self.ctx {
@@ -479,10 +673,10 @@ impl App {
         let mut finished = Vec::new();
         for (kind, op) in self.ops.iter_mut() {
             if let Some(result) = op.pump() {
-                finished.push((*kind, result));
+                finished.push((*kind, result, op.retry.take()));
             }
         }
-        for (kind, result) in finished {
+        for (kind, result, retry) in finished {
             self.ops.remove(&kind);
             match result {
                 Ok(OperationOutcome::Completed) => {
@@ -494,8 +688,20 @@ impl App {
                     self.error = None;
                 }
                 Err(error) => {
+                    let message = error.to_string();
                     self.status = None;
-                    self.error = Some(error.to_string());
+                    let mut prompted = false;
+                    if let Some(retry) = retry {
+                        prompted = retry.password
+                            && self.offer_password_prompt(
+                                &message,
+                                PasswordAction::Operation(retry.clone()),
+                            )
+                            || retry.overwrite && self.offer_overwrite_prompt(&message, retry);
+                    }
+                    if !prompted {
+                        self.error = Some(message);
+                    }
                 }
             }
             if let Some(ctx) = &self.ctx {
@@ -528,22 +734,19 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         let worker_path = path.clone();
         let worker_password = password.clone();
+        let lister = self.archive_lister.clone();
         thread::spawn(move || {
-            let result = list_entries_with_password(&worker_path, worker_password.as_deref());
+            let result = lister(&worker_path, worker_password.as_deref());
             let message = match result {
                 Ok(entries) => Listing::Loaded {
                     path: worker_path,
                     entries,
                     password: worker_password,
                 },
-                Err(error) => {
-                    let text = error.to_string();
-                    Listing::Failed {
-                        path: worker_path,
-                        password: is_password_error(&text),
-                        message: text,
-                    }
-                }
+                Err(error) => Listing::Failed {
+                    path: worker_path,
+                    message: error.to_string(),
+                },
             };
             let _ = tx.send(message);
         });
@@ -616,10 +819,11 @@ impl App {
 
     fn drain_pending(&mut self) {
         self.drain_operations();
-        let Some(receiver) = &self.pending else {
+        let Some(receiver) = self.pending.take() else {
             return;
         };
         let mut received = false;
+        let mut connected = true;
         loop {
             match receiver.try_recv() {
                 Ok(Listing::Loaded {
@@ -638,28 +842,21 @@ impl App {
                     self.table.selection.clear();
                     self.error = None;
                 }
-                Ok(Listing::Failed {
-                    path,
-                    message,
-                    password,
-                }) => {
+                Ok(Listing::Failed { path, message }) => {
                     received = true;
-                    if password {
-                        self.password_prompt = Some(PasswordPrompt {
-                            path,
-                            message,
-                            value: String::new(),
-                        });
-                    } else {
+                    if !self.offer_password_prompt(&message, PasswordAction::Open(path)) {
                         self.error = Some(message);
                     }
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    self.pending = None;
+                    connected = false;
                     break;
                 }
             }
+        }
+        if connected {
+            self.pending = Some(receiver);
         }
         if let Some(ctx) = &self.ctx {
             if received {
@@ -667,6 +864,92 @@ impl App {
             } else if self.pending.is_some() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
             }
+        }
+    }
+
+    fn offer_password_prompt(&mut self, message: &str, action: PasswordAction) -> bool {
+        if !is_password_error(message) {
+            return false;
+        }
+        let archive = action.archive().to_path_buf();
+        self.forget_password(&archive);
+        self.password_prompt = Some(PasswordPrompt {
+            archive,
+            message: message.to_owned(),
+            value: String::new(),
+            show_password: false,
+            action,
+        });
+        self.error = None;
+        true
+    }
+
+    fn submit_password(&mut self) {
+        let Some(mut prompt) = self.password_prompt.take() else {
+            return;
+        };
+        let value = std::mem::take(&mut prompt.value);
+        if value.is_empty() {
+            prompt.message = "enter a password".to_owned();
+            self.password_prompt = Some(prompt);
+            return;
+        }
+        match prompt.action {
+            PasswordAction::Open(path) => {
+                self.remember_password(&path, value.clone());
+                self.dispatch(Command::OpenArchive(path, Some(value)));
+            }
+            PasswordAction::Operation(retry) => {
+                self.remember_password(&retry.archive, value.clone());
+                let request = retry.rebuild(&PromptAnswer::Password(value));
+                self.dispatch(Command::StartOperationWithRetry(OperationSpec {
+                    request,
+                    retry: Some(retry),
+                }));
+            }
+        }
+        self.error = None;
+    }
+
+    fn cancel_password(&mut self) {
+        self.password_prompt = None;
+        self.error = None;
+        if self.ops.is_empty() {
+            self.status = None;
+        }
+    }
+
+    fn offer_overwrite_prompt(&mut self, message: &str, retry: OperationRetry) -> bool {
+        if !is_overwrite_error(message) {
+            return false;
+        }
+        self.overwrite_prompt = Some(OverwritePrompt {
+            message: message.to_owned(),
+            retry: Some(retry),
+        });
+        self.error = None;
+        true
+    }
+
+    fn submit_overwrite(&mut self, mode: OverwriteMode) {
+        let Some(prompt) = self.overwrite_prompt.take() else {
+            return;
+        };
+        let Some(retry) = prompt.retry else {
+            return;
+        };
+        let request = retry.rebuild(&PromptAnswer::Overwrite(mode));
+        self.dispatch(Command::StartOperationWithRetry(OperationSpec {
+            request,
+            retry: Some(retry),
+        }));
+    }
+
+    fn cancel_overwrite(&mut self) {
+        self.overwrite_prompt = None;
+        self.error = None;
+        if self.ops.is_empty() {
+            self.status = None;
         }
     }
 }
@@ -1036,30 +1319,82 @@ fn status_bar(
 }
 
 fn password_dialog(ui: &mut Ui, app: &mut App) {
-    let Some(mut prompt) = app.password_prompt.take() else {
+    let Some(prompt) = app.password_prompt.as_mut() else {
         return;
     };
     let mut submit = false;
     let mut cancel = false;
+    let message = prompt.message.clone();
+    let mut show = prompt.show_password;
     egui::Window::new("Enter password")
         .collapsible(false)
         .resizable(false)
         .show(ui.ctx(), |ui| {
-            ui.label(prompt.message.as_str());
-            ui.add(egui::TextEdit::singleline(&mut prompt.value).password(true));
+            ui.label(message.as_str());
+            ui.horizontal(|ui| {
+                ui.label("Enter password:");
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut prompt.value)
+                        .password(!show)
+                        .hint_text("password"),
+                );
+                ui.ctx()
+                    .accesskit_node_builder(field.id, |node| node.set_label("Password"));
+            });
+            ui.checkbox(&mut show, "Show password");
             ui.horizontal(|ui| {
                 submit = ui.button("OK").clicked();
                 cancel = ui.button("Cancel").clicked();
             });
         });
+    prompt.show_password = show;
     if submit {
-        let value = std::mem::take(&mut prompt.value);
-        let path = prompt.path.clone();
-        app.dispatch(Command::OpenArchive(path, Some(value)));
+        app.submit_password();
     } else if cancel {
-        app.password_prompt = None;
-    } else {
-        app.password_prompt = Some(prompt);
+        app.cancel_password();
+    }
+}
+
+fn overwrite_dialog(ui: &mut Ui, app: &mut App) {
+    let Some(prompt) = app.overwrite_prompt.as_ref() else {
+        return;
+    };
+    let message = prompt.message.clone();
+    let mut choice = None;
+    let mut cancel = false;
+    egui::Window::new("Confirm File Replace")
+        .collapsible(false)
+        .resizable(false)
+        .show(ui.ctx(), |ui| {
+            ui.label("Destination folder already contains processed file.");
+            ui.label("Would you like to replace the existing file with this one?");
+            ui.label(message.as_str());
+            ui.label("7zz applies the choice to the whole extraction.");
+            ui.horizontal(|ui| {
+                if ui.button("Yes").clicked() {
+                    choice = Some(OverwriteMode::Overwrite);
+                }
+                if ui.button("Yes to All").clicked() {
+                    choice = Some(OverwriteMode::Overwrite);
+                }
+                if ui.button("Auto Rename").clicked() {
+                    choice = Some(OverwriteMode::RenameNew);
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button("No").clicked() {
+                    choice = Some(OverwriteMode::Skip);
+                }
+                if ui.button("No to All").clicked() {
+                    choice = Some(OverwriteMode::Skip);
+                }
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+    if let Some(mode) = choice {
+        app.submit_overwrite(mode);
+    } else if cancel {
+        app.cancel_overwrite();
     }
 }
 
@@ -1176,6 +1511,7 @@ pub fn render(ui: &mut Ui, app: &mut App) {
         app.dispatch(command);
     }
     password_dialog(ui, app);
+    overwrite_dialog(ui, app);
     progress_window(ui, app);
     if app.about_open {
         let mut open = true;
@@ -1289,15 +1625,44 @@ mod tests {
     }
 
     #[test]
-    fn password_prompt_debug_redacts_the_value() {
+    fn prompt_debug_never_leaks_a_password() {
         let prompt = PasswordPrompt {
-            path: PathBuf::from("/tmp/a.7z"),
+            archive: PathBuf::from("/tmp/a.7z"),
             message: "password required".into(),
             value: "secret".into(),
+            show_password: true,
+            action: PasswordAction::Open(PathBuf::from("/tmp/a.7z")),
         };
-        let debug = format!("{prompt:?}");
-        assert!(!debug.contains("secret"));
-        assert!(debug.contains("<redacted>"));
+        let answer = PromptAnswer::Password("secret".into());
+        let retry = OperationRetry::new(
+            PathBuf::from("/tmp/a.7z"),
+            true,
+            false,
+            |answer: &PromptAnswer| OperationRequest {
+                kind: OperationKind::Extract,
+                description: format!("{answer:?}"),
+                args: vec!["secret".to_owned()],
+            },
+        );
+        let spec = OperationSpec {
+            request: OperationRequest {
+                kind: OperationKind::Extract,
+                description: "Extracting".into(),
+                args: vec!["-psecret".to_owned()],
+            },
+            retry: Some(retry),
+        };
+        let command = Command::StartOperationWithRetry(spec);
+        let open = Command::OpenArchive(PathBuf::from("/tmp/a.7z"), Some("secret".into()));
+        for debug in [
+            format!("{prompt:?}"),
+            format!("{answer:?}"),
+            format!("{command:?}"),
+            format!("{open:?}"),
+        ] {
+            assert!(!debug.contains("secret"), "{debug}");
+            assert!(debug.contains("<redacted>"), "{debug}");
+        }
     }
 
     #[test]
