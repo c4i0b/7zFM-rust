@@ -4,3 +4,8 @@ expression: "labels(harness.root().query_all_by_role(Role::MenuItem)).join(\"\\n
 ---
 Select All
 Deselect All
+Invert Selection
+Select...
+Deselect...
+Select by Type
+Deselect by Type

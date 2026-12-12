@@ -9,7 +9,7 @@
 | V6 | Password and overwrite prompts on operation retry | done | P0 | [V6](tasks/V6.md) |
 | V7 | Wire the seven GUI locales | done | P1 | [V7](tasks/V7.md) |
 | V8 | Full menu bar and accelerators | pending | P1 | [V8](tasks/V8.md) |
-| V9 | Keyboard navigation and richer selection | pending | P1 | [V9](tasks/V9.md) |
+| V9 | Keyboard navigation and richer selection | done | P1 | [V9](tasks/V9.md) |
 | V10 | Context menus for rows and column headers | pending | P1 | [V10](tasks/V10.md) |
 | V11 | Browse archives as virtual folders | pending | P1 | [V11](tasks/V11.md) |
 | V12 | Filesystem file operations and Properties | pending | P1 | [V12](tasks/V12.md) |

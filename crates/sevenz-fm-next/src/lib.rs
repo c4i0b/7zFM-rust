@@ -8,17 +8,18 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use egui::Ui;
 use fastframe_ui::{
-    Button, ButtonGroup, Column, Input, Label, Look, Menu, MenuItem, Table,
+    Button, ButtonGroup, Column, Input, Label, Look, Menu, MenuItem, Pick, Table,
     TableHeaderConfiguration, TableRowConfiguration, TableState, TableStyle, TextRole, Theme,
 };
 use iconflow::{IconRef, Pack, Size, Style};
 use sevenz_fm_core::{
     AddOptions, Entry, ExtractOptions, Format, FsEntry, Level, Locale, Method, OverwriteMode,
-    PathMode, ProgressCounts, SortState, Str, StreamItem, UpdateMode, add_archive_name,
-    add_command, archive_entry_to_fs, archive_member_path, child_entries, child_path,
-    extract_command, extract_destination_name, format_modified, format_size, is_archive_candidate,
-    is_overwrite_error, is_password_error, list_entries_with_password, sevenz_stream,
-    sorted_entries, test_command_with_paths, tree_node_name, validate_add_options,
+    PARENT_NAME, PathMode, ProgressCounts, Selection as ModelSelection, SortState, Str, StreamItem,
+    UpdateMode, add_archive_name, add_command, archive_entry_to_fs, archive_member_path,
+    child_entries, child_path, extract_command, extract_destination_name, format_modified,
+    format_size, is_archive_candidate, is_overwrite_error, is_password_error,
+    list_entries_with_password, select_by_mask, select_by_type, sevenz_stream, sorted_entries,
+    test_command_with_paths, tree_node_name, validate_add_options,
 };
 
 fastframe_icons::icons! {
@@ -140,6 +141,13 @@ pub enum Command {
     Exit,
     SelectAll,
     DeselectAll,
+    InvertSelection,
+    SelectByType(bool),
+    RequestSelectByMask(bool),
+    SubmitSelectByMask,
+    CancelSelectByMask,
+    MoveFocus { delta: isize, shift: bool },
+    ToggleFocusedRow,
     SetMode(egui::ThemePreference),
     About,
     Activate(usize),
@@ -174,6 +182,19 @@ impl std::fmt::Debug for Command {
             Self::Exit => f.write_str("Exit"),
             Self::SelectAll => f.write_str("SelectAll"),
             Self::DeselectAll => f.write_str("DeselectAll"),
+            Self::InvertSelection => f.write_str("InvertSelection"),
+            Self::SelectByType(select) => f.debug_tuple("SelectByType").field(select).finish(),
+            Self::RequestSelectByMask(select) => {
+                f.debug_tuple("RequestSelectByMask").field(select).finish()
+            }
+            Self::SubmitSelectByMask => f.write_str("SubmitSelectByMask"),
+            Self::CancelSelectByMask => f.write_str("CancelSelectByMask"),
+            Self::MoveFocus { delta, shift } => f
+                .debug_struct("MoveFocus")
+                .field("delta", delta)
+                .field("shift", shift)
+                .finish(),
+            Self::ToggleFocusedRow => f.write_str("ToggleFocusedRow"),
             Self::SetMode(mode) => f.debug_tuple("SetMode").field(mode).finish(),
             Self::About => f.write_str("About"),
             Self::Activate(row) => f.debug_tuple("Activate").field(row).finish(),
@@ -648,6 +669,22 @@ impl std::fmt::Debug for ExtractDialog {
     }
 }
 
+pub struct SelectDialog {
+    pub open: bool,
+    pub select: bool,
+    pub mask: String,
+}
+
+impl Default for SelectDialog {
+    fn default() -> Self {
+        Self {
+            open: false,
+            select: true,
+            mask: "*".into(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct TestOptions {
     archive: PathBuf,
@@ -673,6 +710,7 @@ pub struct App {
     pub overwrite_prompt: Option<OverwritePrompt>,
     pub add_dialog: AddDialog,
     pub extract_dialog: ExtractDialog,
+    pub select_dialog: SelectDialog,
     archive: Option<Archive>,
     locale: Locale,
     status: Option<LocaleText>,
@@ -710,6 +748,7 @@ impl App {
             overwrite_prompt: None,
             add_dialog: AddDialog::default(),
             extract_dialog: ExtractDialog::default(),
+            select_dialog: SelectDialog::default(),
             archive: None,
             locale: Locale::En,
             status: None,
@@ -910,6 +949,74 @@ impl App {
                 self.table.selection.set(first as u64..count as u64);
             }
             Command::DeselectAll => self.table.selection.clear(),
+            Command::InvertSelection => {
+                let rows = self.visible_entries();
+                let mut model = self.selection_model(&rows);
+                model.invert(&rows);
+                model.selected.remove(PARENT_NAME);
+                self.apply_selection_model(&rows, &model);
+            }
+            Command::SelectByType(select) => {
+                let rows = self.visible_entries();
+                let mut model = self.selection_model(&rows);
+                let Some(focused) = model.focused_row.clone() else {
+                    self.error = Some(LocaleText::key(Str::NothingSelected));
+                    return;
+                };
+                select_by_type(&rows, &focused, select, &mut model);
+                model.selected.remove(PARENT_NAME);
+                self.apply_selection_model(&rows, &model);
+                self.error = None;
+            }
+            Command::RequestSelectByMask(select) => {
+                if self.pending.is_some() {
+                    self.error = Some(LocaleText::key(Str::ListingAlready));
+                    return;
+                }
+                self.select_dialog = SelectDialog {
+                    open: true,
+                    select,
+                    mask: "*".into(),
+                };
+                self.error = None;
+            }
+            Command::SubmitSelectByMask => {
+                let dialog = std::mem::take(&mut self.select_dialog);
+                if !dialog.open {
+                    return;
+                }
+                let rows = self.visible_entries();
+                let mut model = self.selection_model(&rows);
+                select_by_mask(&rows, &dialog.mask, dialog.select, &mut model);
+                self.apply_selection_model(&rows, &model);
+                self.error = None;
+            }
+            Command::CancelSelectByMask => {
+                self.select_dialog = SelectDialog::default();
+                self.error = None;
+            }
+            Command::MoveFocus { delta, shift } => {
+                let count = self.visible_entries().len();
+                if count == 0 {
+                    return;
+                }
+                let current = self.table.selection.cursor().unwrap_or(0) as usize;
+                let target = (current as isize)
+                    .saturating_add(delta)
+                    .clamp(0, count as isize - 1) as usize;
+                if shift {
+                    self.table
+                        .selection
+                        .pick(target, Pick::Range, count, |row| row as u64);
+                } else {
+                    self.table.selection.select(target as u64);
+                }
+            }
+            Command::ToggleFocusedRow => {
+                if let Some(cursor) = self.table.selection.cursor() {
+                    self.table.selection.toggle(cursor);
+                }
+            }
             Command::SetMode(mode) => {
                 self.mode = mode;
                 if let Some(ctx) = &self.ctx {
@@ -976,6 +1083,45 @@ impl App {
                 .map(archive_entry_to_fs),
         );
         rows
+    }
+
+    fn selection_model(&self, rows: &[FsEntry]) -> ModelSelection {
+        let mut model = ModelSelection::default();
+        for key in self.table.selection.keys() {
+            if let Some(row) = rows.get(key as usize) {
+                model.selected.insert(row.name.clone());
+            }
+        }
+        if let Some(key) = self.table.selection.cursor()
+            && let Some(row) = rows.get(key as usize)
+        {
+            model.focused_row = Some(row.name.clone());
+        }
+        model
+    }
+
+    fn apply_selection_model(&mut self, rows: &[FsEntry], model: &ModelSelection) {
+        let keys: Vec<u64> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| model.selected.contains(&row.name))
+            .map(|(index, _)| index as u64)
+            .collect();
+        let mut ordered = Vec::with_capacity(keys.len());
+        if let Some(focused) = model.focused_row.as_deref()
+            && let Some(index) = rows.iter().position(|row| row.name == focused)
+        {
+            let key = index as u64;
+            if keys.contains(&key) {
+                ordered.push(key);
+            }
+        }
+        let rest: Vec<u64> = keys
+            .into_iter()
+            .filter(|key| !ordered.contains(key))
+            .collect();
+        ordered.extend(rest);
+        self.table.selection.set(ordered);
     }
 
     pub fn display_path(&self) -> String {
@@ -1886,6 +2032,21 @@ fn menu_bar(ui: &mut Ui, commands: &mut Vec<Command>, mode: egui::ThemePreferenc
             if menu.item(Str::DeselectAll.text(locale)).clicked() {
                 commands.push(Command::DeselectAll);
             }
+            if menu.item(Str::MenuInvertSelection.text(locale)).clicked() {
+                commands.push(Command::InvertSelection);
+            }
+            if menu.item(Str::MenuSelect.text(locale)).clicked() {
+                commands.push(Command::RequestSelectByMask(true));
+            }
+            if menu.item(Str::MenuDeselect.text(locale)).clicked() {
+                commands.push(Command::RequestSelectByMask(false));
+            }
+            if menu.item(Str::MenuSelectByType.text(locale)).clicked() {
+                commands.push(Command::SelectByType(true));
+            }
+            if menu.item(Str::MenuDeselectByType.text(locale)).clicked() {
+                commands.push(Command::SelectByType(false));
+            }
         });
 
         let view = menu_button(ui, Str::MenuView.text(locale));
@@ -2119,6 +2280,7 @@ fn file_table(
         .row_height(24.0)
         .reorder_columns(true)
         .style(&PLAIN_TABLE_STYLE)
+        .multi_select(true)
         .app_selection(true)
         .show_cells(ui, entries.len(), |ui, cell| {
             let entry = &entries[cell.row];
@@ -2192,6 +2354,119 @@ fn status_bar(
             ui.colored_label(egui::Color32::RED, error);
         }
     });
+}
+
+fn key_commands(
+    ctx: &egui::Context,
+    table: &TableState,
+    rows: usize,
+    commands: &mut Vec<Command>,
+    blocked: bool,
+) {
+    if blocked {
+        return;
+    }
+    ctx.input(|input| {
+        let ctrl = input.modifiers.ctrl || input.modifiers.command;
+        let plain = |key: egui::Key| {
+            input.key_pressed(key) && !ctrl && !input.modifiers.alt && !input.modifiers.shift
+        };
+        let shifted = |key: egui::Key| {
+            input.key_pressed(key) && input.modifiers.shift && !ctrl && !input.modifiers.alt
+        };
+        if plain(egui::Key::Enter) {
+            if let Some(key) = table.selection.cursor() {
+                commands.push(Command::Activate(key as usize));
+            }
+            return;
+        }
+        if plain(egui::Key::Backspace) {
+            commands.push(Command::Up);
+            return;
+        }
+        if input.key_pressed(egui::Key::A) && ctrl && !input.modifiers.alt && !input.modifiers.shift
+        {
+            commands.push(Command::SelectAll);
+            return;
+        }
+        if plain(egui::Key::Insert) {
+            commands.push(Command::ToggleFocusedRow);
+            return;
+        }
+        let mask = if input.key_pressed(egui::Key::Plus) {
+            Some(true)
+        } else if input.key_pressed(egui::Key::Minus) {
+            Some(false)
+        } else {
+            None
+        };
+        if let Some(select) = mask {
+            if input.modifiers.alt && !ctrl && !input.modifiers.shift {
+                commands.push(Command::SelectByType(select));
+            } else if input.modifiers.shift && !ctrl && !input.modifiers.alt {
+                commands.push(if select {
+                    Command::SelectAll
+                } else {
+                    Command::DeselectAll
+                });
+            } else if !ctrl && !input.modifiers.alt {
+                commands.push(Command::RequestSelectByMask(select));
+            }
+            return;
+        }
+        let step = [
+            (egui::Key::ArrowUp, -1),
+            (egui::Key::ArrowDown, 1),
+            (egui::Key::Home, -(rows as isize)),
+            (egui::Key::End, rows as isize),
+            (egui::Key::PageUp, -10),
+            (egui::Key::PageDown, 10),
+        ]
+        .into_iter()
+        .find(|(key, _)| plain(*key) || shifted(*key));
+        if let Some((_, delta)) = step {
+            commands.push(Command::MoveFocus {
+                delta,
+                shift: input.modifiers.shift,
+            });
+        }
+    });
+}
+
+fn select_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
+    if !app.select_dialog.open {
+        return;
+    }
+    let title = if app.select_dialog.select {
+        Str::MenuSelect
+    } else {
+        Str::MenuDeselect
+    }
+    .text(locale);
+    let mut submit = false;
+    let mut cancel = false;
+    egui::Window::new(title)
+        .collapsible(false)
+        .resizable(false)
+        .show(ui.ctx(), |ui| {
+            let dialog = &mut app.select_dialog;
+            ui.horizontal(|ui| {
+                ui.label(Str::SelectMaskLabel.text(locale));
+                Input::new(&mut dialog.mask)
+                    .small()
+                    .accessibility_label(Str::SelectMaskLabel.text(locale))
+                    .show(ui);
+            });
+            ui.horizontal(|ui| {
+                submit = ui.button(Str::Ok.text(locale)).clicked();
+                cancel = ui.button(Str::Cancel.text(locale)).clicked();
+            });
+        });
+    if submit {
+        app.dispatch(Command::SubmitSelectByMask);
+    } else if cancel {
+        app.dispatch(Command::CancelSelectByMask);
+    }
 }
 
 fn password_dialog(ui: &mut Ui, app: &mut App, locale: Locale) {
@@ -2623,6 +2898,14 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     if click_in_list && !picked {
         table.selection.clear();
     }
+    let blocked = app.password_prompt.is_some()
+        || app.overwrite_prompt.is_some()
+        || app.add_dialog.open
+        || app.extract_dialog.open
+        || app.select_dialog.open
+        || app.about_open
+        || app.cancel_confirm;
+    key_commands(ui.ctx(), &table, entries.len(), &mut commands, blocked);
 
     app.table = table;
     if let Some(row) = activated {
@@ -2631,6 +2914,7 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     for command in commands {
         app.dispatch(command);
     }
+    select_dialog(ui, app, locale);
     password_dialog(ui, app, locale);
     overwrite_dialog(ui, app, locale);
     add_dialog(ui, app, locale);
