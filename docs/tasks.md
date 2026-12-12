@@ -2,7 +2,7 @@
 | ID | Title | Status | Priority | Task |
 |---|---|---|---|---|
 | V1 | Progress and cancel pipeline for archive operations | done | P0 | [V1](tasks/V1.md) |
-| V2 | Extract selected entries from a folder or archive | pending | P0 | [V2](tasks/V2.md) |
+| V2 | Extract selected entries from a folder or archive | done | P0 | [V2](tasks/V2.md) |
 | V3 | Add files and folders to an archive | pending | P0 | [V3](tasks/V3.md) |
 | V4 | Test archives from the list | pending | P0 | [V4](tasks/V4.md) |
 | V5 | Open an archive from a CLI argument or a native Open dialog | pending | P0 | [V5](tasks/V5.md) |

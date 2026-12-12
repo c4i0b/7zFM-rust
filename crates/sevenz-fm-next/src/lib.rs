@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -13,9 +13,11 @@ use fastframe_ui::{
 };
 use iconflow::{IconRef, Pack, Size, Style};
 use sevenz_fm_core::{
-    Entry, FsEntry, OverwriteMode, ProgressCounts, SortState, StreamItem, archive_entry_to_fs,
-    child_entries, format_modified, format_size, is_archive_candidate, is_overwrite_error,
-    is_password_error, list_entries_with_password, sevenz_stream, sorted_entries,
+    Entry, ExtractOptions, FsEntry, OverwriteMode, PathMode, ProgressCounts, SortState, StreamItem,
+    archive_entry_to_fs, archive_member_path, child_entries, extract_command,
+    extract_destination_name, format_modified, format_size, is_archive_candidate,
+    is_overwrite_error, is_password_error, list_entries_with_password, sevenz_stream,
+    sorted_entries, tree_node_name,
 };
 
 fastframe_icons::icons! {
@@ -50,6 +52,9 @@ pub enum Command {
     SetMode(egui::ThemePreference),
     About,
     Activate(usize),
+    RequestExtract,
+    SubmitExtract,
+    CancelExtract,
     StartOperation(OperationRequest),
     StartOperationWithRetry(OperationSpec),
     RequestCancel,
@@ -75,6 +80,9 @@ impl std::fmt::Debug for Command {
             Self::SetMode(mode) => f.debug_tuple("SetMode").field(mode).finish(),
             Self::About => f.write_str("About"),
             Self::Activate(row) => f.debug_tuple("Activate").field(row).finish(),
+            Self::RequestExtract => f.write_str("RequestExtract"),
+            Self::SubmitExtract => f.write_str("SubmitExtract"),
+            Self::CancelExtract => f.write_str("CancelExtract"),
             Self::StartOperation(request) => {
                 f.debug_tuple("StartOperation").field(request).finish()
             }
@@ -396,6 +404,56 @@ impl std::fmt::Debug for OverwritePrompt {
     }
 }
 
+pub struct ExtractDialog {
+    pub open: bool,
+    pub archive: PathBuf,
+    pub paths: Vec<String>,
+    pub items: Vec<String>,
+    pub dest: String,
+    pub password: String,
+    pub show_password: bool,
+    pub path_mode: PathMode,
+    pub eliminate_dup: bool,
+    pub overwrite: Option<OverwriteMode>,
+}
+
+impl Default for ExtractDialog {
+    fn default() -> Self {
+        Self {
+            open: false,
+            archive: PathBuf::new(),
+            paths: Vec::new(),
+            items: Vec::new(),
+            dest: String::new(),
+            password: String::new(),
+            show_password: false,
+            path_mode: PathMode::Full,
+            eliminate_dup: true,
+            overwrite: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for ExtractDialog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExtractDialog")
+            .field("open", &self.open)
+            .field("archive", &self.archive)
+            .field("paths", &self.paths)
+            .field("items", &self.items)
+            .field("dest", &self.dest)
+            .field(
+                "password",
+                &(!self.password.is_empty()).then_some("<redacted>"),
+            )
+            .field("show_password", &self.show_password)
+            .field("path_mode", &self.path_mode)
+            .field("eliminate_dup", &self.eliminate_dup)
+            .field("overwrite", &self.overwrite)
+            .finish()
+    }
+}
+
 pub struct App {
     pub path: PathBuf,
     pub entries: Vec<FsEntry>,
@@ -405,10 +463,12 @@ pub struct App {
     pub last_command: Option<Command>,
     pub password_prompt: Option<PasswordPrompt>,
     pub overwrite_prompt: Option<OverwritePrompt>,
+    pub extract_dialog: ExtractDialog,
     archive: Option<Archive>,
     status: Option<String>,
     error: Option<String>,
     passwords: HashMap<PathBuf, String>,
+    extract_state: Arc<Mutex<ExtractOptions>>,
     pending: Option<Receiver<Listing>>,
     ops: BTreeMap<OperationKind, RunningOperation>,
     cancel_confirm: bool,
@@ -432,10 +492,12 @@ impl App {
             last_command: None,
             password_prompt: None,
             overwrite_prompt: None,
+            extract_dialog: ExtractDialog::default(),
             archive: None,
             status: None,
             error: None,
             passwords: HashMap::new(),
+            extract_state: Arc::new(Mutex::new(ExtractOptions::default())),
             pending: None,
             ops: BTreeMap::new(),
             cancel_confirm: false,
@@ -460,10 +522,12 @@ impl App {
             last_command: None,
             password_prompt: None,
             overwrite_prompt: None,
+            extract_dialog: ExtractDialog::default(),
             archive: None,
             status: None,
             error: None,
             passwords: HashMap::new(),
+            extract_state: Arc::new(Mutex::new(ExtractOptions::default())),
             pending: None,
             ops: BTreeMap::new(),
             cancel_confirm: false,
@@ -492,6 +556,13 @@ impl App {
 
     pub fn forget_password(&mut self, archive: &Path) {
         self.passwords.remove(archive);
+    }
+
+    pub fn extract_options(&self) -> ExtractOptions {
+        self.extract_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     fn remember_password(&mut self, archive: &Path, password: String) {
@@ -559,6 +630,9 @@ impl App {
             }
             Command::About => self.about_open = true,
             Command::Activate(row) => self.activate(row),
+            Command::RequestExtract => self.request_extract(),
+            Command::SubmitExtract => self.submit_extract(),
+            Command::CancelExtract => self.cancel_extract(),
             Command::StartOperation(request) => {
                 self.start_operation(OperationSpec {
                     request,
@@ -815,6 +889,157 @@ impl App {
                 self.open_archive(path, None);
             }
         }
+    }
+
+    fn request_extract(&mut self) {
+        if self.pending.is_some() {
+            self.error = Some("a listing is already running".into());
+            return;
+        }
+        if self.is_operation_running(OperationKind::Extract) {
+            self.error = Some("Extract is already running".into());
+            return;
+        }
+        let (archive, paths, items, base, password) = if let Some(archive) = &self.archive {
+            let rows = self.visible_entries();
+            let mut paths = Vec::new();
+            let mut items = Vec::new();
+            for key in self.table.selection.keys() {
+                let Some(entry) = rows.get(key as usize) else {
+                    continue;
+                };
+                if entry.name == ".." {
+                    continue;
+                }
+                paths.push(archive_member_path(&archive.folder, &entry.name));
+                items.push(entry.name.clone());
+            }
+            if items.is_empty() {
+                self.error = Some("You must select one or more files".into());
+                return;
+            }
+            let path = archive.path.clone();
+            let password = self
+                .remembered_password(&path)
+                .or(archive.password.as_deref())
+                .unwrap_or_default()
+                .to_owned();
+            let base = path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| self.path.clone());
+            (path, paths, items, base, password)
+        } else {
+            let selected: Vec<&FsEntry> = self
+                .table
+                .selection
+                .keys()
+                .filter_map(|key| self.entries.get(key as usize))
+                .collect();
+            if selected.is_empty() {
+                self.error = Some("You must select one or more files".into());
+                return;
+            }
+            let archives: Vec<&FsEntry> = selected
+                .into_iter()
+                .filter(|entry| !entry.is_dir && is_archive_candidate(&entry.name))
+                .collect();
+            if archives.len() != 1 {
+                self.error = Some("select one archive to extract".into());
+                return;
+            }
+            let archive = self.path.join(&archives[0].name);
+            let password = self
+                .remembered_password(&archive)
+                .unwrap_or_default()
+                .to_owned();
+            (
+                archive.clone(),
+                Vec::new(),
+                vec![archives[0].name.clone()],
+                self.path.clone(),
+                password,
+            )
+        };
+        let name = extract_destination_name(&tree_node_name(&archive.display().to_string()));
+        self.extract_dialog = ExtractDialog {
+            open: true,
+            archive: archive.clone(),
+            paths,
+            items,
+            dest: base.join(name).display().to_string(),
+            password,
+            ..ExtractDialog::default()
+        };
+        self.error = None;
+    }
+
+    fn submit_extract(&mut self) {
+        if !self.extract_dialog.open {
+            return;
+        }
+        let dest = self.extract_dialog.dest.trim();
+        if dest.is_empty() {
+            self.error = Some("choose a destination first".into());
+            return;
+        }
+        if self.is_operation_running(OperationKind::Extract) {
+            self.error = Some("Extract is already running".into());
+            return;
+        }
+        let options = ExtractOptions {
+            archive: self.extract_dialog.archive.clone(),
+            paths: self.extract_dialog.paths.clone(),
+            dest: PathBuf::from(dest),
+            password: (!self.extract_dialog.password.is_empty())
+                .then(|| self.extract_dialog.password.clone()),
+            overwrite: self.extract_dialog.overwrite,
+            path_mode: self.extract_dialog.path_mode,
+            eliminate_dup: self.extract_dialog.eliminate_dup,
+        };
+        let archive = options.archive.clone();
+        let state = self.extract_state.clone();
+        {
+            let mut guard = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *guard = options.clone();
+        }
+        let rebuild = {
+            let state = state.clone();
+            move |answer: &PromptAnswer| {
+                let mut guard = state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                match answer {
+                    PromptAnswer::Password(password) => guard.password = Some(password.clone()),
+                    PromptAnswer::Overwrite(mode) => guard.overwrite = Some(*mode),
+                }
+                OperationRequest {
+                    kind: OperationKind::Extract,
+                    description: "Extracting".into(),
+                    args: extract_command(&guard),
+                }
+            }
+        };
+        let retry = OperationRetry::new(archive, true, true, rebuild);
+        let request = OperationRequest {
+            kind: OperationKind::Extract,
+            description: "Extracting".into(),
+            args: extract_command(&options),
+        };
+        self.extract_dialog.open = false;
+        self.extract_dialog.password.clear();
+        self.start_operation(OperationSpec {
+            request,
+            retry: Some(retry),
+        });
+    }
+
+    fn cancel_extract(&mut self) {
+        self.extract_dialog.open = false;
+        self.extract_dialog.password.clear();
+        self.error = None;
     }
 
     fn drain_pending(&mut self) {
@@ -1105,7 +1330,12 @@ fn toolbar(ui: &mut Ui, commands: &mut Vec<Command>) {
             )
             .show(ui);
         if let Some(index) = group.clicked {
-            commands.push(Command::NotImplemented(archive[index].1));
+            let label = archive[index].1;
+            if label == "Extract" {
+                commands.push(Command::RequestExtract);
+            } else {
+                commands.push(Command::NotImplemented(label));
+            }
         }
         ui.add(egui::Separator::default().vertical());
         let group = ButtonGroup::new()
@@ -1398,6 +1628,88 @@ fn overwrite_dialog(ui: &mut Ui, app: &mut App) {
     }
 }
 
+fn extract_dialog(ui: &mut Ui, app: &mut App) {
+    if !app.extract_dialog.open {
+        return;
+    }
+    let mut submit = false;
+    let mut cancel = false;
+    let title = format!("Extract : {}", app.extract_dialog.archive.display());
+    let items = app.extract_dialog.items.clone();
+    egui::Window::new(title)
+        .collapsible(false)
+        .resizable(false)
+        .show(ui.ctx(), |ui| {
+            let dialog = &mut app.extract_dialog;
+            ui.horizontal(|ui| {
+                ui.label("Extract to:");
+                Input::new(&mut dialog.dest)
+                    .small()
+                    .accessibility_label("Destination")
+                    .show(ui);
+            });
+            ui.horizontal(|ui| {
+                ui.strong("Selected items:");
+                for item in &items {
+                    ui.monospace(item);
+                }
+            });
+            ui.strong("Path mode:");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut dialog.path_mode, PathMode::Full, "Full pathnames");
+                ui.radio_value(&mut dialog.path_mode, PathMode::NoPaths, "No pathnames");
+            });
+            ui.checkbox(
+                &mut dialog.eliminate_dup,
+                "Eliminate duplication of root folder",
+            );
+            ui.strong("Overwrite mode:");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut dialog.overwrite, None, "Ask before overwrite");
+                ui.radio_value(
+                    &mut dialog.overwrite,
+                    Some(OverwriteMode::Overwrite),
+                    "Overwrite without prompt",
+                );
+                ui.radio_value(
+                    &mut dialog.overwrite,
+                    Some(OverwriteMode::Skip),
+                    "Skip existing files",
+                );
+                ui.radio_value(
+                    &mut dialog.overwrite,
+                    Some(OverwriteMode::RenameNew),
+                    "Auto rename",
+                );
+                ui.radio_value(
+                    &mut dialog.overwrite,
+                    Some(OverwriteMode::RenameExisting),
+                    "Auto rename existing files",
+                );
+            });
+            ui.strong("Password");
+            ui.horizontal(|ui| {
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut dialog.password)
+                        .password(!dialog.show_password)
+                        .hint_text("password"),
+                );
+                ui.ctx()
+                    .accesskit_node_builder(field.id, |node| node.set_label("Extract password"));
+            });
+            ui.checkbox(&mut dialog.show_password, "Show Password");
+            ui.horizontal(|ui| {
+                submit = ui.button("OK").clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+    if submit {
+        app.dispatch(Command::SubmitExtract);
+    } else if cancel {
+        app.dispatch(Command::CancelExtract);
+    }
+}
+
 fn progress_window(ui: &mut Ui, app: &mut App) {
     let mut cancel = false;
     let operations: Vec<(OperationKind, String, Vec<String>, ProgressCounts)> = app
@@ -1512,6 +1824,7 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     }
     password_dialog(ui, app);
     overwrite_dialog(ui, app);
+    extract_dialog(ui, app);
     progress_window(ui, app);
     if app.about_open {
         let mut open = true;

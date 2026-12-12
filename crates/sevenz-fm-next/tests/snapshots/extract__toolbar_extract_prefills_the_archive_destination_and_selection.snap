@@ -1,0 +1,22 @@
+---
+source: crates/sevenz-fm-next/tests/extract.rs
+expression: "dialog_text(dialog).join(\"\\n\")"
+---
+Extract to:
+Destination
+Selected items:
+sample.7z
+Path mode:
+Full pathnames
+No pathnames
+Eliminate duplication of root folder
+Overwrite mode:
+Ask before overwrite
+Overwrite without prompt
+Skip existing files
+Auto rename
+Auto rename existing files
+Password
+Show Password
+OK
+Cancel
