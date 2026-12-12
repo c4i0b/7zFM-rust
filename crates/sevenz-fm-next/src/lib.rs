@@ -13,11 +13,12 @@ use fastframe_ui::{
 };
 use iconflow::{IconRef, Pack, Size, Style};
 use sevenz_fm_core::{
-    Entry, ExtractOptions, FsEntry, OverwriteMode, PathMode, ProgressCounts, SortState, StreamItem,
-    archive_entry_to_fs, archive_member_path, child_entries, extract_command,
+    AddOptions, Entry, ExtractOptions, Format, FsEntry, Level, Method, OverwriteMode, PathMode,
+    ProgressCounts, SortState, StreamItem, UpdateMode, add_archive_name, add_command,
+    archive_entry_to_fs, archive_member_path, child_entries, child_path, extract_command,
     extract_destination_name, format_modified, format_size, is_archive_candidate,
     is_overwrite_error, is_password_error, list_entries_with_password, sevenz_stream,
-    sorted_entries, tree_node_name,
+    sorted_entries, tree_node_name, validate_add_options,
 };
 
 fastframe_icons::icons! {
@@ -52,6 +53,9 @@ pub enum Command {
     SetMode(egui::ThemePreference),
     About,
     Activate(usize),
+    RequestAdd,
+    SubmitAdd,
+    CancelAdd,
     RequestExtract,
     SubmitExtract,
     CancelExtract,
@@ -80,6 +84,9 @@ impl std::fmt::Debug for Command {
             Self::SetMode(mode) => f.debug_tuple("SetMode").field(mode).finish(),
             Self::About => f.write_str("About"),
             Self::Activate(row) => f.debug_tuple("Activate").field(row).finish(),
+            Self::RequestAdd => f.write_str("RequestAdd"),
+            Self::SubmitAdd => f.write_str("SubmitAdd"),
+            Self::CancelAdd => f.write_str("CancelAdd"),
             Self::RequestExtract => f.write_str("RequestExtract"),
             Self::SubmitExtract => f.write_str("SubmitExtract"),
             Self::CancelExtract => f.write_str("CancelExtract"),
@@ -404,6 +411,100 @@ impl std::fmt::Debug for OverwritePrompt {
     }
 }
 
+pub struct AddDialog {
+    pub open: bool,
+    pub archive: String,
+    pub paths: Vec<String>,
+    pub format: Format,
+    pub level: Level,
+    pub method: Option<Method>,
+    pub dict_mb: String,
+    pub threads: String,
+    pub update: UpdateMode,
+    pub password: String,
+    pub password_repeat: String,
+    pub show_password: bool,
+    pub encrypt_filenames: bool,
+    pub solid: bool,
+    pub split: String,
+    pub compress_shared: bool,
+    pub delete_after: bool,
+    pub parameters: String,
+}
+
+impl Default for AddDialog {
+    fn default() -> Self {
+        let defaults = AddOptions::default();
+        Self {
+            open: false,
+            archive: String::new(),
+            paths: Vec::new(),
+            format: defaults.format,
+            level: defaults.level,
+            method: defaults.method,
+            dict_mb: String::new(),
+            threads: String::new(),
+            update: defaults.update,
+            password: String::new(),
+            password_repeat: String::new(),
+            show_password: false,
+            encrypt_filenames: defaults.encrypt_filenames,
+            solid: defaults.solid,
+            split: String::new(),
+            compress_shared: defaults.compress_shared,
+            delete_after: defaults.delete_after,
+            parameters: String::new(),
+        }
+    }
+}
+
+impl AddDialog {
+    fn options(&self) -> AddOptions {
+        AddOptions {
+            archive: self.archive.clone(),
+            paths: self.paths.clone(),
+            format: self.format,
+            level: self.level,
+            method: self.method,
+            dict_mb: self.dict_mb.parse().ok(),
+            threads: self.threads.parse().ok(),
+            update: self.update,
+            password: (!self.password.is_empty()).then(|| self.password.clone()),
+            encrypt_filenames: self.encrypt_filenames,
+            solid: self.solid,
+            split: (!self.split.is_empty()).then(|| self.split.clone()),
+            compress_shared: self.compress_shared,
+            delete_after: self.delete_after,
+            parameters: (!self.parameters.is_empty()).then(|| self.parameters.clone()),
+        }
+    }
+}
+
+impl std::fmt::Debug for AddDialog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AddDialog")
+            .field("open", &self.open)
+            .field("archive", &self.archive)
+            .field("paths", &self.paths)
+            .field("format", &self.format)
+            .field("level", &self.level)
+            .field("method", &self.method)
+            .field("dict_mb", &self.dict_mb)
+            .field("threads", &self.threads)
+            .field("update", &self.update)
+            .field("password", &"<redacted>")
+            .field("password_repeat", &"<redacted>")
+            .field("show_password", &self.show_password)
+            .field("encrypt_filenames", &self.encrypt_filenames)
+            .field("solid", &self.solid)
+            .field("split", &self.split)
+            .field("compress_shared", &self.compress_shared)
+            .field("delete_after", &self.delete_after)
+            .field("parameters", &self.parameters)
+            .finish()
+    }
+}
+
 pub struct ExtractDialog {
     pub open: bool,
     pub archive: PathBuf,
@@ -463,11 +564,13 @@ pub struct App {
     pub last_command: Option<Command>,
     pub password_prompt: Option<PasswordPrompt>,
     pub overwrite_prompt: Option<OverwritePrompt>,
+    pub add_dialog: AddDialog,
     pub extract_dialog: ExtractDialog,
     archive: Option<Archive>,
     status: Option<String>,
     error: Option<String>,
     passwords: HashMap<PathBuf, String>,
+    add_state: Arc<Mutex<AddOptions>>,
     extract_state: Arc<Mutex<ExtractOptions>>,
     pending: Option<Receiver<Listing>>,
     ops: BTreeMap<OperationKind, RunningOperation>,
@@ -492,11 +595,13 @@ impl App {
             last_command: None,
             password_prompt: None,
             overwrite_prompt: None,
+            add_dialog: AddDialog::default(),
             extract_dialog: ExtractDialog::default(),
             archive: None,
             status: None,
             error: None,
             passwords: HashMap::new(),
+            add_state: Arc::new(Mutex::new(AddOptions::default())),
             extract_state: Arc::new(Mutex::new(ExtractOptions::default())),
             pending: None,
             ops: BTreeMap::new(),
@@ -522,11 +627,13 @@ impl App {
             last_command: None,
             password_prompt: None,
             overwrite_prompt: None,
+            add_dialog: AddDialog::default(),
             extract_dialog: ExtractDialog::default(),
             archive: None,
             status: None,
             error: None,
             passwords: HashMap::new(),
+            add_state: Arc::new(Mutex::new(AddOptions::default())),
             extract_state: Arc::new(Mutex::new(ExtractOptions::default())),
             pending: None,
             ops: BTreeMap::new(),
@@ -556,6 +663,13 @@ impl App {
 
     pub fn forget_password(&mut self, archive: &Path) {
         self.passwords.remove(archive);
+    }
+
+    pub fn add_options(&self) -> AddOptions {
+        self.add_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     pub fn extract_options(&self) -> ExtractOptions {
@@ -630,6 +744,9 @@ impl App {
             }
             Command::About => self.about_open = true,
             Command::Activate(row) => self.activate(row),
+            Command::RequestAdd => self.request_add(),
+            Command::SubmitAdd => self.submit_add(),
+            Command::CancelAdd => self.cancel_add(),
             Command::RequestExtract => self.request_extract(),
             Command::SubmitExtract => self.submit_extract(),
             Command::CancelExtract => self.cancel_extract(),
@@ -889,6 +1006,115 @@ impl App {
                 self.open_archive(path, None);
             }
         }
+    }
+
+    fn request_add(&mut self) {
+        if self.archive.is_some() {
+            self.error = Some("add is not supported inside an archive".into());
+            return;
+        }
+        if self.pending.is_some() {
+            self.error = Some("a listing is already running".into());
+            return;
+        }
+        if self.is_operation_running(OperationKind::Add) {
+            self.error = Some("Add is already running".into());
+            return;
+        }
+        let names: Vec<String> = self
+            .table
+            .selection
+            .keys()
+            .filter_map(|key| self.entries.get(key as usize))
+            .map(|entry| entry.name.clone())
+            .collect();
+        if names.is_empty() {
+            self.error = Some("nothing selected".into());
+            return;
+        }
+        let base = self.path.display().to_string();
+        let paths: Vec<String> = names.iter().map(|name| child_path(&base, name)).collect();
+        let archive = child_path(&base, &add_archive_name(&paths, "7z"));
+        self.add_dialog = AddDialog {
+            open: true,
+            archive,
+            paths,
+            ..AddDialog::default()
+        };
+        let mut guard = self
+            .add_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = self.add_dialog.options();
+        self.error = None;
+    }
+
+    fn submit_add(&mut self) {
+        if !self.add_dialog.open {
+            return;
+        }
+        if self.add_dialog.archive.trim().is_empty() {
+            self.error = Some("choose an archive path first".into());
+            return;
+        }
+        if self.add_dialog.password != self.add_dialog.password_repeat {
+            self.error = Some("passwords do not match".into());
+            return;
+        }
+        if self.is_operation_running(OperationKind::Add) {
+            self.error = Some("Add is already running".into());
+            return;
+        }
+        let options = self.add_dialog.options();
+        if let Err(error) = validate_add_options(&options) {
+            self.error = Some(error.to_string());
+            return;
+        }
+        let archive = PathBuf::from(&options.archive);
+        let state = self.add_state.clone();
+        {
+            let mut guard = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *guard = options.clone();
+        }
+        let rebuild = {
+            let state = state.clone();
+            move |answer: &PromptAnswer| {
+                let mut guard = state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if let PromptAnswer::Password(password) = answer {
+                    guard.password = Some(password.clone());
+                }
+                OperationRequest {
+                    kind: OperationKind::Add,
+                    description: "Adding".into(),
+                    args: add_command(&guard),
+                }
+            }
+        };
+        let retry = OperationRetry::new(archive, true, false, rebuild);
+        let request = OperationRequest {
+            kind: OperationKind::Add,
+            description: "Adding".into(),
+            args: add_command(&options),
+        };
+        self.add_dialog.open = false;
+        self.add_dialog.password.clear();
+        self.add_dialog.password_repeat.clear();
+        self.error = None;
+        self.start_operation(OperationSpec {
+            request,
+            retry: Some(retry),
+        });
+    }
+
+    fn cancel_add(&mut self) {
+        self.add_dialog.open = false;
+        self.add_dialog.password.clear();
+        self.add_dialog.password_repeat.clear();
+        self.error = None;
     }
 
     fn request_extract(&mut self) {
@@ -1330,11 +1556,10 @@ fn toolbar(ui: &mut Ui, commands: &mut Vec<Command>) {
             )
             .show(ui);
         if let Some(index) = group.clicked {
-            let label = archive[index].1;
-            if label == "Extract" {
-                commands.push(Command::RequestExtract);
-            } else {
-                commands.push(Command::NotImplemented(label));
+            match archive[index].1 {
+                "Add" => commands.push(Command::RequestAdd),
+                "Extract" => commands.push(Command::RequestExtract),
+                label => commands.push(Command::NotImplemented(label)),
             }
         }
         ui.add(egui::Separator::default().vertical());
@@ -1628,6 +1853,131 @@ fn overwrite_dialog(ui: &mut Ui, app: &mut App) {
     }
 }
 
+fn add_dialog(ui: &mut Ui, app: &mut App) {
+    if !app.add_dialog.open {
+        return;
+    }
+    let mut submit = false;
+    let mut cancel = false;
+    let paths = app.add_dialog.paths.clone();
+    egui::Window::new("Add to Archive")
+        .collapsible(false)
+        .resizable(false)
+        .show(ui.ctx(), |ui| {
+            let dialog = &mut app.add_dialog;
+            ui.horizontal(|ui| {
+                ui.label("Archive:");
+                Input::new(&mut dialog.archive)
+                    .small()
+                    .accessibility_label("Archive")
+                    .show(ui);
+            });
+            ui.horizontal(|ui| {
+                ui.label("Archive format:");
+                ui.radio_value(&mut dialog.format, Format::SevenZ, "7z");
+                ui.radio_value(&mut dialog.format, Format::Zip, "zip");
+            });
+            ui.horizontal(|ui| {
+                ui.label("Compression level:");
+                for (level, label) in [
+                    (Level::Store, "Store"),
+                    (Level::Fastest, "Fastest"),
+                    (Level::Fast, "Fast"),
+                    (Level::Normal, "Normal"),
+                    (Level::Maximum, "Maximum"),
+                    (Level::Ultra, "Ultra"),
+                ] {
+                    ui.radio_value(&mut dialog.level, level, label);
+                }
+            });
+            if dialog.format == Format::SevenZ {
+                ui.horizontal(|ui| {
+                    ui.label("Compression method:");
+                    ui.radio_value(&mut dialog.method, None, "Default");
+                    ui.radio_value(&mut dialog.method, Some(Method::Lzma2), "LZMA2");
+                    ui.radio_value(&mut dialog.method, Some(Method::Lzma), "LZMA");
+                    ui.checkbox(&mut dialog.solid, "Solid block");
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.label("Dictionary (MB):");
+                Input::new(&mut dialog.dict_mb)
+                    .small()
+                    .accessibility_label("Dictionary")
+                    .show(ui);
+                ui.label("Threads:");
+                Input::new(&mut dialog.threads)
+                    .small()
+                    .accessibility_label("Threads")
+                    .show(ui);
+                ui.label("Split:");
+                Input::new(&mut dialog.split)
+                    .small()
+                    .accessibility_label("Split")
+                    .show(ui);
+            });
+            ui.horizontal(|ui| {
+                ui.label("Parameters:");
+                Input::new(&mut dialog.parameters)
+                    .small()
+                    .accessibility_label("Parameters")
+                    .show(ui);
+            });
+            ui.horizontal(|ui| {
+                ui.label("Update mode:");
+                for (mode, label) in [
+                    (UpdateMode::AddAndReplace, "Add and replace files"),
+                    (UpdateMode::UpdateAndAdd, "Update and add files"),
+                    (UpdateMode::FreshenExisting, "Freshen existing files"),
+                    (UpdateMode::Synchronize, "Synchronize files"),
+                ] {
+                    ui.radio_value(&mut dialog.update, mode, label);
+                }
+            });
+            ui.strong("Options");
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut dialog.compress_shared, "Compress shared files");
+                ui.checkbox(&mut dialog.delete_after, "Delete files after compression");
+            });
+            ui.strong("Encryption");
+            ui.horizontal(|ui| {
+                ui.label("Enter password:");
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut dialog.password)
+                        .password(!dialog.show_password)
+                        .hint_text("password"),
+                );
+                ui.ctx()
+                    .accesskit_node_builder(field.id, |node| node.set_label("Add password"));
+                ui.label("Reenter password:");
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut dialog.password_repeat)
+                        .password(!dialog.show_password)
+                        .hint_text("password"),
+                );
+                ui.ctx()
+                    .accesskit_node_builder(field.id, |node| node.set_label("Repeat password"));
+            });
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut dialog.show_password, "Show Password");
+                ui.checkbox(&mut dialog.encrypt_filenames, "Encrypt file names");
+            });
+            ui.strong("Files:");
+            for path in &paths {
+                ui.monospace(path);
+            }
+            ui.horizontal(|ui| {
+                submit = ui.button("OK").clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+    if submit {
+        app.dispatch(Command::SubmitAdd);
+    } else if cancel {
+        app.dispatch(Command::CancelAdd);
+    }
+}
+
 fn extract_dialog(ui: &mut Ui, app: &mut App) {
     if !app.extract_dialog.open {
         return;
@@ -1824,6 +2174,7 @@ pub fn render(ui: &mut Ui, app: &mut App) {
     }
     password_dialog(ui, app);
     overwrite_dialog(ui, app);
+    add_dialog(ui, app);
     extract_dialog(ui, app);
     progress_window(ui, app);
     if app.about_open {

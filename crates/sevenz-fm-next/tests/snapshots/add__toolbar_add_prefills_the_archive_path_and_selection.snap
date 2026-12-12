@@ -1,0 +1,46 @@
+---
+source: crates/sevenz-fm-next/tests/add.rs
+expression: "dialog_text(dialog).join(\"\\n\")"
+---
+Archive:
+Archive
+Archive format:
+7z
+zip
+Compression level:
+Store
+Fastest
+Fast
+Normal
+Maximum
+Ultra
+Compression method:
+Default
+LZMA2
+LZMA
+Solid block
+Dictionary (MB):
+Dictionary
+Threads:
+Threads
+Split:
+Split
+Parameters:
+Parameters
+Update mode:
+Add and replace files
+Update and add files
+Freshen existing files
+Synchronize files
+Options
+Compress shared files
+Delete files after compression
+Encryption
+Enter password:
+Reenter password:
+Show Password
+Encrypt file names
+Files:
+/home/caio/Downloads/notes.txt
+OK
+Cancel
